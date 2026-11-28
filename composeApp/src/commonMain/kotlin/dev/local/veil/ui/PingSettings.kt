@@ -19,9 +19,8 @@ internal fun PingSettings(state: VeilState) {
     val mode = state.settings.pingMode
     val rows = buildList<@Composable () -> Unit> {
         add {
-            SegmentPicker(
+            SegmentChoice(
                 title = tr("Режим пинга", "Ping mode"),
-                value = mode.label,
                 options = PingMode.entries.map { option ->
                     SegmentOption(option.label, option == mode) { state.choosePingMode(option) }
                 },
