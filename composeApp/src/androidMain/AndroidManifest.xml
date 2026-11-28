@@ -74,6 +74,35 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <activity
+            android:name=".controls.VpnControlActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <service
+            android:name=".controls.VeilQuickSettingsTile"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_vpn"
+            android:label="@string/vpn_controls_title"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true" />
+        </service>
+
+        <receiver
+            android:name=".controls.VeilVpnWidget"
+            android:exported="false"
+            android:label="@string/vpn_controls_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/veil_vpn_widget" />
+        </receiver>
+
         <service
             android:name=".platform.VeilVpnService"
             android:exported="false"
