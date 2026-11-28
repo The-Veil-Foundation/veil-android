@@ -6,10 +6,20 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import dev.local.veil.R
+import dev.local.veil.controls.VeilVpnWidget
 import dev.local.veil.core.CoreEngine
 import dev.local.veil.core.SplitMode
 import dev.local.veil.core.TunnelOptions
 import dev.local.veil.core.TunAddress
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 class VeilVpnService : VpnService() {
 
     companion object {
+        private const val ACTION_CONNECT_SELECTED = "dev.local.veil.CONNECT_SELECTED"
         const val ACTION_START = "dev.local.veil.START"
         const val ACTION_STOP = "dev.local.veil.STOP"
         const val ACTION_RELOAD = "dev.local.veil.RELOAD"
@@ -37,12 +48,32 @@ class VeilVpnService : VpnService() {
         private val _status = MutableStateFlow(VpnStatus())
         val status: StateFlow<VpnStatus> = _status.asStateFlow()
 
-        fun publish(next: VpnStatus) {
-            _status.value = next
+        internal var activeEngine: CoreEngine = CoreEngine.XRAY
+            private set
+
+        fun reset(context: Context) {
+            publish(context, VpnStatus())
         }
 
-        fun reset() {
-            _status.value = VpnStatus()
+        private fun publish(context: Context, next: VpnStatus) {
+            val phaseChanged = _status.value.phase != next.phase
+            _status.value = next
+            if (phaseChanged) VeilVpnWidget.refresh(context, next.phase)
+        }
+
+        internal fun toggleFromControl(context: Context) {
+            val current = status.value
+            if (current.isBusy) return
+            if (current.isConnected) {
+                stop(context)
+                return
+            }
+            val intent = Intent(context, VeilVpnService::class.java).setAction(ACTION_CONNECT_SELECTED)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                context.startService(intent)
+            } else {
+                context.startForegroundService(intent)
+            }
         }
 
         fun start(
@@ -120,6 +151,14 @@ class VeilVpnService : VpnService() {
                 },
             )
         }
+    }
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var profileJob: Job? = null
+
+    private fun publish(next: VpnStatus) {
+        if (next.isConnected) activeEngine = engine
+        publish(this, next)
     }
 
     private var tun: ParcelFileDescriptor? = null
@@ -226,6 +265,11 @@ class VeilVpnService : VpnService() {
             return START_STICKY
         }
 
+        if (intent?.action == ACTION_CONNECT_SELECTED) {
+            if (!status.value.isConnected && !status.value.isBusy) connectSavedProfile()
+            return START_NOT_STICKY
+        }
+
         if (intent?.action == ACTION_STOP) {
             teardown(resetStatus = true)
             stopSelf()
@@ -252,6 +296,7 @@ class VeilVpnService : VpnService() {
             return START_STICKY
         }
 
+        profileJob?.cancel()
         notificationDismissed = false
         lastLiveNotification = intent?.getBooleanExtra(EXTRA_LIVE_NOTIFICATION, true) ?: true
         startForeground(
@@ -280,6 +325,36 @@ class VeilVpnService : VpnService() {
 
         connect(config, serverName, mtu, ipv6, dns, splitMode, splitPackages, liveNotification, core)
         return START_STICKY
+    }
+
+    private fun connectSavedProfile() {
+        notificationDismissed = false
+        val connecting = VpnStatus(VpnPhase.CONNECTING)
+        startForeground(VpnNotifications.ID, VpnNotifications.build(this, connecting, liveUpdates = false))
+        publish(connecting)
+        profileJob = serviceScope.launch {
+            try {
+                check(VpnService.prepare(this@VeilVpnService) == null) { getString(R.string.vpn_controls_permission) }
+                val profile = withContext(Dispatchers.IO) { loadSavedVpnProfile(applicationContext) }
+                geoDirectory = profile.geoDirectory
+                lastLiveNotification = profile.settings.liveNotification
+                connect(
+                    profile.config,
+                    profile.serverName,
+                    profile.options.mtu,
+                    profile.options.ipv6,
+                    profile.options.dnsServers,
+                    profile.settings.splitMode,
+                    profile.settings.splitPackages,
+                    profile.settings.liveNotification,
+                    profile.engine,
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                fail(error.message ?: getString(R.string.vpn_controls_error))
+            }
+        }
     }
 
     private fun connect(
@@ -455,13 +530,15 @@ class VeilVpnService : VpnService() {
     }
 
     private fun teardown(resetStatus: Boolean) {
+        profileJob?.cancel()
+        profileJob = null
         stopCores()
         runCatching { coreFd?.close() }
         coreFd = null
         runCatching { tun?.close() }
         tun = null
         if (resetStatus) {
-            reset()
+            reset(this)
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
                 else @Suppress("DEPRECATION") stopForeground(true)
@@ -483,7 +560,8 @@ class VeilVpnService : VpnService() {
     }
 
     override fun onDestroy() {
-        teardown(resetStatus = false)
+        teardown(resetStatus = status.value.phase != VpnPhase.ERROR)
+        serviceScope.cancel()
         super.onDestroy()
     }
 
