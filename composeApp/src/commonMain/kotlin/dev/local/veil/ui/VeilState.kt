@@ -589,7 +589,7 @@ class VeilState(
                     }
                     PingMode.PROXY_HEAD, PingMode.PROXY_GET -> {
                         var done = 0
-                        container.vpn.realPingBatch(targets, options, checkNotNull(request), timeoutMs = 3000) { id, value ->
+                        container.vpn.realPingBatch(targets, options, checkNotNull(request), timeoutMs = 5000) { id, value ->
                             withContext(Dispatchers.Main) {
                                 done++
                                 pings = pings + (id to value)

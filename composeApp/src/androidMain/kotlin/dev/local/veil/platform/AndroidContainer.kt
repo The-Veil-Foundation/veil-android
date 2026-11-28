@@ -208,15 +208,7 @@ class AndroidVpnController(
         timeoutMs: Int,
     ): Int? =
         withProbeCore(server, options) { port ->
-
-            val cold = requestThroughSocks(port, timeoutMs, request) ?: requestThroughSocks(port, timeoutMs, request)
-                ?: return@withProbeCore null
-
-            val warm = listOfNotNull(
-                requestThroughSocks(port, timeoutMs, request),
-                requestThroughSocks(port, timeoutMs, request),
-            )
-            warm.minOrNull() ?: cold
+            requestThroughSocks(port, timeoutMs, request)
         }
 
     override suspend fun realPingBatch(
@@ -293,9 +285,7 @@ class AndroidVpnController(
                             async {
                                 semaphore.withPermit {
 
-                                    val cold = requestThroughSocks(ports[index], timeoutMs, request)
-                                    val ms = if (cold == null) null else requestThroughSocks(ports[index], timeoutMs, request) ?: cold
-                                    report(node.id, ms)
+                                    report(node.id, requestThroughSocks(ports[index], timeoutMs, request))
                                     node.id
                                 }
                             }
@@ -352,13 +342,19 @@ class AndroidVpnController(
         connection.requestMethod = request.method.name
         try {
             val code = connection.responseCode
-            val elapsed = ((System.nanoTime() - started) / 1_000_000L).toInt()
-            // Closing the stream allows keep-alive without downloading an arbitrary response body.
-            runCatching { (connection.errorStream ?: connection.inputStream).close() }
-            if (code > 0) elapsed.coerceAtLeast(1) else null
-        } catch (error: Exception) {
-            connection.disconnect()
-            throw error
+            // macOS times the whole response; read the body before stopping the clock
+            // so the number means the same thing in both clients.
+            runCatching {
+                (connection.errorStream ?: connection.inputStream)?.use { stream ->
+                    val buffer = ByteArray(8 * 1024)
+                    while (stream.read(buffer) != -1) Unit
+                }
+            }
+            val elapsed = ((System.nanoTime() - started + 500_000L) / 1_000_000L).toInt()
+            // Like macOS: a 5xx is the proxy itself failing to reach the target.
+            if (code in 100..499) elapsed.coerceAtLeast(1) else null
+        } finally {
+            runCatching { connection.disconnect() }
         }
     }.onFailure { android.util.Log.w("VeilXray", "запрос через узел не прошёл: ${it.message}") }
         .getOrNull()

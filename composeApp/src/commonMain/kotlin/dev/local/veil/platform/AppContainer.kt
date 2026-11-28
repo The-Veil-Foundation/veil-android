@@ -41,14 +41,14 @@ interface VpnController {
         server: ProxyConfig,
         options: TunnelOptions,
         request: ProxyPingRequest,
-        timeoutMs: Int = 4000,
+        timeoutMs: Int = 5000,
     ): Int? = null
 
     suspend fun realPingBatch(
         servers: List<ProxyConfig>,
         options: TunnelOptions,
         request: ProxyPingRequest,
-        timeoutMs: Int = 3000,
+        timeoutMs: Int = 5000,
         report: suspend (id: String, ms: Int?) -> Unit,
     ) {
         servers.forEach { report(it.id, realPing(it, options, request, timeoutMs)) }
