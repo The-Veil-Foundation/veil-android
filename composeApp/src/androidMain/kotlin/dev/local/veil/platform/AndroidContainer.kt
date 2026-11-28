@@ -11,6 +11,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import dev.local.veil.core.CoreEngine
 import dev.local.veil.core.ProxyConfig
+import dev.local.veil.core.ProxyPingRequest
 import dev.local.veil.core.SingboxConfig
 import dev.local.veil.core.Subscription
 import dev.local.veil.core.TunnelOptions
@@ -35,8 +36,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
-
-private const val PROBE_URL = "https://www.gstatic.com/generate_204"
 
 class AndroidVpnController(
     private val activity: ComponentActivity,
@@ -199,18 +198,23 @@ class AndroidVpnController(
     override suspend fun probe(server: ProxyConfig, options: TunnelOptions): Boolean =
 
         withProbeCore(server, options) { port ->
-            requestThroughSocks(port, 5000) != null || requestThroughSocks(port, 5000) != null
+            requestThroughSocks(port, 5000, ProxyPingRequest.DEFAULT) != null || requestThroughSocks(port, 5000, ProxyPingRequest.DEFAULT) != null
         } ?: false
 
-    override suspend fun realPing(server: ProxyConfig, options: TunnelOptions, timeoutMs: Int): Int? =
+    override suspend fun realPing(
+        server: ProxyConfig,
+        options: TunnelOptions,
+        request: ProxyPingRequest,
+        timeoutMs: Int,
+    ): Int? =
         withProbeCore(server, options) { port ->
 
-            val cold = requestThroughSocks(port, timeoutMs) ?: requestThroughSocks(port, timeoutMs)
+            val cold = requestThroughSocks(port, timeoutMs, request) ?: requestThroughSocks(port, timeoutMs, request)
                 ?: return@withProbeCore null
 
             val warm = listOfNotNull(
-                requestThroughSocks(port, timeoutMs),
-                requestThroughSocks(port, timeoutMs),
+                requestThroughSocks(port, timeoutMs, request),
+                requestThroughSocks(port, timeoutMs, request),
             )
             warm.minOrNull() ?: cold
         }
@@ -218,6 +222,7 @@ class AndroidVpnController(
     override suspend fun realPingBatch(
         servers: List<ProxyConfig>,
         options: TunnelOptions,
+        request: ProxyPingRequest,
         timeoutMs: Int,
         report: suspend (id: String, ms: Int?) -> Unit,
     ) {
@@ -238,16 +243,17 @@ class AndroidVpnController(
                 continue
             }
             for (chunk in nodes.chunked(dev.local.veil.core.PingBatch.CHUNK)) {
-                pingChunk(chunk, engine, effective, timeoutMs, report)
+                pingChunk(chunk, engine, effective, request, timeoutMs, report)
             }
         }
-        single.forEach { report(it.id, realPing(it, options, timeoutMs)) }
+        single.forEach { report(it.id, realPing(it, options, request, timeoutMs)) }
     }
 
     private suspend fun pingChunk(
         nodes: List<ProxyConfig>,
         engine: CoreEngine,
         options: TunnelOptions,
+        request: ProxyPingRequest,
         timeoutMs: Int,
         report: suspend (id: String, ms: Int?) -> Unit,
     ) {
@@ -287,8 +293,8 @@ class AndroidVpnController(
                             async {
                                 semaphore.withPermit {
 
-                                    val cold = requestThroughSocks(ports[index], timeoutMs)
-                                    val ms = if (cold == null) null else requestThroughSocks(ports[index], timeoutMs) ?: cold
+                                    val cold = requestThroughSocks(ports[index], timeoutMs, request)
+                                    val ms = if (cold == null) null else requestThroughSocks(ports[index], timeoutMs, request) ?: cold
                                     report(node.id, ms)
                                     node.id
                                 }
@@ -333,22 +339,27 @@ class AndroidVpnController(
         }
     }
 
-    private fun requestThroughSocks(port: Int, timeoutMs: Int): Int? = runCatching {
+    private fun requestThroughSocks(port: Int, timeoutMs: Int, request: ProxyPingRequest): Int? = runCatching {
         val proxy = java.net.Proxy(
             java.net.Proxy.Type.SOCKS,
             java.net.InetSocketAddress.createUnresolved("127.0.0.1", port),
         )
         val started = System.nanoTime()
-        val connection = java.net.URL(PROBE_URL).openConnection(proxy) as java.net.HttpURLConnection
+        val connection = java.net.URL(request.url).openConnection(proxy) as java.net.HttpURLConnection
         connection.connectTimeout = timeoutMs
         connection.readTimeout = timeoutMs
         connection.instanceFollowRedirects = false
-        connection.requestMethod = "GET"
-        val code = connection.responseCode
-        val elapsed = ((System.nanoTime() - started) / 1_000_000L).toInt()
-
-        runCatching { (connection.errorStream ?: connection.inputStream).use { it.readBytes() } }
-        if (code > 0) elapsed.coerceAtLeast(1) else null
+        connection.requestMethod = request.method.name
+        try {
+            val code = connection.responseCode
+            val elapsed = ((System.nanoTime() - started) / 1_000_000L).toInt()
+            // Closing the stream allows keep-alive without downloading an arbitrary response body.
+            runCatching { (connection.errorStream ?: connection.inputStream).close() }
+            if (code > 0) elapsed.coerceAtLeast(1) else null
+        } catch (error: Exception) {
+            connection.disconnect()
+            throw error
+        }
     }.onFailure { android.util.Log.w("VeilXray", "запрос через узел не прошёл: ${it.message}") }
         .getOrNull()
 
