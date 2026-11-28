@@ -113,6 +113,8 @@ enum class SplitMode {
 data class AppSettings(
 
     val settingsVersion: Int = 1,
+    val pingMode: PingMode = PingMode.PROXY_GET,
+    val pingUrl: String = "",
     val coreEngine: CoreEngine = CoreEngine.AUTO,
     val mtu: Int = 1500,
     val ipv6: Boolean = true,

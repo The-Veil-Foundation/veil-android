@@ -4,7 +4,10 @@ import dev.local.veil.core.Pairing
 import dev.local.veil.core.ShareLink
 import dev.local.veil.core.TransferPayload
 import dev.local.veil.platform.ReceiveSession
-import dev.local.veil.platform.PingMode
+import dev.local.veil.core.PingMode
+import dev.local.veil.core.ProxyPingRequest
+import dev.local.veil.core.normalizePingUrl
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -109,8 +112,6 @@ class VeilState(
         }
     }
     var pings by mutableStateOf<Map<String, Int?>>(emptyMap())
-        private set
-    var pingMode by mutableStateOf(PingMode.REAL)
         private set
 
     var pingProgress by mutableStateOf(0 to 0)
@@ -526,13 +527,24 @@ class VeilState(
     fun clearError() = container.vpn.clearError()
 
     fun choosePingMode(mode: PingMode) {
-        if (pinging || mode == pingMode) return
-        pingMode = mode
+        if (mode != settings.pingMode) updatePingSettings(settings.copy(pingMode = mode))
+    }
+
+    fun setPingUrl(value: String) {
+        val url = normalizePingUrl(value) ?: return
+        if (url != settings.pingUrl) updatePingSettings(settings.copy(pingUrl = url))
+    }
+
+    private fun updatePingSettings(next: AppSettings) {
+        cancelPing()
         pings = emptyMap()
+        saveSettings(next)
     }
 
     fun cancelPing() {
-        pingJob?.cancel()
+        val job = pingJob
+        pingJob = null
+        job?.cancel()
         pinging = false
         pingingIds = emptySet()
     }
@@ -545,9 +557,10 @@ class VeilState(
 
     private fun pingTargets(targets: List<ProxyConfig>) {
         if (pinging || targets.isEmpty()) return
-        val mode = pingMode
-        if (mode == PingMode.REAL && !container.vpn.coreAvailable) {
-            showBulletin(tr("Реальный пинг требует ядро в сборке — выберите TCP или ICMP", "Real ping requires a bundled core — choose TCP or ICMP"), BulletinKind.ERROR)
+        val mode = settings.pingMode
+        val request = ProxyPingRequest.from(mode, settings.pingUrl)
+        if (request != null && !container.vpn.coreAvailable) {
+            showBulletin(tr("Для пинга через прокси нужно ядро. Выберите TCP или ICMP", "Proxy ping requires a bundled core. Choose TCP or ICMP"), BulletinKind.ERROR)
             return
         }
         pinging = true
@@ -558,7 +571,7 @@ class VeilState(
         pingProgress = 0 to targets.size
         val options = tunnelOptions()
 
-        pingJob = scope.launch {
+        pingJob = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 when (mode) {
                     PingMode.TCP, PingMode.ICMP -> {
@@ -574,10 +587,9 @@ class VeilState(
                         pings = pings + targets.mapIndexed { index, server -> server.id to results[index] }.toMap()
                         pingProgress = targets.size to targets.size
                     }
-                    PingMode.REAL -> {
-
+                    PingMode.PROXY_HEAD, PingMode.PROXY_GET -> {
                         var done = 0
-                        container.vpn.realPingBatch(targets, options, timeoutMs = 3000) { id, value ->
+                        container.vpn.realPingBatch(targets, options, checkNotNull(request), timeoutMs = 3000) { id, value ->
                             withContext(Dispatchers.Main) {
                                 done++
                                 pings = pings + (id to value)
@@ -588,10 +600,14 @@ class VeilState(
                     }
                 }
             } finally {
-                pinging = false
-                pingingIds = emptySet()
+                if (pingJob === coroutineContext[Job]) {
+                    pingJob = null
+                    pinging = false
+                    pingingIds = emptySet()
+                }
             }
         }
+        pingJob?.start()
     }
 
     fun loadApps() {
@@ -1032,6 +1048,9 @@ class VeilState(
             showBulletin(tr("Сначала выберите сервер", "Select a server first"), BulletinKind.ERROR)
             return
         }
+        val mode = settings.pingMode
+        val url = settings.pingUrl
+        val request = ProxyPingRequest.from(mode, url) ?: ProxyPingRequest.DEFAULT
         scope.launch {
             checking = true
             checkingServer = server
@@ -1040,7 +1059,7 @@ class VeilState(
             try {
                 tcp = withContext(Dispatchers.IO) { container.pinger.ping(server, timeoutMs = 4000) }
                 real = if (container.vpn.coreAvailable) {
-                    container.vpn.realPing(server, tunnelOptions(), timeoutMs = 6000)
+                    container.vpn.realPing(server, tunnelOptions(), request, timeoutMs = 6000)
                 } else {
                     null
                 }
@@ -1050,12 +1069,18 @@ class VeilState(
             }
             when {
                 real != null -> {
-                    if (pingMode == PingMode.REAL) pings = pings + (server.id to real)
+                    if (mode.usesProxy && settings.pingMode == mode && settings.pingUrl == url) pings = pings + (server.id to real)
                     val tcpPart = tcp?.let { tr(" · TCP $it мс", " · TCP $it ms") }.orEmpty()
-                    showBulletin(tr("«${server.name}» отвечает · реальный $real мс$tcpPart", "“${server.name}” responds · real $real ms$tcpPart"), BulletinKind.SUCCESS)
+                    showBulletin(
+                        tr(
+                            "«${server.name}» отвечает · Proxy ${request.method} $real мс$tcpPart",
+                            "“${server.name}” responds · Proxy ${request.method} $real ms$tcpPart",
+                        ),
+                        BulletinKind.SUCCESS,
+                    )
                 }
                 tcp != null -> {
-                    if (pingMode == PingMode.TCP) pings = pings + (server.id to tcp)
+                    if (settings.pingMode == PingMode.TCP) pings = pings + (server.id to tcp)
                     val note = if (container.vpn.coreAvailable) {
                         tr("порт открыт ($tcp мс), но через узел трафик не идёт", "port is open ($tcp ms), but traffic does not pass through the server")
                     } else {

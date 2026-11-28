@@ -32,7 +32,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import dev.local.veil.core.Appearance
 import dev.local.veil.core.SplitMode
-import dev.local.veil.platform.PingMode
 import dev.local.veil.platform.VpnPhase
 import dev.local.veil.platform.VpnStatus
 
@@ -335,24 +334,7 @@ fun SettingsScreen(
 
         SharingSettings(state)
 
-        SettingsGroup(
-            title = tr("Пинг", "Ping"),
-            icon = AppIcons.Stopwatch,
-            rows = listOf(
-                {
-                    SegmentChoice(
-                        title = tr("Способ замера", "Measurement method"),
-                        subtitle = pingModeHint(state.pingMode),
-                        options = PingMode.entries.map { mode ->
-                            SegmentOption(pingModeTitle(mode), state.pingMode == mode) {
-                                state.choosePingMode(mode)
-                            }
-                        },
-                        icon = AppIcons.Stopwatch,
-                    )
-                },
-            ),
-        )
+        PingSettings(state)
 
         SettingsGroup(
             title = tr("Сеть туннеля", "Tunnel network"),
