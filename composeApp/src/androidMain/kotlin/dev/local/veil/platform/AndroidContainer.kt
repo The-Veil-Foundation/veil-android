@@ -11,12 +11,12 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import dev.local.veil.core.CoreEngine
 import dev.local.veil.core.ProxyConfig
+import dev.local.veil.core.ProxyPingRequest
 import dev.local.veil.core.SingboxConfig
 import dev.local.veil.core.Subscription
 import dev.local.veil.core.TunnelOptions
 import dev.local.veil.core.XrayInbound
 import dev.local.veil.core.XrayConfig
-import dev.local.veil.core.xrayCompatible
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -36,8 +36,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
-
-private const val PROBE_URL = "https://www.gstatic.com/generate_204"
 
 class AndroidVpnController(
     private val activity: ComponentActivity,
@@ -66,13 +64,13 @@ class AndroidVpnController(
             val singbox = SingboxBridge.version()?.let { "sing-box $it" }
             val xray = XrayBridge.version()?.let { "Xray $it" }
 
-            return if (activeEngine == CoreEngine.SING_BOX) singbox ?: xray else xray ?: singbox
+            return if (VeilVpnService.activeEngine == CoreEngine.SING_BOX) singbox ?: xray else xray ?: singbox
         }
 
     private var pollJob: Job? = null
     private var pendingPermission: CompletableDeferred<Boolean>? = null
 
-    private var activeEngine: CoreEngine = CoreEngine.XRAY
+    private val tunnelConfig = AndroidTunnelConfig(geoDirectory, logFile)
 
     private val permissionLauncher =
         activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -103,29 +101,12 @@ class AndroidVpnController(
         }
     }
 
-    private val clashSecret: String =
-        java.math.BigInteger(128, java.security.SecureRandom()).toString(16)
-
     override suspend fun connect(server: ProxyConfig, options: TunnelOptions): Result<Unit> =
         runCatching {
-            val effective = options.copy(
-                logFile = if (logFile.isNotEmpty()) logFile else options.logFile,
-                geoAvailable = hasGeoAssets(),
-                clashSecret = clashSecret,
-            )
-            val engine = engineFor(server, effective)
-            val config = configFor(server, effective, engine)
-            if (!coreAvailable) error("ядро не подключено к сборке")
-            if (engine == CoreEngine.SING_BOX && !SingboxBridge.available) {
-                error("Для ${server.proto.wire} нужно ядро sing-box — оно ещё не подключено к сборке")
-            }
-            if (engine == CoreEngine.XRAY && !server.xrayCompatible) {
-                error("Протокол ${server.proto.wire} не поддерживается Xray")
-            }
+            val engine = engineFor(server, options)
+            val config = tunnelConfig.build(server, options, engine)
             if (!ensurePermission()) error("Разрешение на VPN не выдано")
-
-            if (logFile.isNotEmpty()) prepareLog(engine, logFile)
-            activeEngine = engine
+            tunnelConfig.prepareLog(engine)
 
             val settings = settingsStore.load()
             VeilVpnService.start(
@@ -141,45 +122,14 @@ class AndroidVpnController(
             )
         }
 
-    private fun hasGeoAssets(): Boolean {
-        fun present(name: String) = java.io.File(geoDirectory, name).let { it.exists() && it.length() > 0 }
-        return present("geoip.dat") && present("geosite.dat")
-    }
-
     private fun engineFor(server: ProxyConfig, options: TunnelOptions): CoreEngine =
         options.coreEngine.resolve(server)
 
-    private suspend fun configFor(
-        server: ProxyConfig,
-        options: TunnelOptions,
-        engine: CoreEngine,
-    ): String {
-        if (engine == CoreEngine.XRAY) {
-            val activeRules = options.rules.filter { it.enabled && it.hasMatcher }
-            require(activeRules.none { it.xrayRule() == null }) {
-                "В правилах есть условия, которые Xray не поддерживает. Уберите условия приложений, rule-set или инверсию."
-            }
-            require(options.geoAvailable || activeRules.none { rule ->
-                rule.domains.any { it.startsWith("geosite:", ignoreCase = true) && it != "geosite:private" } ||
-                    rule.ips.any { it.startsWith("geoip:", ignoreCase = true) && it != "geoip:private" }
-            }) { "Геобазы ещё не загружены. Откройте «Маршрут» → «Геобазы» и завершите загрузку." }
-        }
-        return when (engine) {
-
-        CoreEngine.SING_BOX -> SingboxConfig.build(server, options).toString()
-        else -> resolveEndpoints(XrayConfig.json(server, options))
-    }
-    }
-
-    private fun prepareLog(engine: CoreEngine, path: String) {
-        if (engine == CoreEngine.SING_BOX) SingboxBridge.prepareLog(path) else XrayBridge.prepareLog(path)
-    }
-
     private fun upTotal(): Long =
-        if (activeEngine == CoreEngine.SING_BOX) SingboxBridge.uplinkTotal() else XrayBridge.uplinkTotal()
+        if (VeilVpnService.activeEngine == CoreEngine.SING_BOX) SingboxBridge.uplinkTotal() else XrayBridge.uplinkTotal()
 
     private fun downTotal(): Long =
-        if (activeEngine == CoreEngine.SING_BOX) SingboxBridge.downlinkTotal() else XrayBridge.downlinkTotal()
+        if (VeilVpnService.activeEngine == CoreEngine.SING_BOX) SingboxBridge.downlinkTotal() else XrayBridge.downlinkTotal()
 
     private val probeMutex = Mutex()
 
@@ -196,7 +146,7 @@ class AndroidVpnController(
                 logFile = probeLog,
 
                 logLevel = "warning",
-                geoAvailable = hasGeoAssets(),
+                geoAvailable = tunnelConfig.hasGeoAssets,
             )
             val engine = engineFor(server, effective)
             if (engine == CoreEngine.SING_BOX && !SingboxBridge.available) return@withContext null
@@ -211,7 +161,7 @@ class AndroidVpnController(
                     effective,
                     SingboxConfig.Inbound.LocalProxy(socks = port, user = user, pass = pass),
                 ).toString()
-                else -> resolveEndpoints(
+                else -> tunnelConfig.resolveEndpoints(
                     XrayConfig.json(
                         server,
                         effective,
@@ -248,25 +198,23 @@ class AndroidVpnController(
     override suspend fun probe(server: ProxyConfig, options: TunnelOptions): Boolean =
 
         withProbeCore(server, options) { port ->
-            requestThroughSocks(port, 5000) != null || requestThroughSocks(port, 5000) != null
+            requestThroughSocks(port, 5000, ProxyPingRequest.DEFAULT) != null || requestThroughSocks(port, 5000, ProxyPingRequest.DEFAULT) != null
         } ?: false
 
-    override suspend fun realPing(server: ProxyConfig, options: TunnelOptions, timeoutMs: Int): Int? =
+    override suspend fun realPing(
+        server: ProxyConfig,
+        options: TunnelOptions,
+        request: ProxyPingRequest,
+        timeoutMs: Int,
+    ): Int? =
         withProbeCore(server, options) { port ->
-
-            val cold = requestThroughSocks(port, timeoutMs) ?: requestThroughSocks(port, timeoutMs)
-                ?: return@withProbeCore null
-
-            val warm = listOfNotNull(
-                requestThroughSocks(port, timeoutMs),
-                requestThroughSocks(port, timeoutMs),
-            )
-            warm.minOrNull() ?: cold
+            requestThroughSocks(port, timeoutMs, request)
         }
 
     override suspend fun realPingBatch(
         servers: List<ProxyConfig>,
         options: TunnelOptions,
+        request: ProxyPingRequest,
         timeoutMs: Int,
         report: suspend (id: String, ms: Int?) -> Unit,
     ) {
@@ -277,7 +225,7 @@ class AndroidVpnController(
         val effective = options.forProbe().copy(
             logFile = null,
             logLevel = "warning",
-            geoAvailable = hasGeoAssets(),
+            geoAvailable = tunnelConfig.hasGeoAssets,
         )
         val (batchable, single) = servers.partition { dev.local.veil.core.PingBatch.batchable(it) }
         val byEngine = batchable.groupBy { engineFor(it, effective) }
@@ -287,16 +235,17 @@ class AndroidVpnController(
                 continue
             }
             for (chunk in nodes.chunked(dev.local.veil.core.PingBatch.CHUNK)) {
-                pingChunk(chunk, engine, effective, timeoutMs, report)
+                pingChunk(chunk, engine, effective, request, timeoutMs, report)
             }
         }
-        single.forEach { report(it.id, realPing(it, options, timeoutMs)) }
+        single.forEach { report(it.id, realPing(it, options, request, timeoutMs)) }
     }
 
     private suspend fun pingChunk(
         nodes: List<ProxyConfig>,
         engine: CoreEngine,
         options: TunnelOptions,
+        request: ProxyPingRequest,
         timeoutMs: Int,
         report: suspend (id: String, ms: Int?) -> Unit,
     ) {
@@ -310,7 +259,7 @@ class AndroidVpnController(
                 val config = runCatching {
                     when (engine) {
                         CoreEngine.SING_BOX -> dev.local.veil.core.PingBatch.singbox(nodes, ports, user, pass, options).toString()
-                        else -> resolveEndpoints(
+                        else -> tunnelConfig.resolveEndpoints(
                             dev.local.veil.core.PingBatch.xray(nodes, ports, user, pass, options).toString(),
                             dump = false,
                         )
@@ -336,9 +285,7 @@ class AndroidVpnController(
                             async {
                                 semaphore.withPermit {
 
-                                    val cold = requestThroughSocks(ports[index], timeoutMs)
-                                    val ms = if (cold == null) null else requestThroughSocks(ports[index], timeoutMs) ?: cold
-                                    report(node.id, ms)
+                                    report(node.id, requestThroughSocks(ports[index], timeoutMs, request))
                                     node.id
                                 }
                             }
@@ -382,22 +329,33 @@ class AndroidVpnController(
         }
     }
 
-    private fun requestThroughSocks(port: Int, timeoutMs: Int): Int? = runCatching {
+    private fun requestThroughSocks(port: Int, timeoutMs: Int, request: ProxyPingRequest): Int? = runCatching {
         val proxy = java.net.Proxy(
             java.net.Proxy.Type.SOCKS,
             java.net.InetSocketAddress.createUnresolved("127.0.0.1", port),
         )
         val started = System.nanoTime()
-        val connection = java.net.URL(PROBE_URL).openConnection(proxy) as java.net.HttpURLConnection
+        val connection = java.net.URL(request.url).openConnection(proxy) as java.net.HttpURLConnection
         connection.connectTimeout = timeoutMs
         connection.readTimeout = timeoutMs
         connection.instanceFollowRedirects = false
-        connection.requestMethod = "GET"
-        val code = connection.responseCode
-        val elapsed = ((System.nanoTime() - started) / 1_000_000L).toInt()
-
-        runCatching { (connection.errorStream ?: connection.inputStream).use { it.readBytes() } }
-        if (code > 0) elapsed.coerceAtLeast(1) else null
+        connection.requestMethod = request.method.name
+        try {
+            val code = connection.responseCode
+            // macOS times the whole response; read the body before stopping the clock
+            // so the number means the same thing in both clients.
+            runCatching {
+                (connection.errorStream ?: connection.inputStream)?.use { stream ->
+                    val buffer = ByteArray(8 * 1024)
+                    while (stream.read(buffer) != -1) Unit
+                }
+            }
+            val elapsed = ((System.nanoTime() - started + 500_000L) / 1_000_000L).toInt()
+            // Like macOS: a 5xx is the proxy itself failing to reach the target.
+            if (code in 100..499) elapsed.coerceAtLeast(1) else null
+        } finally {
+            runCatching { connection.disconnect() }
+        }
     }.onFailure { android.util.Log.w("VeilXray", "запрос через узел не прошёл: ${it.message}") }
         .getOrNull()
 
@@ -411,22 +369,8 @@ class AndroidVpnController(
 
     override suspend fun reconnect(server: ProxyConfig, options: TunnelOptions): Result<Unit> =
         runCatching {
-            if (!coreAvailable) error("ядро не подключено к сборке")
-
-            val effective = options.copy(
-                logFile = if (logFile.isNotEmpty()) logFile else options.logFile,
-                geoAvailable = hasGeoAssets(),
-                clashSecret = clashSecret,
-            )
-            val engine = engineFor(server, effective)
-            if (engine == CoreEngine.SING_BOX && !SingboxBridge.available) {
-                error("Для ${server.proto.wire} нужно ядро sing-box — оно ещё не подключено к сборке")
-            }
-            if (engine == CoreEngine.XRAY && !server.xrayCompatible) {
-                error("Протокол ${server.proto.wire} не поддерживается Xray")
-            }
-            val config = configFor(server, effective, engine)
-            activeEngine = engine
+            val engine = engineFor(server, options)
+            val config = tunnelConfig.build(server, options, engine)
 
             if (_status.value.isConnected) {
                 val settings = settingsStore.load()
@@ -456,23 +400,7 @@ class AndroidVpnController(
         }
 
     override fun clearError() {
-        if (_status.value.phase == VpnPhase.ERROR) VeilVpnService.reset()
-    }
-
-    private suspend fun resolveEndpoints(configJson: String, dump: Boolean = true): String =
-        withContext(Dispatchers.IO) {
-        val resolved = EndpointResolver.apply(configJson)
-
-        if (dump && logFile.isNotEmpty()) runCatching {
-            val file = java.io.File(logFile)
-            file.parentFile?.mkdirs()
-            java.io.File(file.parentFile, "xray.config.json").writeText(resolved)
-        }
-        val broken = EndpointResolver.unresolvedHosts(resolved)
-        if (broken.isNotEmpty()) {
-            android.util.Log.e("VeilXray", "не разрешились адреса узлов: $broken")
-        }
-        resolved
+        if (_status.value.phase == VpnPhase.ERROR) VeilVpnService.reset(activity.applicationContext)
     }
 
     private fun VpnStatus.withCounters(): VpnStatus =
@@ -611,12 +539,8 @@ class AndroidContainer(activity: ComponentActivity) : AppContainer {
         }
     }
 
-    private val geoDir = File(activity.filesDir, "geo").apply { mkdirs() }.absolutePath
-
-    private val logPath = File(
-        activity.getExternalFilesDir(null) ?: activity.filesDir,
-        "xray.log",
-    ).absolutePath
+    private val geoDir = AndroidTunnelConfig.geoDirectory(activity).absolutePath
+    private val logPath = AndroidTunnelConfig.logFile(activity).absolutePath
 
     override val store: ServerStore = AndroidServerStore(activity.applicationContext)
     override val settings: SettingsStore = AndroidSettingsStore(activity.applicationContext)

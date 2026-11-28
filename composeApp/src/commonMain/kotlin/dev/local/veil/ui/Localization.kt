@@ -29,29 +29,6 @@ fun ProvideLanguage(language: AppLanguage, content: @Composable () -> Unit) {
 
 expect fun systemLanguage(): AppLanguage
 
-fun pingModeTitle(mode: dev.local.veil.platform.PingMode): String = when (mode) {
-    dev.local.veil.platform.PingMode.REAL -> tr("Реальный", "Real")
-    else -> mode.label
-}
-
-fun pingModeHint(mode: dev.local.veil.platform.PingMode): String = when (mode) {
-    dev.local.veil.platform.PingMode.TCP ->
-        tr(
-            "Только подключение к порту сервера: быстро, но цифры заниженные. Узлы на UDP не отвечают.",
-            "Port connection only: fast, but the numbers are optimistic. UDP servers do not respond.",
-        )
-    dev.local.veil.platform.PingMode.ICMP ->
-        tr(
-            "Как команда ping. Многие серверы не отвечают на ICMP — тогда будет прочерк.",
-            "Like the ping command. Many servers ignore ICMP, so you may see a dash.",
-        )
-    dev.local.veil.platform.PingMode.REAL ->
-        tr(
-            "Запрос через сервер в интернет: то, что вы почувствуете в приложениях. Идёт по очереди, дольше.",
-            "A request through the server to the internet: what you actually feel in apps. Runs sequentially and takes longer.",
-        )
-}
-
 fun routingPresetTitle(preset: dev.local.veil.core.RoutingPreset): String = when (preset) {
     dev.local.veil.core.RoutingPreset.GLOBAL -> tr("Всё через прокси", "Global")
     dev.local.veil.core.RoutingPreset.BYPASS_LAN -> tr("Кроме локальной сети", "Bypass LAN")

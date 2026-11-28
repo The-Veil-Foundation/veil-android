@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vpn_controls_title" translatable="false">Veil</string>
+    <string name="vpn_controls_connected">Connected</string>
+    <string name="vpn_controls_connecting">Connecting…</string>
+    <string name="vpn_controls_disconnected">Disconnected</string>
+    <string name="vpn_controls_paused">Paused</string>
+    <string name="vpn_controls_error">VPN error</string>
+    <string name="vpn_controls_permission">Allow the VPN connection in Veil</string>
+    <string name="vpn_controls_add_server">Add a server in Veil first</string>
+    <string name="vpn_controls_unsupported">The selected server is unsupported</string>
+    <string name="vpn_controls_select_apps">Select apps for split tunneling in Veil</string>
+    <string name="vpn_widget_description">Toggle the VPN and see its connection status</string>
+    <string name="vpn_widget_status">Veil VPN: %1$s</string>
+</resources>

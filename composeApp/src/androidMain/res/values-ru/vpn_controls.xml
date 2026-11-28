@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vpn_controls_connected">Подключён</string>
+    <string name="vpn_controls_connecting">Подключение…</string>
+    <string name="vpn_controls_disconnected">Отключён</string>
+    <string name="vpn_controls_paused">На паузе</string>
+    <string name="vpn_controls_error">Ошибка VPN</string>
+    <string name="vpn_controls_permission">Разрешите VPN-подключение в Veil</string>
+    <string name="vpn_controls_add_server">Сначала добавьте сервер в Veil</string>
+    <string name="vpn_controls_unsupported">Выбранный сервер не поддерживается</string>
+    <string name="vpn_controls_select_apps">Выберите приложения для раздельного туннелирования в Veil</string>
+    <string name="vpn_widget_description">Управление VPN и состояние подключения</string>
+    <string name="vpn_widget_status">Veil VPN: %1$s</string>
+</resources>

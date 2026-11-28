@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -210,11 +211,23 @@ internal fun SegmentInput(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
+    icon: ImageVector? = null,
+    textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
+        leadingIcon = icon?.let { vector ->
+            @Composable {
+                AppIcon(
+                    vector,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        textStyle = textStyle,
         singleLine = true,
         shape = RoundedCornerShape(16.dp),
         colors = veilFieldColors(),

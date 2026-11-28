@@ -3,6 +3,7 @@ package dev.local.veil.platform
 import dev.local.veil.core.AppSettings
 import dev.local.veil.core.GeoAssetSource
 import dev.local.veil.core.ProxyConfig
+import dev.local.veil.core.ProxyPingRequest
 import dev.local.veil.core.Subscription
 import dev.local.veil.core.TunnelOptions
 import kotlinx.coroutines.flow.StateFlow
@@ -36,15 +37,21 @@ interface VpnController {
 
     suspend fun probe(server: ProxyConfig, options: TunnelOptions): Boolean
 
-    suspend fun realPing(server: ProxyConfig, options: TunnelOptions, timeoutMs: Int = 4000): Int? = null
+    suspend fun realPing(
+        server: ProxyConfig,
+        options: TunnelOptions,
+        request: ProxyPingRequest,
+        timeoutMs: Int = 5000,
+    ): Int? = null
 
     suspend fun realPingBatch(
         servers: List<ProxyConfig>,
         options: TunnelOptions,
-        timeoutMs: Int = 3000,
+        request: ProxyPingRequest,
+        timeoutMs: Int = 5000,
         report: suspend (id: String, ms: Int?) -> Unit,
     ) {
-        servers.forEach { report(it.id, realPing(it, options, timeoutMs)) }
+        servers.forEach { report(it.id, realPing(it, options, request, timeoutMs)) }
     }
 
     suspend fun connect(server: ProxyConfig, options: TunnelOptions): Result<Unit>
