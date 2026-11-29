@@ -69,7 +69,7 @@ kotlin {
 
                 implementation("androidx.graphics:graphics-shapes:1.1.0")
 
-                implementation("androidx.collection:collection:1.5.0")
+                implementation("androidx.collection:collection:1.7.0")
             }
         }
         val androidMain by getting {
