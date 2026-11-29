@@ -520,8 +520,12 @@ class VeilState(
 
     private var bulletinSeq = 0L
 
-    fun showBulletin(text: String, kind: BulletinKind = BulletinKind.INFO) {
-        bulletin = Bulletin(++bulletinSeq, text, kind)
+    fun showBulletin(
+        text: String,
+        kind: BulletinKind = BulletinKind.INFO,
+        subscriptionRefresh: Boolean = false,
+    ) {
+        bulletin = Bulletin(++bulletinSeq, text, kind, subscriptionRefresh)
     }
 
     fun clearError() = container.vpn.clearError()
@@ -549,13 +553,11 @@ class VeilState(
         pingingIds = emptySet()
     }
 
-    fun pingAll() = pingTargets(visibleServers)
-
     fun pingSource(source: String?) = pingTargets(servers.filter { it.source == source })
 
     fun pingOne(server: ProxyConfig) = pingTargets(listOf(server))
 
-    private fun pingTargets(targets: List<ProxyConfig>) {
+    internal fun pingTargets(targets: List<ProxyConfig>) {
         if (pinging || targets.isEmpty()) return
         val mode = settings.pingMode
         val request = ProxyPingRequest.from(mode, settings.pingUrl)
@@ -901,7 +903,13 @@ class VeilState(
                     }
                     container.store.saveSubscriptions(subscriptions)
                 }
-                .onFailure { showBulletin(it.message ?: tr("Подписка недоступна", "Subscription unavailable"), BulletinKind.ERROR) }
+                .onFailure {
+                    showBulletin(
+                        it.message ?: tr("Подписка недоступна", "Subscription unavailable"),
+                        BulletinKind.ERROR,
+                        subscriptionRefresh = true,
+                    )
+                }
             busy = false
         }
     }
@@ -931,7 +939,7 @@ class VeilState(
         name: String = "",
     ): String? {
         if (body is SubscriptionPayload.Body.Failure) {
-            showBulletin(body.message, BulletinKind.ERROR)
+            showBulletin(body.message, BulletinKind.ERROR, subscriptionRefresh = replaceSource)
             return body.message
         }
         body as SubscriptionPayload.Body.Ok
@@ -997,7 +1005,7 @@ class VeilState(
                 tr("Подписка обновлена · $count нод", "Subscription refreshed · $count servers")
             }
             else -> tr("Новых серверов нет — эти уже добавлены", "No new servers — these are already added")
-        }, if (source != null) BulletinKind.SUCCESS else BulletinKind.INFO)
+        }, if (source != null) BulletinKind.SUCCESS else BulletinKind.INFO, subscriptionRefresh = replaceSource)
         busy = false
         return null
     }
@@ -1153,6 +1161,11 @@ class VeilState(
 
 enum class BulletinKind { INFO, SUCCESS, ERROR }
 
-data class Bulletin(val id: Long, val text: String, val kind: BulletinKind)
+data class Bulletin(
+    val id: Long,
+    val text: String,
+    val kind: BulletinKind,
+    val subscriptionRefresh: Boolean = false,
+)
 
 expect fun currentTimeMillis(): Long

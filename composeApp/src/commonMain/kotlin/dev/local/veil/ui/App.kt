@@ -2,8 +2,6 @@ package dev.local.veil.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -34,6 +32,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -222,6 +222,12 @@ fun App(container: AppContainer) {
                     .coerceAtLeast(0)
                     .toDp()
             }
+            val showAddButton = !showSplit && !showLogs && !showReceive && when (tab) {
+                Tab.SERVERS -> state.servers.isNotEmpty()
+                Tab.SUBS -> state.servers.isNotEmpty() || state.subscriptions.isNotEmpty()
+                else -> false
+            }
+            val refreshBulletin = state.bulletin?.takeIf { showAddButton && it.subscriptionRefresh }
             Scaffold(
             modifier = Modifier
                 .fillMaxSize()
@@ -234,7 +240,10 @@ fun App(container: AppContainer) {
                 ),
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = {
-                BulletinHost(bulletin = state.bulletin, onDismiss = state::dismissBulletin)
+                BulletinHost(
+                    bulletin = state.bulletin.takeIf { refreshBulletin == null },
+                    onDismiss = state::dismissBulletin,
+                )
             },
             topBar = {
 
@@ -287,38 +296,26 @@ fun App(container: AppContainer) {
                         title = { Text(tr("Принять с другого устройства", "Receive from another device"), fontWeight = FontWeight.Black) },
                     )
                 } else if (bar == Tab.SERVERS.ordinal) {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                        ),
-                        title = {
-                            AnimatedVisibility(
-                                visible = serverQuery != null,
-                                enter = if (reduceMotion || state.isTv) EnterTransition.None else expandHorizontally(tween(240), expandFrom = Alignment.End) + fadeIn(tween(180)),
-                                exit = if (reduceMotion || state.isTv) ExitTransition.None else shrinkHorizontally(tween(200), shrinkTowards = Alignment.End) + fadeOut(tween(140)),
-                            ) {
-                                 SearchPill(
-                                     query = serverQuery.orEmpty(),
+                    serverQuery?.let { query ->
+                        TopAppBar(
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.background,
+                            ),
+                            title = {
+                                SearchPill(
+                                    query = query,
                                     onQueryChange = { serverQuery = it },
                                     autoFocus = true,
                                     modifier = Modifier.padding(end = 4.dp),
                                 )
-                             }
-                        },
-                        actions = {
-                            if (!state.isTv && state.servers.isNotEmpty()) {
-                                if (serverQuery != null) {
-                                    IconButton(onClick = { serverQuery = null }) {
-                                        AppIcon(AppIcons.Close, contentDescription = tr("Закрыть поиск", "Close search"))
-                                    }
-                                } else {
-                                    IconButton(onClick = { serverQuery = "" }) {
-                                        AppIcon(AppIcons.Search, contentDescription = tr("Поиск", "Search"))
-                                    }
+                            },
+                            actions = {
+                                IconButton(onClick = { serverQuery = null }) {
+                                    AppIcon(AppIcons.Close, contentDescription = tr("Закрыть поиск", "Close search"))
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    } ?: Spacer(Modifier.windowInsetsTopHeight(WindowInsets.safeDrawing))
                 } else {
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
@@ -358,16 +355,31 @@ fun App(container: AppContainer) {
             },
             floatingActionButton = {
                 AnimatedVisibility(
-                    visible = !showSplit && !showReceive && ((tab == Tab.SERVERS && state.servers.isNotEmpty()) || (tab == Tab.SUBS && (state.servers.isNotEmpty() || state.subscriptions.isNotEmpty()))),
+                    visible = showAddButton,
                     enter = scaleIn(tween(180)) + fadeIn(),
                     exit = scaleOut() + fadeOut(),
                 ) {
 
-                    FloatingActionButton(
-                        onClick = { showAdd = true },
-                        shape = MaterialTheme.shapes.medium,
+                    Row(
+                        modifier = if (refreshBulletin != null) {
+                            Modifier.widthIn(max = 560.dp).padding(start = 32.dp)
+                        } else Modifier,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AppIcon(AppIcons.Add, contentDescription = tr("Добавить", "Add"))
+                        if (refreshBulletin != null) {
+                            BulletinHost(
+                                bulletin = refreshBulletin,
+                                onDismiss = state::dismissBulletin,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        FloatingActionButton(
+                            onClick = { showAdd = true },
+                            shape = MaterialTheme.shapes.medium,
+                        ) {
+                            AppIcon(AppIcons.Add, contentDescription = tr("Добавить", "Add"))
+                        }
                     }
                 }
             },
@@ -410,6 +422,8 @@ fun App(container: AppContainer) {
                             onOpenReceive = { showReceive = true },
                             onAdd = { showAdd = true },
                             query = serverQuery.orEmpty(),
+                            searchOpen = serverQuery != null,
+                            onOpenSearch = if (state.isTv) null else ({ serverQuery = "" }),
                         )
                         Tab.SUBS -> SubscriptionsScreen(
                             state = state,

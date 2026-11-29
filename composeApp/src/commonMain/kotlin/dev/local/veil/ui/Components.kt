@@ -139,6 +139,7 @@ fun StatusCard(
     modifier: Modifier = Modifier,
     checkingServer: ProxyConfig? = null,
     now: Long = 0L,
+    headerAction: (@Composable () -> Unit)? = null,
 ) {
     val checking = checkingServer != null
     val shown = checkingServer ?: server
@@ -216,6 +217,7 @@ fun StatusCard(
                     modifier = Modifier.weight(1f),
                 )
                 if (working) ExpressiveLoader(diameter = 28.dp, color = content)
+                headerAction?.invoke()
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

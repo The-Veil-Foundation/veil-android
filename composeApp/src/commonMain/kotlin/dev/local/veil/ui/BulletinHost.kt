@@ -1,6 +1,8 @@
 package dev.local.veil.ui
 
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -31,5 +33,20 @@ internal fun BulletinHost(
         dismiss(current.id)
     }
 
-    SnackbarHost(hostState = hostState, modifier = modifier.widthIn(max = 560.dp))
+    SnackbarHost(hostState = hostState, modifier = modifier.widthIn(max = 560.dp)) { data ->
+        if (bulletin?.subscriptionRefresh == true) {
+            val colors = MaterialTheme.colorScheme
+            val error = bulletin.kind == BulletinKind.ERROR
+            val content = if (error) colors.onErrorContainer else colors.onSurface
+            Snackbar(
+                snackbarData = data,
+                shape = MaterialTheme.shapes.large,
+                containerColor = if (error) colors.errorContainer else colors.surfaceContainerHigh,
+                contentColor = content,
+                dismissActionContentColor = content,
+            )
+        } else {
+            Snackbar(snackbarData = data)
+        }
+    }
 }
