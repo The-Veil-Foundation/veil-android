@@ -40,7 +40,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -61,7 +60,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,11 +89,21 @@ fun ServersScreen(
     onAdd: () -> Unit = {},
     query: String = "",
     searchOpen: Boolean = false,
-    onOpenSearch: (() -> Unit)? = null,
 ) {
 
     if (state.servers.isEmpty()) {
-        EmptyServers(onAdd = onAdd, onOpenReceive = onOpenReceive, modifier = modifier, tv = state.isTv)
+        Column(modifier.fillMaxSize()) {
+            if (status.isConnected) {
+                StatusCard(
+                    status = status,
+                    server = null,
+                    onToggle = { state.toggleTunnel(status) },
+                    now = now,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            EmptyServers(onAdd = onAdd, onOpenReceive = onOpenReceive, modifier = Modifier.weight(1f), tv = state.isTv)
+        }
         return
     }
 
@@ -115,8 +123,9 @@ fun ServersScreen(
         visibleServers.flatMap { state.annotationFor(it.id).tags }.distinct().sorted()
     }
     val tags = selectedTags.intersect(availableTags.toSet())
-    val matchingServers = remember(visibleServers, state.settings.annotations, query, tags) {
-        val needle = query.trim()
+    val needle = query.trim()
+    var searchCollapsed by remember(searchOpen, needle) { mutableStateOf<Set<String>>(emptySet()) }
+    val matchingServers = remember(visibleServers, state.settings.annotations, needle, tags) {
         visibleServers.filter { server ->
             (needle.isEmpty() || state.displayName(server).contains(needle, ignoreCase = true) ||
                 server.endpoint.contains(needle, ignoreCase = true)) &&
@@ -160,33 +169,21 @@ fun ServersScreen(
     val listState = rememberLazyListState()
     var positionBeforeSearch by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
-    val searchButtonScrollThreshold = with(LocalDensity.current) { 76.dp.roundToPx() }
-    val compact by remember(listState, onOpenSearch != null, searchButtonScrollThreshold) {
-        derivedStateOf {
-            listState.firstVisibleItemIndex > 0 ||
-                (onOpenSearch != null && listState.firstVisibleItemScrollOffset >= searchButtonScrollThreshold)
-        }
+    val compact by remember(listState) {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 }
     }
-    val searchAction: (@Composable () -> Unit)? = if (!searchOpen && onOpenSearch != null) {
-        {
-            ServerSearchButton {
-                positionBeforeSearch = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
-                onOpenSearch()
-            }
-        }
-    } else {
-        null
-    }
-
-    LaunchedEffect(searchOpen, query) {
+    LaunchedEffect(searchOpen) {
         if (searchOpen) {
-            listState.scrollToItem(0)
+            positionBeforeSearch = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
         } else {
             positionBeforeSearch?.let { (index, offset) ->
                 listState.requestScrollToItem(index, offset)
                 positionBeforeSearch = null
             }
         }
+    }
+    LaunchedEffect(searchOpen, needle) {
+        if (searchOpen) listState.requestScrollToItem(0)
     }
 
     val serverList: @Composable (Modifier, Boolean) -> Unit = { listModifier, withStatus ->
@@ -211,12 +208,8 @@ fun ServersScreen(
                     checkingServer = state.checkingServer,
                     now = now,
                     modifier = Modifier.padding(bottom = 6.dp),
-                    headerAction = searchAction,
                 )
             }
-        }
-        if (state.update != null) {
-            item(key = "update") { UpdateAvailableRow(state = state) }
         }
         item(key = "server-controls") {
             ServerListControls(
@@ -269,9 +262,8 @@ fun ServersScreen(
             }
         } else {
             groups.forEachIndexed { groupIndex, group ->
-                val expanded = group.key !in collapsed
-
-                val merged = expanded
+                val collapsedGroups = if (needle.isEmpty()) collapsed else searchCollapsed
+                val expanded = group.key !in collapsedGroups
                 if (groupIndex > 0) {
                     item(key = "gap-${group.key}") { Spacer(Modifier.height(12.dp)) }
                 }
@@ -279,22 +271,23 @@ fun ServersScreen(
                     GroupHeader(
                         modifier = if (state.isTv || reduceMotion) Modifier else Modifier.animateItem(),
                         group = group,
-                        expanded = group.key !in collapsed,
+                        expanded = expanded,
                         pinging = group.servers.any { it.id in state.pingingIds },
                         pingEnabled = !state.pinging,
                         onToggle = {
-                            collapsed = if (group.key in collapsed) collapsed - group.key else collapsed + group.key
+                            val next = if (expanded) collapsedGroups + group.key else collapsedGroups - group.key
+                            if (needle.isEmpty()) collapsed = next else searchCollapsed = next
                         },
                         onPing = { state.pingSource(group.source) },
                         onMore = { sheetGroup = group },
                     )
                 }
 
-                if (group.key !in collapsed) {
+                if (expanded) {
                     itemsIndexed(group.servers, key = { _, it -> it.id }) { i, server ->
                         ServerRow(
                             modifier = if (state.isTv || reduceMotion) Modifier else Modifier.animateItem(),
-                            first = i == 0 && !merged,
+                            first = false,
                             last = i == group.servers.lastIndex,
                             server = server,
                             selected = server.id == state.selected?.id,
@@ -332,7 +325,6 @@ fun ServersScreen(
                         onToggle = { state.toggleTunnel(status) },
                         checkingServer = state.checkingServer,
                         now = now,
-                        headerAction = searchAction,
                     )
                 }
                 serverList(Modifier.weight(1f).fillMaxHeight(), false)
@@ -370,7 +362,6 @@ fun ServersScreen(
                             now = now,
                             modifier = Modifier.weight(1f),
                         )
-                        searchAction?.invoke()
                     }
                 }
             }
@@ -397,17 +388,6 @@ fun ServersScreen(
             },
             onDismiss = { sheetGroup = null },
         )
-    }
-}
-
-@Composable
-private fun ServerSearchButton(onClick: () -> Unit) {
-    FilledTonalIconButton(
-        onClick = onClick,
-        modifier = Modifier.size(48.dp),
-        shape = CircleShape,
-    ) {
-        AppIcon(AppIcons.Search, contentDescription = tr("Поиск серверов", "Search servers"))
     }
 }
 
@@ -915,44 +895,6 @@ private fun ServerRow(
                         modifier = Modifier.size(24.dp),
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun UpdateAvailableRow(state: VeilState) {
-    val release = state.update ?: return
-    val progress = state.updateProgress
-    Surface(
-        onClick = { if (progress == null) state.downloadUpdate() },
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AppIcon(
-                AppIcons.Update,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.size(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    tr("Доступно обновление ${release.version}", "Update ${release.version} available"),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    if (progress != null) tr("Загрузка… ${(progress * 100).toInt()}%", "Downloading… ${(progress * 100).toInt()}%") else tr("Нажмите, чтобы скачать", "Tap to download"),
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
-            IconButton(onClick = { state.dismissUpdate() }) {
-                AppIcon(AppIcons.Close, contentDescription = tr("Скрыть", "Hide"), modifier = Modifier.size(18.dp))
             }
         }
     }

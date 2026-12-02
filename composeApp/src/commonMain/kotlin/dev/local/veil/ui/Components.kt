@@ -139,7 +139,6 @@ fun StatusCard(
     modifier: Modifier = Modifier,
     checkingServer: ProxyConfig? = null,
     now: Long = 0L,
-    headerAction: (@Composable () -> Unit)? = null,
 ) {
     val checking = checkingServer != null
     val shown = checkingServer ?: server
@@ -217,12 +216,11 @@ fun StatusCard(
                     modifier = Modifier.weight(1f),
                 )
                 if (working) ExpressiveLoader(diameter = 28.dp, color = content)
-                headerAction?.invoke()
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = shown?.name ?: tr("Сервер не выбран", "No server selected"),
+                    text = shown?.name ?: status.serverName.ifBlank { tr("Сервер не выбран", "No server selected") },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -232,7 +230,7 @@ fun StatusCard(
                     text = shown?.let {
                         if (connected) "${it.proto.wire.uppercase()} · ${formatDuration(seconds)}"
                         else "${it.proto.wire.uppercase()} · ${it.endpoint}"
-                    } ?: tr("Выберите сервер ниже", "Choose a server below"),
+                    } ?: if (connected) formatDuration(seconds) else tr("Выберите сервер ниже", "Choose a server below"),
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

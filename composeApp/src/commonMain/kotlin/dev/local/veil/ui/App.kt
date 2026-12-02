@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -33,10 +34,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +50,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.background
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -157,14 +160,17 @@ fun App(container: AppContainer) {
             }
         }
 
-        PlatformBackHandler(enabled = showQr || showAdd || serverQuery != null) {
+        LaunchedEffect(tab, state.servers.isEmpty()) {
+            if (tab != Tab.SERVERS || state.servers.isEmpty()) serverQuery = null
+        }
+        PlatformBackHandler(enabled = showQr || showAdd || showLogs || showSplit || showReceive || serverQuery != null) {
             when {
                 showQr -> showQr = false
-                serverQuery != null && tab == Tab.SERVERS -> serverQuery = null
                 showAdd -> showAdd = false
                 showLogs -> showLogs = false
                 showSplit -> showSplit = false
                 showReceive -> showReceive = false
+                serverQuery != null && tab == Tab.SERVERS -> serverQuery = null
                 else -> tab = Tab.SERVERS
             }
         }
@@ -178,6 +184,7 @@ fun App(container: AppContainer) {
 
         LaunchedEffect(Unit) {
             state.ensureGeo()
+            state.checkUpdates(silent = true)
         }
 
         if (!state.isTv) {
@@ -185,12 +192,12 @@ fun App(container: AppContainer) {
                 state.refreshCommunityDue()
             }
 
-            LaunchedEffect(Unit) {
+            LaunchedEffect(state.subscriptionsLoaded) {
                 val hours = state.settings.autoRefreshHours
-                if (hours > 0) {
+                if (state.subscriptionsLoaded && hours > 0) {
                     val refreshNow = currentTimeMillis()
                     state.subscriptions
-                        .filter { it.autoUpdate && refreshNow - it.lastFetched > hours * 3_600_000L }
+                        .filter { it.autoUpdate && refreshNow - it.lastFetched >= hours * 3_600_000L }
                         .forEach { state.refreshSubscription(it) }
                 }
             }
@@ -296,26 +303,32 @@ fun App(container: AppContainer) {
                         title = { Text(tr("Принять с другого устройства", "Receive from another device"), fontWeight = FontWeight.Black) },
                     )
                 } else if (bar == Tab.SERVERS.ordinal) {
-                    serverQuery?.let { query ->
-                        TopAppBar(
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.background,
-                            ),
-                            title = {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background,
+                        ),
+                        title = {
+                            serverQuery?.let { query ->
                                 SearchPill(
                                     query = query,
                                     onQueryChange = { serverQuery = it },
                                     autoFocus = true,
                                     modifier = Modifier.padding(end = 4.dp),
                                 )
-                            },
-                            actions = {
+                            }
+                        },
+                        actions = {
+                            if (serverQuery != null) {
                                 IconButton(onClick = { serverQuery = null }) {
                                     AppIcon(AppIcons.Close, contentDescription = tr("Закрыть поиск", "Close search"))
                                 }
-                            },
-                        )
-                    } ?: Spacer(Modifier.windowInsetsTopHeight(WindowInsets.safeDrawing))
+                            } else if (!state.isTv && state.servers.isNotEmpty()) {
+                                IconButton(onClick = { serverQuery = "" }) {
+                                    AppIcon(AppIcons.Search, contentDescription = tr("Поиск серверов", "Search servers"))
+                                }
+                            }
+                        },
+                    )
                 } else {
                     TopAppBar(
                         colors = TopAppBarDefaults.topAppBarColors(
@@ -423,7 +436,6 @@ fun App(container: AppContainer) {
                             onAdd = { showAdd = true },
                             query = serverQuery.orEmpty(),
                             searchOpen = serverQuery != null,
-                            onOpenSearch = if (state.isTv) null else ({ serverQuery = "" }),
                         )
                         Tab.SUBS -> SubscriptionsScreen(
                             state = state,
@@ -472,6 +484,7 @@ fun App(container: AppContainer) {
             TransferPicker(state)
         }
         TransferProgressDialog(state)
+        AppUpdateDialog(state)
 
         if (showQr) {
             QrScannerDialog(
@@ -520,6 +533,53 @@ fun App(container: AppContainer) {
         }
     }
     }
+    }
+}
+
+@Composable
+private fun AppUpdateDialog(state: VeilState) {
+    state.update?.let { release ->
+        AlertDialog(
+            onDismissRequest = { state.dismissUpdate() },
+            title = { Text(tr("Доступно ${release.version}", "Available ${release.version}"), fontWeight = FontWeight.Black) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (release.notes.isNotBlank()) {
+                        Text(
+                            release.notes.lines().take(8).joinToString("\n"),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    state.updateError?.let { message ->
+                        Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    val progress = state.updateProgress
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            "${(progress * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { state.downloadUpdate() },
+                    enabled = !state.installingUpdate,
+                ) {
+                    Text(if (state.updateDownloaded) tr("Установить", "Install") else tr("Скачать и установить", "Download and install"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { state.dismissUpdate() }, enabled = !state.installingUpdate) {
+                    Text(tr("Позже", "Later"))
+                }
+            },
+        )
     }
 }
 

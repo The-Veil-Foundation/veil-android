@@ -21,6 +21,7 @@ data class VpnStatus(
     val uplinkSpeed: Long = 0,
     val downlinkSpeed: Long = 0,
     val connectedSince: Long = 0,
+    val profileSubscriptionUrls: Set<String> = emptySet(),
 ) {
     val isConnected: Boolean get() = phase == VpnPhase.CONNECTED
     val isPaused: Boolean get() = phase == VpnPhase.PAUSED
@@ -133,14 +134,17 @@ data class AppRelease(
     val notes: String,
     val downloadUrl: String,
     val pageUrl: String,
+    val downloadSize: Long? = null,
 )
+
+enum class UpdateInstallResult { STARTED, PERMISSION_DENIED }
 
 interface UpdateService {
     val currentVersion: String
 
     suspend fun latest(): Result<AppRelease?>
     suspend fun download(release: AppRelease, onProgress: (Float) -> Unit): Result<String>
-    fun install(path: String): Result<Unit>
+    suspend fun install(path: String): Result<UpdateInstallResult>
     fun openSource(): Unit
 }
 

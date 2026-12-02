@@ -1,9 +1,29 @@
 # Changelog / История изменений
 
-## 0.3.1 — 2026-11-29
+All notable changes to Veil for Android are recorded here. Versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.3.2] — 2026-12-02
+
+### Русский
+
+- Veil проверяет обновления приложения при запуске и предлагает установить новую версию. После выдачи разрешения Android открывает установщик с уже скачанным APK.
+- Интервал автообновления подписок по умолчанию составляет 6 часов. При запуске Veil загружает список подписок и обновляет те, для которых истёк интервал. Ранее выбранные интервалы сохраняются.
+- При удалении подписки, которую использует активный VPN, Veil отключает туннель. Удалённая подписка больше не восстанавливается из уже начатого обновления.
+- Кнопка поиска серверов снова в верхней панели. Совпадения видны и внутри свёрнутых групп. На экране серверов также обновлены фильтры, сортировка по пингу и уведомления об обновлении подписок.
+
+### English
+
+- Veil checks for app updates on launch and offers to install a newer version. After Android grants install permission, the installer opens the APK already on the device.
+- The default subscription refresh interval is six hours. At launch, Veil loads the subscriptions and refreshes the ones that are due. Existing interval choices are preserved.
+- Deleting a subscription used by the active VPN disconnects the tunnel. A refresh already in flight no longer restores a deleted subscription.
+- Server search is back in the top bar and shows matches inside collapsed groups. The server screen also updates its filters, latency sorting and subscription refresh notices.
+
+## [0.3.1] — 2026-11-29
 
 Полное описание релиза на русском и английском: [v0.3.1](docs/releases/v0.3.1.md).
-Версия берётся из `VERSION`. Ниже — подробности изменений этой версии.
 
 ### Добавлено
 
@@ -20,10 +40,9 @@
 - Блок «Пинг» оформлен как остальные настройки: иконки слева, чипы режимов
   и обычное поле URL без лишних разделителей.
 
-## 0.3.0 — 2026-11-27
+## [0.3.0] — 2026-11-27
 
 Полное описание релиза на русском и английском: [v0.3.0](docs/releases/v0.3.0.md).
-Версия берётся из `VERSION`. Ниже — подробности изменений этой версии.
 
 ### Добавлено
 
@@ -109,11 +128,7 @@
   прошивка. Отдельная закрытая OEM-интеграция не реализована.
 - Полный функциональный паритет с macOS не заявляется; см. [карту переноса](docs/macos-parity.md).
 
----
-
 ### English summary
-
-Unpublished changes for the current `0.2.0-alpha` working version:
 
 - Server/subscription renaming, bounded session app logs and privacy-safe diagnostics.
 - Animated server search and gesture-driven predictive back with previous-screen previews.

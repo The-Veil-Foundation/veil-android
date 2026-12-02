@@ -113,6 +113,7 @@ class AndroidVpnController(
                 context = activity.applicationContext,
                 configJson = config,
                 serverName = server.name,
+                subscriptionUrls = options.subscriptionUrlsFor(server),
                 options = options,
                 geoDirectory = geoDirectory,
                 splitMode = settings.splitMode,
@@ -378,6 +379,7 @@ class AndroidVpnController(
                     activity.applicationContext,
                     config,
                     server.name,
+                    subscriptionUrls = options.subscriptionUrlsFor(server),
                     splitMode = settings.splitMode,
                     splitPackages = settings.splitPackages,
                     engine = engine,
@@ -389,6 +391,7 @@ class AndroidVpnController(
                     context = activity.applicationContext,
                     configJson = config,
                     serverName = server.name,
+                    subscriptionUrls = options.subscriptionUrlsFor(server),
                     options = options,
                     geoDirectory = geoDirectory,
                     splitMode = settings.splitMode,
@@ -559,7 +562,7 @@ class AndroidContainer(activity: ComponentActivity) : AppContainer {
     }
     override val logs: LogProvider = AndroidLogProvider(java.io.File(logPath))
     override val transfer: TransferService = AndroidTransferService(activity.applicationContext)
-    override val update: UpdateService = AndroidUpdateService(activity.applicationContext)
+    override val update: UpdateService = AndroidUpdateService(activity)
     override val geoDirectory: String = geoDir
     override val geo: GeoService = AndroidGeoService(File(geoDir))
     override val subscriptions: SubscriptionFetcher = AndroidSubscriptionFetcher(activity.applicationContext)

@@ -6,6 +6,7 @@ import dev.local.veil.core.AppLanguage
 import dev.local.veil.core.AppSettings
 import dev.local.veil.core.CommunityCatalog
 import dev.local.veil.core.CoreEngine
+import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.SplitMode
 import dev.local.veil.core.TunnelOptions
 import dev.local.veil.core.communityRoutingRules
@@ -13,7 +14,7 @@ import dev.local.veil.ui.systemLanguage
 import java.io.File
 
 internal data class SavedVpnProfile(
-    val serverName: String,
+    val server: ProxyConfig,
     val options: TunnelOptions,
     val settings: AppSettings,
     val engine: CoreEngine,
@@ -54,5 +55,5 @@ internal suspend fun loadSavedVpnProfile(context: Context): SavedVpnProfile {
     val builder = AndroidTunnelConfig(geoDirectory.path, AndroidTunnelConfig.logFile(context).path)
     val config = builder.build(server, options, engine)
     builder.prepareLog(engine)
-    return SavedVpnProfile(server.name, options, settings, engine, config, geoDirectory.path)
+    return SavedVpnProfile(server, options, settings, engine, config, geoDirectory.path)
 }

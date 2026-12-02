@@ -16,7 +16,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -511,43 +510,6 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { state.openSource() }) { Text(tr("Исходный код", "Source code")) }
-            },
-        )
-    }
-
-    state.update?.let { release ->
-        AlertDialog(
-            onDismissRequest = { state.dismissUpdate() },
-            title = { Text(tr("Доступно ${release.version}", "Available ${release.version}"), fontWeight = FontWeight.Black) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (release.notes.isNotBlank()) {
-                        Text(
-                            release.notes.lines().take(8).joinToString("\n"),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    val progress = state.updateProgress
-                    if (progress != null) {
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Text(
-                            "${(progress * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = { state.downloadUpdate() },
-                    enabled = state.updateProgress == null,
-                ) { Text(tr("Скачать и установить", "Download and install")) }
-            },
-            dismissButton = {
-                TextButton(onClick = { state.dismissUpdate() }) { Text(tr("Позже", "Later")) }
             },
         )
     }

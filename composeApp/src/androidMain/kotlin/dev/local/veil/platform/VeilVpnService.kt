@@ -9,6 +9,7 @@ import android.os.ParcelFileDescriptor
 import dev.local.veil.R
 import dev.local.veil.controls.VeilVpnWidget
 import dev.local.veil.core.CoreEngine
+import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.SplitMode
 import dev.local.veil.core.TunnelOptions
 import dev.local.veil.core.TunAddress
@@ -40,6 +41,7 @@ class VeilVpnService : VpnService() {
         const val EXTRA_DNS = "dns"
         const val EXTRA_GEO = "geo"
         const val EXTRA_SERVER = "server"
+        private const val EXTRA_SUBSCRIPTION_URLS = "subscription_urls"
         const val EXTRA_SPLIT_MODE = "split_mode"
         const val EXTRA_SPLIT_PACKAGES = "split_packages"
         const val EXTRA_LIVE_NOTIFICATION = "live_notification"
@@ -80,6 +82,7 @@ class VeilVpnService : VpnService() {
             context: Context,
             configJson: String,
             serverName: String,
+            subscriptionUrls: Set<String>,
             options: TunnelOptions,
             geoDirectory: String,
             splitMode: SplitMode = SplitMode.OFF,
@@ -91,6 +94,7 @@ class VeilVpnService : VpnService() {
                 action = ACTION_START
                 putExtra(EXTRA_CONFIG, configJson)
                 putExtra(EXTRA_SERVER, serverName)
+                putExtra(EXTRA_SUBSCRIPTION_URLS, subscriptionUrls.toTypedArray())
                 putExtra(EXTRA_MTU, options.mtu)
                 putExtra(EXTRA_IPV6, options.ipv6)
                 putExtra(EXTRA_DNS, options.dnsServers.toTypedArray())
@@ -111,6 +115,7 @@ class VeilVpnService : VpnService() {
             context: Context,
             configJson: String,
             serverName: String,
+            subscriptionUrls: Set<String>,
             splitMode: SplitMode? = null,
             splitPackages: Set<String>? = null,
             engine: CoreEngine? = null,
@@ -120,6 +125,7 @@ class VeilVpnService : VpnService() {
                     action = ACTION_RELOAD
                     putExtra(EXTRA_CONFIG, configJson)
                     putExtra(EXTRA_SERVER, serverName)
+                    putExtra(EXTRA_SUBSCRIPTION_URLS, subscriptionUrls.toTypedArray())
                     if (engine != null) putExtra(EXTRA_ENGINE, engine.name)
 
                     if (splitMode != null && splitPackages != null) {
@@ -155,10 +161,11 @@ class VeilVpnService : VpnService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var profileJob: Job? = null
+    private var profileSubscriptionUrls = emptySet<String>()
 
     private fun publish(next: VpnStatus) {
         if (next.isConnected) activeEngine = engine
-        publish(this, next)
+        publish(this, next.copy(profileSubscriptionUrls = profileSubscriptionUrls))
     }
 
     private var tun: ParcelFileDescriptor? = null
@@ -292,6 +299,9 @@ class VeilVpnService : VpnService() {
             }
             val newEngine = intent.getStringExtra(EXTRA_ENGINE)
                 ?.let { runCatching { CoreEngine.valueOf(it) }.getOrNull() }
+            if (config.isNotBlank()) {
+                profileSubscriptionUrls = intent.getStringArrayExtra(EXTRA_SUBSCRIPTION_URLS).orEmpty().toSet()
+            }
             reload(config, serverName, newEngine)
             return START_STICKY
         }
@@ -323,6 +333,7 @@ class VeilVpnService : VpnService() {
             ?.let { runCatching { CoreEngine.valueOf(it) }.getOrNull() }
             ?: CoreEngine.XRAY
 
+        profileSubscriptionUrls = intent?.getStringArrayExtra(EXTRA_SUBSCRIPTION_URLS).orEmpty().toSet()
         connect(config, serverName, mtu, ipv6, dns, splitMode, splitPackages, liveNotification, core)
         return START_STICKY
     }
@@ -338,9 +349,10 @@ class VeilVpnService : VpnService() {
                 val profile = withContext(Dispatchers.IO) { loadSavedVpnProfile(applicationContext) }
                 geoDirectory = profile.geoDirectory
                 lastLiveNotification = profile.settings.liveNotification
+                profileSubscriptionUrls = profile.options.subscriptionUrlsFor(profile.server)
                 connect(
                     profile.config,
-                    profile.serverName,
+                    profile.server.name,
                     profile.options.mtu,
                     profile.options.ipv6,
                     profile.options.dnsServers,
@@ -532,6 +544,7 @@ class VeilVpnService : VpnService() {
     private fun teardown(resetStatus: Boolean) {
         profileJob?.cancel()
         profileJob = null
+        profileSubscriptionUrls = emptySet()
         stopCores()
         runCatching { coreFd?.close() }
         coreFd = null
@@ -570,4 +583,10 @@ class VeilVpnService : VpnService() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(VpnNotifications.ID, VpnNotifications.build(this, status.value, lastLiveNotification))
     }
+}
+
+internal fun TunnelOptions.subscriptionUrlsFor(server: ProxyConfig): Set<String> = buildSet {
+    server.source?.let(::add)
+    groups.firstOrNull { it.id == server.id }?.source?.let(::add)
+    balancerMembers.mapNotNullTo(this) { it.source }
 }

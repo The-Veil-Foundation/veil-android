@@ -1,23 +1,33 @@
 package dev.local.veil.platform
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.FileProvider
 import dev.local.veil.core.compatibleApkIndex
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-class AndroidUpdateService(private val context: Context) : UpdateService {
+class AndroidUpdateService(private val activity: ComponentActivity) : UpdateService {
 
+    private val context = activity.applicationContext
+    private var installPermission: CompletableDeferred<Unit>? = null
+    private val installPermissionLauncher =
+        activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            installPermission?.complete(Unit)
+        }
     private val json = Json { ignoreUnknownKeys = true }
 
     override val currentVersion: String by lazy {
@@ -45,6 +55,7 @@ class AndroidUpdateService(private val context: Context) : UpdateService {
                 notes = release.body.orEmpty().trim(),
                 downloadUrl = apk.url,
                 pageUrl = release.pageUrl,
+                downloadSize = apk.size.takeIf { it > 0 },
             )
         }
     }
@@ -55,9 +66,15 @@ class AndroidUpdateService(private val context: Context) : UpdateService {
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val target = File(dir, "veil-${release.version}.apk")
-            if (target.exists()) target.delete()
+            val cacheKey = MessageDigest.getInstance("SHA-256")
+                .digest(release.downloadUrl.toByteArray()).joinToString("") { "%02x".format(it) }
+            val target = File(dir, "$cacheKey.apk")
+            val expectedSize = release.downloadSize
+            if (target.isFile && target.length() > 0 && (expectedSize == null || target.length() == expectedSize)) {
+                return@runCatching target.absolutePath
+            }
 
+            val staging = File.createTempFile("update-", ".part", dir)
             val connection = (URL(release.downloadUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
                 readTimeout = 60_000
@@ -68,48 +85,62 @@ class AndroidUpdateService(private val context: Context) : UpdateService {
                 if (connection.responseCode !in 200..299) {
                     error("GitHub ответил HTTP ${connection.responseCode}")
                 }
-                val total = connection.contentLengthLong.takeIf { it > 0 } ?: -1L
+                val total = expectedSize ?: connection.contentLengthLong.takeIf { it > 0 }
                 var copied = 0L
                 connection.inputStream.use { input ->
-                    target.outputStream().use { output ->
+                    staging.outputStream().use { output ->
                         val buffer = ByteArray(64 * 1024)
                         while (true) {
+                            ensureActive()
                             val read = input.read(buffer)
-                            if (read <= 0) break
+                            if (read < 0) break
                             output.write(buffer, 0, read)
                             copied += read
-                            if (total > 0) onProgress((copied.toFloat() / total).coerceIn(0f, 1f))
+                            if (total != null) onProgress((copied.toFloat() / total).coerceIn(0f, 1f))
                         }
                     }
                 }
+                check(copied > 0 && (total == null || copied == total)) { "APK скачан не полностью" }
+                ensureActive()
+                check(staging.renameTo(target)) { "Не удалось сохранить APK" }
                 onProgress(1f)
                 target.absolutePath
             } finally {
                 connection.disconnect()
+                staging.delete()
             }
         }
     }
 
-    override fun install(path: String): Result<Unit> = runCatching {
+    override suspend fun install(path: String): Result<UpdateInstallResult> = runCatching {
         val file = File(path)
-        require(file.exists()) { "Файл обновления не найден" }
+        require(file.isFile) { "Файл обновления не найден" }
 
-        if (!context.packageManager.canRequestPackageInstalls()) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
             val settings = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}"),
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(settings)
-            error("Разреши установку из этого источника и нажми «Обновить» ещё раз")
+            )
+            val permission = CompletableDeferred<Unit>()
+            installPermission = permission
+            try {
+                installPermissionLauncher.launch(settings)
+                permission.await()
+            } finally {
+                installPermission = null
+            }
+            if (!context.packageManager.canRequestPackageInstalls()) {
+                return@runCatching UpdateInstallResult.PERMISSION_DENIED
+            }
         }
 
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        activity.startActivity(intent)
+        UpdateInstallResult.STARTED
     }
 
     override fun openSource() {
@@ -166,6 +197,7 @@ class AndroidUpdateService(private val context: Context) : UpdateService {
     private data class AssetDto(
         val name: String,
         @SerialName("browser_download_url") val url: String,
+        val size: Long = 0,
     )
 
     private companion object {
