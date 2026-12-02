@@ -134,7 +134,7 @@ class DesktopUpdateService : UpdateService {
         Result.failure(UnsupportedOperationException("Обновления доступны только на Android"))
     override suspend fun download(release: AppRelease, onProgress: (Float) -> Unit): Result<String> =
         Result.failure(UnsupportedOperationException("Обновления доступны только на Android"))
-    override fun install(path: String): Result<Unit> =
+    override suspend fun install(path: String): Result<UpdateInstallResult> =
         Result.failure(UnsupportedOperationException("Обновления доступны только на Android"))
     override fun openSource() = Unit
 }

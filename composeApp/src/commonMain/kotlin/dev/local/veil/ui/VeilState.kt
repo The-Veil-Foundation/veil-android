@@ -10,6 +10,7 @@ import dev.local.veil.core.normalizePingUrl
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.local.veil.core.AppSettings
@@ -35,6 +36,7 @@ import dev.local.veil.platform.AppContainer
 import dev.local.veil.platform.VpnPhase
 import dev.local.veil.platform.SubscriptionFetch
 import dev.local.veil.platform.SubscriptionUsage
+import dev.local.veil.platform.UpdateInstallResult
 import dev.local.veil.platform.VpnStatus
 import dev.local.veil.platform.deleteFile
 import dev.local.veil.platform.readTextFile
@@ -45,6 +47,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -59,6 +62,8 @@ class VeilState(
     var servers by mutableStateOf<List<ProxyConfig>>(emptyList())
         private set
     var subscriptions by mutableStateOf<List<Subscription>>(emptyList())
+        private set
+    var subscriptionsLoaded by mutableStateOf(false)
         private set
     var selectedId by mutableStateOf<String?>(null)
         private set
@@ -108,6 +113,7 @@ class VeilState(
                 subscriptions = subs
                 selectedId = sel
                 communityCache = cached
+                subscriptionsLoaded = true
             }
         }
     }
@@ -121,9 +127,10 @@ class VeilState(
 
     var pingingIds by mutableStateOf<Set<String>>(emptySet())
         private set
-    var busy by mutableStateOf(false)
-        private set
-    private var connectJob: kotlinx.coroutines.Job? = null
+    private var operationBusy by mutableStateOf(false)
+    private val subscriptionRefreshJobs = mutableStateMapOf<String, Job>()
+    val busy: Boolean get() = operationBusy || subscriptionRefreshJobs.isNotEmpty()
+    private var connectJob: Job? = null
     private var switchJob: kotlinx.coroutines.Job? = null
 
     var checking by mutableStateOf(false)
@@ -136,6 +143,13 @@ class VeilState(
         private set
     var updateProgress by mutableStateOf<Float?>(null)
         private set
+    var installingUpdate by mutableStateOf(false)
+        private set
+    var updateDownloaded by mutableStateOf(false)
+        private set
+    var updateError by mutableStateOf<String?>(null)
+        private set
+    private var updateCheckJob: Job? = null
     val appVersion: String get() = container.update.currentVersion
 
     var bulletin by mutableStateOf<Bulletin?>(null)
@@ -256,7 +270,7 @@ class VeilState(
 
                 val target = server
                 container.vpn.reconnect(target, options).onFailure {
-
+                    ensureActive()
                     val back = servers.firstOrNull { it.id == previous }
                     if (back != null && back.id != target.id) {
                         selectedId = back.id
@@ -520,8 +534,12 @@ class VeilState(
 
     private var bulletinSeq = 0L
 
-    fun showBulletin(text: String, kind: BulletinKind = BulletinKind.INFO) {
-        bulletin = Bulletin(++bulletinSeq, text, kind)
+    fun showBulletin(
+        text: String,
+        kind: BulletinKind = BulletinKind.INFO,
+        subscriptionRefresh: Boolean = false,
+    ) {
+        bulletin = Bulletin(++bulletinSeq, text, kind, subscriptionRefresh)
     }
 
     fun clearError() = container.vpn.clearError()
@@ -549,13 +567,11 @@ class VeilState(
         pingingIds = emptySet()
     }
 
-    fun pingAll() = pingTargets(visibleServers)
-
     fun pingSource(source: String?) = pingTargets(servers.filter { it.source == source })
 
     fun pingOne(server: ProxyConfig) = pingTargets(listOf(server))
 
-    private fun pingTargets(targets: List<ProxyConfig>) {
+    internal fun pingTargets(targets: List<ProxyConfig>) {
         if (pinging || targets.isEmpty()) return
         val mode = settings.pingMode
         val request = ProxyPingRequest.from(mode, settings.pingUrl)
@@ -680,10 +696,10 @@ class VeilState(
         }
         return when (val kind = AddInput.classify(text)) {
             is AddInput.Kind.Subscription -> {
-                busy = true
+                operationBusy = true
                 bulletin = null
                 val error = fetchAndAdd(kind.url, name.trim())
-                busy = false
+                operationBusy = false
                 error
             }
             is AddInput.Kind.Servers -> applyBody(kind.body, source = null, usage = null)
@@ -708,10 +724,10 @@ class VeilState(
 
     private fun addSubscription(url: String) {
         scope.launch {
-            busy = true
+            operationBusy = true
             bulletin = null
             fetchAndAdd(url)
-            busy = false
+            operationBusy = false
         }
     }
 
@@ -808,7 +824,7 @@ class VeilState(
 
     fun receiveTransfer(payload: TransferPayload) {
         scope.launch {
-            busy = true
+            operationBusy = true
             bulletin = null
             val before = servers.size
             val urls = payload.subscriptions.filter { it.startsWith("http://") || it.startsWith("https://") }
@@ -825,7 +841,7 @@ class VeilState(
                     usage = null,
                 )
             }
-            busy = false
+            operationBusy = false
             val added = servers.size - before
             transferProgress = TransferProgress.Finished(
                 ok = failed < urls.size || added > 0,
@@ -848,7 +864,7 @@ class VeilState(
             return
         }
         scope.launch {
-            busy = true
+            operationBusy = true
             transferProgress = TransferProgress.Sending(payload.subscriptions.size, payload.servers.size)
             container.transfer.send(address, payload)
                 .onSuccess {
@@ -868,7 +884,7 @@ class VeilState(
                         message = it.message ?: tr("Проверьте, что телефон и приставка в одной сети Wi-Fi.", "Make sure the phone and the TV box are on the same Wi-Fi."),
                     )
                 }
-            busy = false
+            operationBusy = false
         }
     }
 
@@ -877,33 +893,38 @@ class VeilState(
     fun share(text: String) = container.transfer.shareText(text)
 
     fun refreshSubscription(subscription: Subscription) {
-        scope.launch {
-            busy = true
+        val url = subscription.url
+        if (url in subscriptionRefreshJobs || subscriptions.none { it.url == url }) return
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             bulletin = null
-            container.subscriptions.fetch(subscription.url, subscription.userAgent, hwidFor(subscription))
-                .onSuccess { fetched ->
-                    applyBody(
-                        SubscriptionPayload.classify(fetched.body),
-                        source = subscription.url,
-                        replaceSource = true,
-                        usage = fetched.usage,
-                        fetched = fetched,
-                    )
-                    subscriptions = subscriptions.map {
-                        if (it.url == subscription.url) {
-                            it.copy(
-                                lastFetched = currentTimeMillis(),
-                                nodeCount = servers.count { s -> s.source == subscription.url },
-                            )
-                        } else {
-                            it
-                        }
+            try {
+                val result = container.subscriptions.fetch(url, subscription.userAgent, hwidFor(subscription))
+                ensureActive()
+                result
+                    .onSuccess { fetched ->
+                        applyBody(
+                            SubscriptionPayload.classify(fetched.body),
+                            source = url,
+                            replaceSource = true,
+                            usage = fetched.usage,
+                            fetched = fetched,
+                        )
                     }
-                    container.store.saveSubscriptions(subscriptions)
+                    .onFailure {
+                        showBulletin(
+                            it.message ?: tr("Подписка недоступна", "Subscription unavailable"),
+                            BulletinKind.ERROR,
+                            subscriptionRefresh = true,
+                        )
+                    }
+            } finally {
+                if (subscriptionRefreshJobs[url] === coroutineContext[Job]) {
+                    subscriptionRefreshJobs.remove(url)
                 }
-                .onFailure { showBulletin(it.message ?: tr("Подписка недоступна", "Subscription unavailable"), BulletinKind.ERROR) }
-            busy = false
+            }
         }
+        subscriptionRefreshJobs[url] = job
+        job.start()
     }
 
     fun refreshAll() {
@@ -911,14 +932,31 @@ class VeilState(
     }
 
     fun removeSubscription(subscription: Subscription) {
-        saveSettings(settings.copy(groups = settings.groups.filterNot { it.source == subscription.url }))
-        servers = servers.filterNot { it.source == subscription.url }
-        subscriptions = subscriptions.filterNot { it.url == subscription.url }
+        val url = subscription.url
+        val status = container.vpn.status.value
+        val selectedProfileUsesSubscription = selected?.source == url || activeGroup?.let { group ->
+            group.source == url || (group.kind == GroupKind.URLTEST && group.members(servers).any { it.source == url })
+        } == true
+        val pendingConnection = connectJob?.isActive == true || switchJob?.isActive == true
+        val disconnect = url in status.profileSubscriptionUrls ||
+            (selectedProfileUsesSubscription && (pendingConnection || status.isBusy))
+
+        subscriptionRefreshJobs.remove(url)?.cancel()
+        saveSettings(settings.copy(groups = settings.groups.filterNot { it.source == url }))
+        servers = servers.filterNot { it.source == url }
+        subscriptions = subscriptions.filterNot { it.url == url }
         container.store.save(servers)
         container.store.saveSubscriptions(subscriptions)
-        if (servers.none { it.id == selectedId }) {
-            selectedId = servers.firstOrNull()?.id
+        if (servers.none { it.id == selectedId } && activeGroup?.representative(servers) == null) {
+            selectedId = servers.firstOrNull { !it.isPlaceholder }?.id ?: servers.firstOrNull()?.id
             container.store.saveSelectedId(selectedId)
+        }
+        if (disconnect) {
+            connectJob?.cancel()
+            switchJob?.cancel()
+            routingApplyPending = false
+            routingApplyJob?.cancel()
+            scope.launch { container.vpn.disconnect() }
         }
     }
 
@@ -931,7 +969,7 @@ class VeilState(
         name: String = "",
     ): String? {
         if (body is SubscriptionPayload.Body.Failure) {
-            showBulletin(body.message, BulletinKind.ERROR)
+            showBulletin(body.message, BulletinKind.ERROR, subscriptionRefresh = replaceSource)
             return body.message
         }
         body as SubscriptionPayload.Body.Ok
@@ -982,7 +1020,7 @@ class VeilState(
             container.store.saveSubscriptions(subscriptions)
         }
 
-        if (next.none { it.id == selectedId }) {
+        if (next.none { it.id == selectedId } && activeGroup?.representative(next) == null) {
             selectedId = (next.firstOrNull { !it.isPlaceholder } ?: next.firstOrNull())?.id
             container.store.saveSelectedId(selectedId)
         }
@@ -997,8 +1035,8 @@ class VeilState(
                 tr("Подписка обновлена · $count нод", "Subscription refreshed · $count servers")
             }
             else -> tr("Новых серверов нет — эти уже добавлены", "No new servers — these are already added")
-        }, if (source != null) BulletinKind.SUCCESS else BulletinKind.INFO)
-        busy = false
+        }, if (source != null) BulletinKind.SUCCESS else BulletinKind.INFO, subscriptionRefresh = replaceSource)
+        if (!replaceSource) operationBusy = false
         return null
     }
 
@@ -1037,6 +1075,7 @@ class VeilState(
 
             val target = server
             container.vpn.connect(target, options).onFailure {
+                ensureActive()
                 showBulletin(it.message ?: tr("Не удалось подключиться", "Could not connect"), BulletinKind.ERROR)
             }
         }
@@ -1093,50 +1132,66 @@ class VeilState(
         }
     }
 
-    fun checkUpdates() {
-        scope.launch {
-            updateProgress = null
+    fun checkUpdates(silent: Boolean = false) {
+        if (updateCheckJob?.isActive == true || update != null || installingUpdate) return
+        updateCheckJob = scope.launch {
             container.update.latest()
                 .onSuccess { release ->
-                    if (release == null) {
-                        showBulletin(tr("Обновлений нет · версия ${appVersion}", "No updates · version ${appVersion}"), BulletinKind.SUCCESS)
-                    } else {
+                    if (release != null) {
                         update = release
+                    } else if (!silent) {
+                        showBulletin(tr("Обновлений нет · версия $appVersion", "No updates · version $appVersion"), BulletinKind.SUCCESS)
                     }
                 }
                 .onFailure {
-                    val text = it.message ?: tr("Не удалось проверить обновления", "Could not check for updates")
-
-                    val kind = if (text.contains("Релизов")) BulletinKind.INFO else BulletinKind.ERROR
-                    showBulletin(text, kind)
+                    ensureActive()
+                    if (!silent) {
+                        val message = it.message ?: tr("Не удалось проверить обновления", "Could not check for updates")
+                        showBulletin(message, BulletinKind.ERROR)
+                    }
                 }
         }
     }
 
     fun downloadUpdate() {
         val release = update ?: return
+        if (installingUpdate) return
+        installingUpdate = true
+        updateError = null
+        if (!updateDownloaded) updateProgress = 0f
         scope.launch {
-            updateProgress = 0f
-            container.update.download(release) { percent ->
-                updateProgress = percent
-            }
-                .onSuccess { path ->
-                    updateProgress = null
+            try {
+                val path = container.update.download(release) { percent -> updateProgress = percent }
+                    .getOrElse {
+                        ensureActive()
+                        updateError = it.message ?: tr("Не удалось скачать обновление", "Could not download the update")
+                        return@launch
+                    }
+                updateDownloaded = true
+                updateProgress = null
+                val result = container.update.install(path).getOrElse {
+                    ensureActive()
+                    updateError = it.message ?: tr("Не удалось запустить установку", "Could not start the installation")
+                    return@launch
+                }
+                if (result == UpdateInstallResult.STARTED) {
                     update = null
-                    container.update.install(path)
-                        .onSuccess { showBulletin(tr("Открываю установщик Android", "Opening the Android installer"), BulletinKind.INFO) }
-                        .onFailure { showBulletin(it.message ?: tr("Не удалось запустить установку", "Could not start the installation"), BulletinKind.ERROR) }
+                    updateDownloaded = false
+                } else {
+                    updateError = tr("Разрешите установку из этого источника в настройках Android.", "Allow installs from this source in Android Settings.")
                 }
-                .onFailure {
-                    updateProgress = null
-                    showBulletin(it.message ?: tr("Не удалось скачать обновление", "Could not download the update"), BulletinKind.ERROR)
-                }
+            } finally {
+                updateProgress = null
+                installingUpdate = false
+            }
         }
     }
 
     fun dismissUpdate() {
+        if (installingUpdate) return
         update = null
-        updateProgress = null
+        updateDownloaded = false
+        updateError = null
     }
 
     fun openSource() = container.update.openSource()
@@ -1153,6 +1208,11 @@ class VeilState(
 
 enum class BulletinKind { INFO, SUCCESS, ERROR }
 
-data class Bulletin(val id: Long, val text: String, val kind: BulletinKind)
+data class Bulletin(
+    val id: Long,
+    val text: String,
+    val kind: BulletinKind,
+    val subscriptionRefresh: Boolean = false,
+)
 
 expect fun currentTimeMillis(): Long

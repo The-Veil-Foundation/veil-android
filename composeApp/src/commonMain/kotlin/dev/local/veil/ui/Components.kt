@@ -220,7 +220,7 @@ fun StatusCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = shown?.name ?: tr("Сервер не выбран", "No server selected"),
+                    text = shown?.name ?: status.serverName.ifBlank { tr("Сервер не выбран", "No server selected") },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -230,7 +230,7 @@ fun StatusCard(
                     text = shown?.let {
                         if (connected) "${it.proto.wire.uppercase()} · ${formatDuration(seconds)}"
                         else "${it.proto.wire.uppercase()} · ${it.endpoint}"
-                    } ?: tr("Выберите сервер ниже", "Choose a server below"),
+                    } ?: if (connected) formatDuration(seconds) else tr("Выберите сервер ниже", "Choose a server below"),
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

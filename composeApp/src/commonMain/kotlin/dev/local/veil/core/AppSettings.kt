@@ -130,7 +130,7 @@ data class AppSettings(
     val showSourcesTab: Boolean = false,
     val showSharingTab: Boolean = true,
 
-    val autoRefreshHours: Int = 0,
+    val autoRefreshHours: Int = 6,
     val logLevel: String = "warning",
 
     val fragment: Boolean = false,

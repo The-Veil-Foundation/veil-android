@@ -2,8 +2,6 @@ package dev.local.veil.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -26,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -34,9 +33,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +50,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.background
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -157,14 +160,17 @@ fun App(container: AppContainer) {
             }
         }
 
-        PlatformBackHandler(enabled = showQr || showAdd || serverQuery != null) {
+        LaunchedEffect(tab, state.servers.isEmpty()) {
+            if (tab != Tab.SERVERS || state.servers.isEmpty()) serverQuery = null
+        }
+        PlatformBackHandler(enabled = showQr || showAdd || showLogs || showSplit || showReceive || serverQuery != null) {
             when {
                 showQr -> showQr = false
-                serverQuery != null && tab == Tab.SERVERS -> serverQuery = null
                 showAdd -> showAdd = false
                 showLogs -> showLogs = false
                 showSplit -> showSplit = false
                 showReceive -> showReceive = false
+                serverQuery != null && tab == Tab.SERVERS -> serverQuery = null
                 else -> tab = Tab.SERVERS
             }
         }
@@ -178,6 +184,7 @@ fun App(container: AppContainer) {
 
         LaunchedEffect(Unit) {
             state.ensureGeo()
+            state.checkUpdates(silent = true)
         }
 
         if (!state.isTv) {
@@ -185,12 +192,12 @@ fun App(container: AppContainer) {
                 state.refreshCommunityDue()
             }
 
-            LaunchedEffect(Unit) {
+            LaunchedEffect(state.subscriptionsLoaded) {
                 val hours = state.settings.autoRefreshHours
-                if (hours > 0) {
+                if (state.subscriptionsLoaded && hours > 0) {
                     val refreshNow = currentTimeMillis()
                     state.subscriptions
-                        .filter { it.autoUpdate && refreshNow - it.lastFetched > hours * 3_600_000L }
+                        .filter { it.autoUpdate && refreshNow - it.lastFetched >= hours * 3_600_000L }
                         .forEach { state.refreshSubscription(it) }
                 }
             }
@@ -222,6 +229,12 @@ fun App(container: AppContainer) {
                     .coerceAtLeast(0)
                     .toDp()
             }
+            val showAddButton = !showSplit && !showLogs && !showReceive && when (tab) {
+                Tab.SERVERS -> state.servers.isNotEmpty()
+                Tab.SUBS -> state.servers.isNotEmpty() || state.subscriptions.isNotEmpty()
+                else -> false
+            }
+            val refreshBulletin = state.bulletin?.takeIf { showAddButton && it.subscriptionRefresh }
             Scaffold(
             modifier = Modifier
                 .fillMaxSize()
@@ -234,7 +247,10 @@ fun App(container: AppContainer) {
                 ),
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = {
-                BulletinHost(bulletin = state.bulletin, onDismiss = state::dismissBulletin)
+                BulletinHost(
+                    bulletin = state.bulletin.takeIf { refreshBulletin == null },
+                    onDismiss = state::dismissBulletin,
+                )
             },
             topBar = {
 
@@ -292,29 +308,23 @@ fun App(container: AppContainer) {
                             containerColor = MaterialTheme.colorScheme.background,
                         ),
                         title = {
-                            AnimatedVisibility(
-                                visible = serverQuery != null,
-                                enter = if (reduceMotion || state.isTv) EnterTransition.None else expandHorizontally(tween(240), expandFrom = Alignment.End) + fadeIn(tween(180)),
-                                exit = if (reduceMotion || state.isTv) ExitTransition.None else shrinkHorizontally(tween(200), shrinkTowards = Alignment.End) + fadeOut(tween(140)),
-                            ) {
-                                 SearchPill(
-                                     query = serverQuery.orEmpty(),
+                            serverQuery?.let { query ->
+                                SearchPill(
+                                    query = query,
                                     onQueryChange = { serverQuery = it },
                                     autoFocus = true,
                                     modifier = Modifier.padding(end = 4.dp),
                                 )
-                             }
+                            }
                         },
                         actions = {
-                            if (!state.isTv && state.servers.isNotEmpty()) {
-                                if (serverQuery != null) {
-                                    IconButton(onClick = { serverQuery = null }) {
-                                        AppIcon(AppIcons.Close, contentDescription = tr("Закрыть поиск", "Close search"))
-                                    }
-                                } else {
-                                    IconButton(onClick = { serverQuery = "" }) {
-                                        AppIcon(AppIcons.Search, contentDescription = tr("Поиск", "Search"))
-                                    }
+                            if (serverQuery != null) {
+                                IconButton(onClick = { serverQuery = null }) {
+                                    AppIcon(AppIcons.Close, contentDescription = tr("Закрыть поиск", "Close search"))
+                                }
+                            } else if (!state.isTv && state.servers.isNotEmpty()) {
+                                IconButton(onClick = { serverQuery = "" }) {
+                                    AppIcon(AppIcons.Search, contentDescription = tr("Поиск серверов", "Search servers"))
                                 }
                             }
                         },
@@ -358,16 +368,31 @@ fun App(container: AppContainer) {
             },
             floatingActionButton = {
                 AnimatedVisibility(
-                    visible = !showSplit && !showReceive && ((tab == Tab.SERVERS && state.servers.isNotEmpty()) || (tab == Tab.SUBS && (state.servers.isNotEmpty() || state.subscriptions.isNotEmpty()))),
+                    visible = showAddButton,
                     enter = scaleIn(tween(180)) + fadeIn(),
                     exit = scaleOut() + fadeOut(),
                 ) {
 
-                    FloatingActionButton(
-                        onClick = { showAdd = true },
-                        shape = MaterialTheme.shapes.medium,
+                    Row(
+                        modifier = if (refreshBulletin != null) {
+                            Modifier.widthIn(max = 560.dp).padding(start = 32.dp)
+                        } else Modifier,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AppIcon(AppIcons.Add, contentDescription = tr("Добавить", "Add"))
+                        if (refreshBulletin != null) {
+                            BulletinHost(
+                                bulletin = refreshBulletin,
+                                onDismiss = state::dismissBulletin,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        FloatingActionButton(
+                            onClick = { showAdd = true },
+                            shape = MaterialTheme.shapes.medium,
+                        ) {
+                            AppIcon(AppIcons.Add, contentDescription = tr("Добавить", "Add"))
+                        }
                     }
                 }
             },
@@ -410,6 +435,7 @@ fun App(container: AppContainer) {
                             onOpenReceive = { showReceive = true },
                             onAdd = { showAdd = true },
                             query = serverQuery.orEmpty(),
+                            searchOpen = serverQuery != null,
                         )
                         Tab.SUBS -> SubscriptionsScreen(
                             state = state,
@@ -458,6 +484,7 @@ fun App(container: AppContainer) {
             TransferPicker(state)
         }
         TransferProgressDialog(state)
+        AppUpdateDialog(state)
 
         if (showQr) {
             QrScannerDialog(
@@ -506,6 +533,53 @@ fun App(container: AppContainer) {
         }
     }
     }
+    }
+}
+
+@Composable
+private fun AppUpdateDialog(state: VeilState) {
+    state.update?.let { release ->
+        AlertDialog(
+            onDismissRequest = { state.dismissUpdate() },
+            title = { Text(tr("Доступно ${release.version}", "Available ${release.version}"), fontWeight = FontWeight.Black) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (release.notes.isNotBlank()) {
+                        Text(
+                            release.notes.lines().take(8).joinToString("\n"),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    state.updateError?.let { message ->
+                        Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    val progress = state.updateProgress
+                    if (progress != null) {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            "${(progress * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { state.downloadUpdate() },
+                    enabled = !state.installingUpdate,
+                ) {
+                    Text(if (state.updateDownloaded) tr("Установить", "Install") else tr("Скачать и установить", "Download and install"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { state.dismissUpdate() }, enabled = !state.installingUpdate) {
+                    Text(tr("Позже", "Later"))
+                }
+            },
+        )
     }
 }
 
