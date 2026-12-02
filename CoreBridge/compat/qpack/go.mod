@@ -1,10 +1,10 @@
 module github.com/quic-go/qpack
 
-go 1.24
+go 1.26.0
 
 require (
 	github.com/stretchr/testify v1.9.0
-	golang.org/x/net v0.28.0
+	golang.org/x/net v0.63.0
 )
 
 require (
