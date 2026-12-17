@@ -58,6 +58,9 @@ enum class AppLanguage {
 }
 
 @Serializable
+enum class BackgroundMode { COUNTRY, VEIL, PHOTO }
+
+@Serializable
 enum class Appearance {
     SYSTEM,
     LIGHT,
@@ -140,6 +143,8 @@ data class AppSettings(
     val language: AppLanguage = AppLanguage.SYSTEM,
 
     val appearance: Appearance = Appearance.SYSTEM,
+    val backgroundMode: BackgroundMode = BackgroundMode.COUNTRY,
+    val backgroundPhotoVersion: Long = 0L,
 
     val dockActiveLabelOnly: Boolean = true,
     val swipeTabs: Boolean = true,

@@ -125,7 +125,7 @@ data class ProxyConfig(
         get() = allowedIPs.isNullOrEmpty() ||
             (allowedIPs.any { it.trim() == "0.0.0.0/0" } && allowedIPs.any { it.trim() == "::/0" })
 
-    val isUsable: Boolean get() = proto.xraySupported
+    val isUsable: Boolean get() = xrayCompatible || singboxCompatible
 
     val isPlaceholder: Boolean
         get() = address.trim().lowercase() in PLACEHOLDER_HOSTS || port <= 0

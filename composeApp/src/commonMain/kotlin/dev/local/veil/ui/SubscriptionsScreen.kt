@@ -3,7 +3,6 @@ package dev.local.veil.ui
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,17 +12,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -42,7 +37,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -108,7 +102,7 @@ private fun SourcesList(
     val manualCount = state.servers.count { it.source == null }
 
     if (subscriptions.isEmpty() && manualCount == 0) {
-        EmptySources(onAdd = onAdd, onOpenReceive = onOpenReceive, modifier = modifier)
+        EmptyServers(onAdd, onOpenReceive, modifier, tv = state.isTv)
         return
     }
 
@@ -124,13 +118,32 @@ private fun SourcesList(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SourceTotal(subscriptions.size, tr("Подписки", "Subscriptions"), Modifier.weight(1f), true)
+                    SourceTotal(state.servers.size, tr("Серверы", "Servers"), Modifier.weight(1f), false)
+                }
+                if (subscriptions.isNotEmpty()) {
+                    ExpressiveActionButton(
+                        onClick = { state.refreshAll() },
+                        enabled = !state.busy,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp),
+                    ) {
+                        if (state.busy) ExpressiveLoader(diameter = 22.dp)
+                        else AppIcon(AppIcons.Refresh, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.size(10.dp))
+                        Text(tr("Обновить все", "Refresh all"), style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
             itemsIndexed(entries, key = { _, it -> it.key }) { index, entry ->
                 val sub = entry.subscription
                 val count = if (sub != null) state.servers.count { it.source == sub.url } else manualCount
                 SourceRow(
+                    subscription = sub,
                     first = index == 0,
                     last = index == entries.lastIndex,
                     title = sub?.displayName ?: tr("Вручную", "Manual"),
@@ -145,7 +158,27 @@ private fun SourcesList(
 }
 
 @Composable
+private fun SourceTotal(count: Int, title: String, modifier: Modifier, leading: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier,
+        color = if (leading) scheme.primaryContainer else scheme.secondaryContainer,
+        shape = if (leading) RoundedCornerShape(32.dp, 10.dp, 10.dp, 12.dp)
+            else RoundedCornerShape(10.dp, 32.dp, 12.dp, 10.dp),
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(count.toString(), modifier = Modifier.weight(1f), style = MaterialTheme.typography.displaySmall)
+                AppIcon(if (leading) AppIcons.Layers else AppIcons.Server, modifier = Modifier.size(26.dp))
+            }
+            Text(title, style = MaterialTheme.typography.titleSmall)
+        }
+    }
+}
+
+@Composable
 private fun SourceRow(
+    subscription: Subscription?,
     first: Boolean,
     last: Boolean,
     title: String,
@@ -162,83 +195,39 @@ private fun SourceRow(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(
-                Modifier
-                    .size(42.dp)
-                    .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
-                contentAlignment = Alignment.Center,
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                AppIcon(icon, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AccentIcon(icon, if (pinned) Accent.TERTIARY else Accent.PRIMARY, 48.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (pinned) {
+                            AppIcon(AppIcons.Pin, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
                     Text(
-                        title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (pinned) {
-                        AppIcon(AppIcons.Pin, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                    }
                 }
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                AppIcon(AppIcons.ChevronRight, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            AppIcon(AppIcons.ChevronRight, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun EmptySources(onAdd: () -> Unit, onOpenReceive: () -> Unit, modifier: Modifier) {
-    Box(modifier.fillMaxSize().padding(horizontal = 28.dp), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.widthIn(max = 420.dp),
-        ) {
-            Box(
-                Modifier.size(88.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                AppIcon(AppIcons.Layers, modifier = Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                tr("Источников пока нет", "No sources yet"),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Black,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                tr("Подписка — ссылка от вашего провайдера. Её серверы обновляются сами, а здесь видно трафик и срок.", "A subscription is a link from your provider. Its servers update themselves, and here you see traffic and expiry."),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = onAdd, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                AppIcon(AppIcons.Add, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.size(8.dp))
-                Text(tr("Добавить подписку", "Add subscription"), fontWeight = FontWeight.Bold)
-            }
-            TextButton(onClick = onOpenReceive) {
-                AppIcon(AppIcons.Qr, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(8.dp))
-                Text(tr("Принять с другого устройства", "Receive from another device"))
+            if (subscription != null) {
+                val now = remember(subscription.lastFetched) { currentTimeMillis() }
+                SubscriptionUsage(subscription, now, Modifier.padding(top = 12.dp))
             }
         }
     }
@@ -271,7 +260,7 @@ private fun SourceDetail(
             Text(
                 title,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -443,7 +432,7 @@ private fun SourceDetail(
     if (subscription != null && confirmRemove) {
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
-            title = { Text(tr("Удалить источник?", "Remove source?"), fontWeight = FontWeight.Black) },
+            title = { Text(tr("Удалить источник?", "Remove source?"), fontWeight = FontWeight.SemiBold) },
             text = { Text(tr("Серверов уйдёт: ${nodes.size}. Это нельзя отменить.", "${nodes.size} servers will be removed. This cannot be undone.")) },
             confirmButton = {
                 TextButton(onClick = {
@@ -552,7 +541,7 @@ internal fun NodeEditorDialog(
                 Text(
                     state.displayName(server),
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -658,7 +647,7 @@ internal fun TextDialog(
     var value by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title, fontWeight = FontWeight.Black) },
+        title = { Text(title, fontWeight = FontWeight.SemiBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(

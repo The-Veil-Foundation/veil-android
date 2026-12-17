@@ -3,14 +3,11 @@ package dev.local.veil.sharing
 import android.content.*
 import android.content.pm.PackageManager
 import android.os.*
-import dev.local.veil.core.CoreEngine
 import dev.local.veil.core.SharingConfig
 import dev.local.veil.platform.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import libbox.BoxService
-import libbox.Libbox
 import rikka.shizuku.Shizuku
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -53,11 +50,10 @@ class AndroidInternetSharing private constructor(private val context: Context) :
     private val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + worker)
     private val main = Handler(Looper.getMainLooper())
-    private val corePassword = secret()
     private val connected = MutableStateFlow(false)
     override val vpnConnected = connected.asStateFlow()
     @Volatile private var generation = 0
-    private var bridge: BoxService? = null
+    @Volatile private var bridgeActive = false
     private var descriptor: ParcelFileDescriptor? = null
     private var remote: ITetheringService? = null
     private var pending: CompletableDeferred<ITetheringService>? = null
@@ -88,9 +84,8 @@ class AndroidInternetSharing private constructor(private val context: Context) :
         }
     }
 
-    fun attach(config: String, engine: CoreEngine): String = SharingConfig.attach(config, engine, corePassword)
     fun onCoreReady() { connected.value = true }
-    fun onCoreStopping(reconnecting: Boolean = false) {
+    fun onCoreStopping(reconnecting: Boolean) {
         connected.value = false
         if (reconnecting && mutable.value.active && !mutable.value.busy) return
         stop()
@@ -123,11 +118,11 @@ class AndroidInternetSharing private constructor(private val context: Context) :
     }
 
     override fun startProxy(address: String) = start(SharingMode.PROXY) { epoch ->
-        check(address in addresses()) { "Enable the Android hotspot and select its local IP address" }
+        check(SharingConfig.isPrivateIpv4(address) && address in addresses()) { "Enable the Android hotspot and select its local IP address" }
         stopResources()
         val password = secret().take(16)
-        val created = createBridge(SharingConfig.bridge(corePassword, address, password), 0)
-        bridge = created
+        VeilCore.startSharing(-1, address, password)
+        bridgeActive = true
         checkReady(epoch)
         mutable.value = SharingStatus(mode = SharingMode.PROXY, active = true, host = address, password = password)
     }
@@ -141,7 +136,8 @@ class AndroidInternetSharing private constructor(private val context: Context) :
         val service = bind()
         val fd = service.prepare(lease)
         descriptor = fd
-        bridge = createBridge(SharingConfig.bridge(corePassword), fd.fd)
+        VeilCore.startSharing(fd.fd)
+        bridgeActive = true
         checkReady(epoch)
         service.activate()
         checkReady(epoch)
@@ -175,12 +171,6 @@ class AndroidInternetSharing private constructor(private val context: Context) :
         check(connected.value && epoch == generation) { "VPN must be connected. Sharing stopped; start it again after reconnecting." }
     }
 
-    private fun createBridge(config: String, fd: Int): BoxService {
-        singbox.Singbox.install(context)
-        val service = Libbox.newService(config, singbox.Singbox.Platform(fd))
-        try { service.start(); return service } catch (error: Throwable) { runCatching { service.close() }; throw error }
-    }
-
     private suspend fun bind(): ITetheringService {
         remote?.takeIf { it.asBinder().isBinderAlive }?.let { return it }
         val ready = CompletableDeferred<ITetheringService>()
@@ -191,7 +181,7 @@ class AndroidInternetSharing private constructor(private val context: Context) :
 
     override fun stop() {
         generation++
-        if (!mutable.value.active && !mutable.value.busy && bridge == null && remote == null) return
+        if (!mutable.value.active && !mutable.value.busy && !bridgeActive && remote == null) return
         mutable.value = mutable.value.copy(busy = true, active = false, password = "")
         scope.launch {
             val failure = runCatching { stopResources() }.exceptionOrNull()
@@ -200,8 +190,8 @@ class AndroidInternetSharing private constructor(private val context: Context) :
     }
 
     private fun closeBridge() {
-        runCatching { bridge?.close() }
-        bridge = null
+        if (bridgeActive) runCatching { VeilCore.stopSharing() }
+        bridgeActive = false
         runCatching { descriptor?.close() }
         descriptor = null
     }

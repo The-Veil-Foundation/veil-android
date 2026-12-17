@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import dev.local.veil.R
 import dev.local.veil.controls.VeilVpnWidget
-import dev.local.veil.core.CoreEngine
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.SplitMode
 import dev.local.veil.core.TunnelOptions
@@ -28,6 +27,8 @@ import kotlinx.coroutines.flow.asStateFlow
 class VeilVpnService : VpnService() {
 
     companion object {
+        private const val ACTION_FAVORITE = "dev.local.veil.FAVORITE"
+        private const val EXTRA_FAVORITE = "favorite"
         private const val ACTION_CONNECT_SELECTED = "dev.local.veil.CONNECT_SELECTED"
         const val ACTION_START = "dev.local.veil.START"
         const val ACTION_STOP = "dev.local.veil.STOP"
@@ -45,22 +46,23 @@ class VeilVpnService : VpnService() {
         const val EXTRA_SPLIT_MODE = "split_mode"
         const val EXTRA_SPLIT_PACKAGES = "split_packages"
         const val EXTRA_LIVE_NOTIFICATION = "live_notification"
-        const val EXTRA_ENGINE = "engine"
 
         private val _status = MutableStateFlow(VpnStatus())
         val status: StateFlow<VpnStatus> = _status.asStateFlow()
-
-        internal var activeEngine: CoreEngine = CoreEngine.XRAY
-            private set
 
         fun reset(context: Context) {
             publish(context, VpnStatus())
         }
 
         private fun publish(context: Context, next: VpnStatus) {
-            val phaseChanged = _status.value.phase != next.phase
+            val previous = _status.value
             _status.value = next
-            if (phaseChanged) VeilVpnWidget.refresh(context, next.phase)
+            if (previous != next) VeilVpnWidget.refresh(context)
+        }
+
+        internal fun switchFavorite(context: Context, id: String) {
+            context.startService(Intent(context, VeilVpnService::class.java)
+                .setAction(ACTION_FAVORITE).putExtra(EXTRA_FAVORITE, id))
         }
 
         internal fun toggleFromControl(context: Context) {
@@ -88,7 +90,6 @@ class VeilVpnService : VpnService() {
             splitMode: SplitMode = SplitMode.OFF,
             splitPackages: Set<String> = emptySet(),
             liveNotification: Boolean = true,
-            engine: CoreEngine? = null,
         ) {
             val intent = Intent(context, VeilVpnService::class.java).apply {
                 action = ACTION_START
@@ -102,7 +103,6 @@ class VeilVpnService : VpnService() {
                 putExtra(EXTRA_SPLIT_MODE, splitMode.name)
                 putExtra(EXTRA_SPLIT_PACKAGES, splitPackages.toTypedArray())
                 putExtra(EXTRA_LIVE_NOTIFICATION, liveNotification)
-                putExtra(EXTRA_ENGINE, (engine ?: CoreEngine.XRAY).name)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -118,7 +118,6 @@ class VeilVpnService : VpnService() {
             subscriptionUrls: Set<String>,
             splitMode: SplitMode? = null,
             splitPackages: Set<String>? = null,
-            engine: CoreEngine? = null,
         ) {
             context.startService(
                 Intent(context, VeilVpnService::class.java).apply {
@@ -126,7 +125,6 @@ class VeilVpnService : VpnService() {
                     putExtra(EXTRA_CONFIG, configJson)
                     putExtra(EXTRA_SERVER, serverName)
                     putExtra(EXTRA_SUBSCRIPTION_URLS, subscriptionUrls.toTypedArray())
-                    if (engine != null) putExtra(EXTRA_ENGINE, engine.name)
 
                     if (splitMode != null && splitPackages != null) {
                         putExtra(EXTRA_SPLIT_MODE, splitMode.name)
@@ -164,44 +162,42 @@ class VeilVpnService : VpnService() {
     private var profileSubscriptionUrls = emptySet<String>()
 
     private fun publish(next: VpnStatus) {
-        if (next.isConnected) activeEngine = engine
         publish(this, next.copy(profileSubscriptionUrls = profileSubscriptionUrls))
     }
 
     private var tun: ParcelFileDescriptor? = null
     private var geoDirectory: String = ""
-    private var connectedAt: Long = 0L
+    private val session = VpnSessionClock()
 
-    private var coreFd: ParcelFileDescriptor? = null
-
-    private var engine: CoreEngine = CoreEngine.XRAY
-
-    private fun startCore(configJson: String, core: CoreEngine = engine): Result<Unit> {
-        val master = tun ?: return Result.failure(IllegalStateException("TUN не создан"))
-        runCatching { coreFd?.close() }
-        val child = ParcelFileDescriptor.dup(master.fileDescriptor)
-        coreFd = child
-        engine = core
-        if (core == CoreEngine.SING_BOX) {
-            runCatching { singbox.Singbox.install(applicationContext) }
-        }
-        val sharing = dev.local.veil.sharing.AndroidInternetSharing.get(applicationContext)
-        val sharedConfig = runCatching { sharing.attach(configJson, core) }.getOrElse { return Result.failure(it) }
-        return when (core) {
-            CoreEngine.SING_BOX -> SingboxBridge.start(sharedConfig, child.fd, geoDirectory, 0)
-            else -> XrayBridge.start(sharedConfig, child.fd, geoDirectory, 0)
-        }.onSuccess { sharing.onCoreReady() }
+    private fun startCore(configJson: String): Result<Unit> = runCatching {
+        val fd = checkNotNull(tun) { "TUN не создан" }
+        val settings = checkNotNull(params)
+        val profileId = VeilCore.start(this, fd, configJson, settings.mtu, settings.ipv6, geoDirectory)
+        session.started(profileId, System.currentTimeMillis())
+        dev.local.veil.sharing.AndroidInternetSharing.get(applicationContext).onCoreReady()
     }
 
-    private fun stopCores(reconnecting: Boolean = false) {
+    private fun stopCore(reconnecting: Boolean = false) {
         dev.local.veil.sharing.AndroidInternetSharing.get(applicationContext).onCoreStopping(reconnecting)
-        runCatching { XrayBridge.stop() }
-        runCatching { SingboxBridge.stop() }
+        VeilCore.stop(reconnecting)
     }
 
-    private fun coreVersion(core: CoreEngine = engine): String? = when (core) {
-        CoreEngine.SING_BOX -> SingboxBridge.version()
-        else -> XrayBridge.version()
+    // Called on the Rust worker. Stop and join it from the service thread.
+    fun onCoreExit(tid: Int, reason: String) {
+        serviceScope.launch { if (VeilCore.isCurrentThread(tid)) fail(reason) }
+    }
+
+    fun onServerFailing() { android.util.Log.w("VeilCore", "Server connection is failing") }
+    fun onKeepAlive(enabled: Boolean) = Unit
+
+    fun ownerPackage(tcp: Boolean, source: String, sourcePort: Int, destination: String, destinationPort: Int): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val connectivity = getSystemService(android.net.ConnectivityManager::class.java) ?: return null
+        val uid = connectivity.getConnectionOwnerUid(
+            if (tcp) android.system.OsConstants.IPPROTO_TCP else android.system.OsConstants.IPPROTO_UDP,
+            java.net.InetSocketAddress(source, sourcePort), java.net.InetSocketAddress(destination, destinationPort),
+        )
+        return packageManager.getPackagesForUid(uid)?.firstOrNull()
     }
 
     private data class TunnelParams(
@@ -254,7 +250,6 @@ class VeilVpnService : VpnService() {
     private var lastConfig: String = ""
     private var lastLiveNotification: Boolean = true
     private var notificationDismissed = false
-    private var lastEngine: CoreEngine = CoreEngine.XRAY
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_DISMISS_NOTIFICATION || intent?.action == ACTION_UPDATE_NOTIFICATION) {
@@ -270,6 +265,16 @@ class VeilVpnService : VpnService() {
                 notifyState()
             }
             return START_STICKY
+        }
+
+        if (intent?.action == ACTION_FAVORITE) {
+            val current = status.value
+            if (current.isConnected || current.isPaused) {
+                intent.getStringExtra(EXTRA_FAVORITE)?.let { switchFavorite(it, current) }
+            } else if (!current.isBusy) {
+                stopSelf(startId)
+            }
+            return START_NOT_STICKY
         }
 
         if (intent?.action == ACTION_CONNECT_SELECTED) {
@@ -297,12 +302,10 @@ class VeilVpnService : VpnService() {
             if (newMode != null && newPackages != null) {
                 params = params?.copy(splitMode = newMode, splitPackages = newPackages)
             }
-            val newEngine = intent.getStringExtra(EXTRA_ENGINE)
-                ?.let { runCatching { CoreEngine.valueOf(it) }.getOrNull() }
             if (config.isNotBlank()) {
                 profileSubscriptionUrls = intent.getStringArrayExtra(EXTRA_SUBSCRIPTION_URLS).orEmpty().toSet()
             }
-            reload(config, serverName, newEngine)
+            reload(config, serverName)
             return START_STICKY
         }
 
@@ -329,13 +332,29 @@ class VeilVpnService : VpnService() {
         }.getOrDefault(SplitMode.OFF)
         val splitPackages = intent?.getStringArrayExtra(EXTRA_SPLIT_PACKAGES)?.toSet().orEmpty()
         val liveNotification = intent?.getBooleanExtra(EXTRA_LIVE_NOTIFICATION, true) ?: true
-        val core = intent?.getStringExtra(EXTRA_ENGINE)
-            ?.let { runCatching { CoreEngine.valueOf(it) }.getOrNull() }
-            ?: CoreEngine.XRAY
-
         profileSubscriptionUrls = intent?.getStringArrayExtra(EXTRA_SUBSCRIPTION_URLS).orEmpty().toSet()
-        connect(config, serverName, mtu, ipv6, dns, splitMode, splitPackages, liveNotification, core)
+        connect(config, serverName, mtu, ipv6, dns, splitMode, splitPackages, liveNotification)
         return START_STICKY
+    }
+
+    private fun switchFavorite(id: String, current: VpnStatus) {
+        if (profileJob?.isActive == true) return
+        val store = AndroidServerStore(applicationContext)
+        val before = store.loadSelectedId()
+        profileJob = serviceScope.launch {
+            try {
+                val profile = withContext(Dispatchers.IO) { loadSavedVpnProfile(applicationContext, id) }
+                // A manual change, pause or stop takes priority while building the new profile.
+                if (status.value !== current || store.loadSelectedId() != before) return@launch
+                profileSubscriptionUrls = profile.options.subscriptionUrlsFor(profile.server)
+                reload(profile.config, profile.server.name)
+                if (status.value.isConnected || status.value.isPaused) store.saveSelectedId(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                android.widget.Toast.makeText(applicationContext, R.string.vpn_widget_switch_error, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun connectSavedProfile() {
@@ -359,7 +378,6 @@ class VeilVpnService : VpnService() {
                     profile.settings.splitMode,
                     profile.settings.splitPackages,
                     profile.settings.liveNotification,
-                    profile.engine,
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -378,7 +396,6 @@ class VeilVpnService : VpnService() {
         splitMode: SplitMode,
         splitPackages: Set<String>,
         liveNotification: Boolean,
-        core: CoreEngine,
     ) {
         publish(VpnStatus(VpnPhase.CONNECTING, serverName = serverName))
         notifyState()
@@ -387,16 +404,18 @@ class VeilVpnService : VpnService() {
             fail("Пустой конфиг")
             return
         }
-        val available = when (core) {
-            CoreEngine.SING_BOX -> SingboxBridge.available
-            else -> XrayBridge.available
-        }
-        if (!available) {
-            fail("${core.label}: ядро не подключено к сборке")
+        if (!dev.yzewe.rynet.core.Native.available) {
+            fail("Не удалось загрузить veil-core")
             return
         }
 
         try {
+            if (tun != null) {
+                stopCore()
+                tun?.close()
+                tun = null
+            }
+            session.reset()
             val tunnelParams = TunnelParams(mtu, ipv6, dns, splitMode, splitPackages)
             params = tunnelParams
 
@@ -406,26 +425,23 @@ class VeilVpnService : VpnService() {
                 return
             }
             tun = fd
-            engine = core
 
-            startCore(configJson, core)
+            startCore(configJson)
                 .getOrElse {
-                    fail("${core.label} не запустился: ${it.message}")
+                    fail("veil-core не запустился: ${it.message}")
                     return
                 }
 
-            connectedAt = System.currentTimeMillis()
             activeServerName = serverName
             lastConfig = configJson
-            lastEngine = core
             lastLiveNotification = liveNotification
             paused = false
             publish(
                 VpnStatus(
                     phase = VpnPhase.CONNECTED,
                     serverName = serverName,
-                    coreVersion = coreVersion(core),
-                    connectedSince = connectedAt,
+                    coreVersion = VeilCore.version,
+                    connectedSince = session.since,
                 ),
             )
             notifyState()
@@ -434,15 +450,15 @@ class VeilVpnService : VpnService() {
         }
     }
 
-    private fun reload(configJson: String, serverName: String, newEngine: CoreEngine? = null) {
+    private fun reload(configJson: String, serverName: String) {
 
         if (paused) {
             if (configJson.isNotBlank()) {
+                session.reloadedWhilePaused(AndroidTunnelConfig.profileId(configJson))
                 lastConfig = configJson
                 activeServerName = serverName
-                newEngine?.let { lastEngine = it }
             }
-            publish(VpnStatus(VpnPhase.PAUSED, serverName = activeServerName, connectedSince = connectedAt))
+            publish(VpnStatus(VpnPhase.PAUSED, serverName = activeServerName, connectedSince = session.since))
             notifyState()
             return
         }
@@ -455,9 +471,7 @@ class VeilVpnService : VpnService() {
         publish(VpnStatus(VpnPhase.CONNECTING, serverName = serverName))
         notifyState()
         try {
-            stopCores(reconnecting = true)
-            runCatching { coreFd?.close() }
-            coreFd = null
+            stopCore(reconnecting = true)
             runCatching { tun?.close() }
             tun = null
 
@@ -468,25 +482,22 @@ class VeilVpnService : VpnService() {
                 return
             }
             tun = fresh
-            val core = newEngine ?: engine
 
-            startCore(configJson, core)
+            startCore(configJson)
                 .getOrElse {
-                    fail("${core.label} не запустился: ${it.message}")
+                    fail("veil-core не запустился: ${it.message}")
                     return
                 }
 
-            if (connectedAt == 0L) connectedAt = System.currentTimeMillis()
             activeServerName = serverName
             lastConfig = configJson
-            lastEngine = core
             paused = false
             publish(
                 VpnStatus(
                     phase = VpnPhase.CONNECTED,
                     serverName = serverName,
-                    coreVersion = coreVersion(core),
-                    connectedSince = connectedAt,
+                    coreVersion = VeilCore.version,
+                    connectedSince = session.since,
                 ),
             )
             notifyState()
@@ -498,12 +509,10 @@ class VeilVpnService : VpnService() {
     private fun pause() {
         if (paused) return
         paused = true
-        stopCores()
-        runCatching { coreFd?.close() }
-        coreFd = null
+        stopCore()
         runCatching { tun?.close() }
         tun = null
-        publish(VpnStatus(VpnPhase.PAUSED, serverName = activeServerName, connectedSince = connectedAt))
+        publish(VpnStatus(VpnPhase.PAUSED, serverName = activeServerName, connectedSince = session.since))
         notifyState()
     }
 
@@ -524,7 +533,7 @@ class VeilVpnService : VpnService() {
             return
         }
         tun = fresh
-        startCore(lastConfig, lastEngine).onFailure {
+        startCore(lastConfig).onFailure {
             paused = false
             fail("Возобновление не удалось: ${it.message}")
             return
@@ -534,8 +543,8 @@ class VeilVpnService : VpnService() {
             VpnStatus(
                 phase = VpnPhase.CONNECTED,
                 serverName = activeServerName,
-                coreVersion = coreVersion(lastEngine),
-                connectedSince = connectedAt,
+                coreVersion = VeilCore.version,
+                connectedSince = session.since,
             ),
         )
         notifyState()
@@ -545,9 +554,8 @@ class VeilVpnService : VpnService() {
         profileJob?.cancel()
         profileJob = null
         profileSubscriptionUrls = emptySet()
-        stopCores()
-        runCatching { coreFd?.close() }
-        coreFd = null
+        session.reset()
+        stopCore()
         runCatching { tun?.close() }
         tun = null
         if (resetStatus) {

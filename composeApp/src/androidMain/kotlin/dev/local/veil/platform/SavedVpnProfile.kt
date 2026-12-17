@@ -5,7 +5,6 @@ import dev.local.veil.R
 import dev.local.veil.core.AppLanguage
 import dev.local.veil.core.AppSettings
 import dev.local.veil.core.CommunityCatalog
-import dev.local.veil.core.CoreEngine
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.SplitMode
 import dev.local.veil.core.TunnelOptions
@@ -17,19 +16,22 @@ internal data class SavedVpnProfile(
     val server: ProxyConfig,
     val options: TunnelOptions,
     val settings: AppSettings,
-    val engine: CoreEngine,
     val config: String,
     val geoDirectory: String,
 )
 
-internal suspend fun loadSavedVpnProfile(context: Context): SavedVpnProfile {
+internal suspend fun loadSavedVpnProfile(context: Context, favoriteId: String? = null): SavedVpnProfile {
     val store = AndroidServerStore(context)
     val settings = AndroidSettingsStore(context).load().migrated()
     val servers = store.load()
-    val selectedId = store.loadSelectedId()
+    val selectedId = favoriteId ?: store.loadSelectedId()
     val group = settings.groups.firstOrNull { it.id == selectedId }
     val server = group?.representative(servers) ?: servers.firstOrNull { it.id == selectedId }
         ?: servers.firstOrNull() ?: error(context.getString(R.string.vpn_controls_add_server))
+    if (favoriteId != null) {
+        val annotation = settings.annotations[favoriteId]
+        check(server.id == favoriteId && annotation?.pinned == true && !annotation.hidden && !server.isPlaceholder)
+    }
     check(server.isUsable) { context.getString(R.string.vpn_controls_unsupported) }
     check(settings.splitMode != SplitMode.INCLUDE || settings.splitPackages.isNotEmpty()) {
         context.getString(R.string.vpn_controls_select_apps)
@@ -51,9 +53,7 @@ internal suspend fun loadSavedVpnProfile(context: Context): SavedVpnProfile {
         )
     }
     val options = settings.toTunnelOptions(servers = servers, group = group, communityRules = rules)
-    val engine = options.coreEngine.resolve(server)
     val builder = AndroidTunnelConfig(geoDirectory.path, AndroidTunnelConfig.logFile(context).path)
-    val config = builder.build(server, options, engine)
-    builder.prepareLog(engine)
-    return SavedVpnProfile(server, options, settings, engine, config, geoDirectory.path)
+    val config = builder.build(server, options)
+    return SavedVpnProfile(server, options, settings, config, geoDirectory.path)
 }

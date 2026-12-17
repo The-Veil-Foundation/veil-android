@@ -1,12 +1,5 @@
 package dev.local.veil.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,17 +36,12 @@ import dev.local.veil.core.CommunityCategory
 import dev.local.veil.core.CommunityList
 import dev.local.veil.core.DnsServerEntry
 import dev.local.veil.core.DnsServerKind
-import dev.local.veil.core.DnsSettings
 import dev.local.veil.core.DnsRule
 import dev.local.veil.core.GroupKind
 import dev.local.veil.core.RoutingPreset
 import dev.local.veil.core.RoutingRule
-import dev.local.veil.core.RuleDirection
-import dev.local.veil.core.RuleTarget
 import dev.local.veil.core.ServerGroup
-import dev.local.veil.core.TargetKind
 import dev.local.veil.core.newId
-import dev.local.veil.platform.PlatformBackHandler
 
 private enum class RoutingPage { HOME, RULES, COMMUNITY, DNS, GROUPS }
 
@@ -96,29 +84,75 @@ private fun RoutingHome(
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        SettingsGroup(
-            title = tr("Режим", "Mode"),
-            icon = AppIcons.Routing,
+        val scheme = MaterialTheme.colorScheme
+        val presets = RoutingPreset.selectable
+        Surface(
+            shape = RoundedCornerShape(32.dp, 32.dp, 12.dp, 12.dp),
+            color = scheme.primaryContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                Modifier.padding(20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(tr("Режим", "Mode"), style = MaterialTheme.typography.labelLarge)
+                    Text(routingPresetTitle(settings.routingPreset), style = MaterialTheme.typography.headlineSmall)
+                    Text(routingPresetSubtitle(settings.routingPreset), style = MaterialTheme.typography.bodyMedium)
+                }
+                AccentIcon(AppIcons.Routing, Accent.SECONDARY, 64.dp)
+            }
+        }
+        ConnectedChoices(
+            count = presets.size,
+            selected = presets.indexOf(settings.routingPreset),
+            onSelect = { state.saveRouting(presets[it], settings.customRules, settings.blockAds) },
+        ) { index ->
+            val preset = presets[index]
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AppIcon(when (preset) {
+                    RoutingPreset.GLOBAL -> AppIcons.Global
+                    RoutingPreset.BYPASS_LAN -> AppIcons.Wifi
+                    else -> AppIcons.Filter
+                }, modifier = Modifier.size(22.dp))
+                Text(
+                    when (preset) {
+                        RoutingPreset.GLOBAL -> tr("Всё", "All")
+                        RoutingPreset.BYPASS_LAN -> tr("Кроме LAN", "Except LAN")
+                        else -> routingPresetTitle(preset)
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+        }
+        SegmentedGroup(
+            modifier = Modifier.padding(top = 8.dp),
             rows = listOf(
-                {
-                    SegmentChoice(
-                        title = tr("Режим", "Mode"),
-                        subtitle = routingPresetSubtitle(settings.routingPreset),
-                        options = RoutingPreset.selectable.map { preset ->
-                            SegmentOption(routingPresetTitle(preset), settings.routingPreset == preset) {
-                                state.saveRouting(preset, settings.customRules, settings.blockAds)
-                            }
-                        },
-                    )
-                },
                 {
                     SegmentSwitch(
                         title = tr("Блокировать рекламу", "Block ads"),
                         subtitle = tr("geosite:category-ads-all (нужны geo-базы)", "geosite:category-ads-all (geo databases required)"),
                         checked = settings.blockAds,
-                        onCheckedChange = {
-                            state.saveRouting(settings.routingPreset, settings.customRules, it)
-                        },
+                        onCheckedChange = { state.saveRouting(settings.routingPreset, settings.customRules, it) },
+                        icon = AppIcons.Block,
+                    )
+                },
+                {
+                    SegmentAction(
+                        title = tr("Правила", "Rules") + " · ${settings.customRules.size}",
+                        subtitle = tr("Домены, адреса, порты и приложения", "Domains, addresses, ports and apps"),
+                        icon = AppIcons.Filter,
+                        onClick = { onOpen(RoutingPage.RULES) },
+                    )
+                },
+                {
+                    SegmentAction(
+                        title = tr("Группы серверов", "Server groups") + " · ${settings.groups.size}",
+                        subtitle = tr("Ручной выбор или самый быстрый узел", "Manual pick or the fastest server"),
+                        icon = AppIcons.Structure,
+                        onClick = { onOpen(RoutingPage.GROUPS) },
                     )
                 },
             ),
@@ -153,8 +187,8 @@ private fun RoutingHome(
                         } else androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                     Text(
-                        tr("GeoIP и GeoSite для геоправил Xray. Изменения применяются к активному VPN автоматически.",
-                            "GeoIP and GeoSite for Xray geo rules. Changes are applied to the active VPN automatically."),
+                        tr("GeoIP и GeoSite для геоправил veil-core. Изменения применяются к активному VPN автоматически.",
+                            "GeoIP and GeoSite for veil-core geo rules. Changes are applied to the active VPN automatically."),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     TextButton(onClick = state::downloadGeo, enabled = !state.geoBusy) {
@@ -170,42 +204,6 @@ private fun RoutingHome(
                     }
                 }
             }),
-        )
-
-        SettingsGroup(
-            title = tr("Правила", "Rules"),
-            icon = AppIcons.Filter,
-            rows = listOf(
-                {
-                    SegmentAction(
-                        title = if (settings.customRules.isEmpty()) {
-                            tr("Правил нет", "No rules")
-                        } else {
-                            tr("Правил: ${settings.customRules.size}", "Rules: ${settings.customRules.size}")
-                        },
-                        subtitle = tr("Домены, адреса, порты и приложения", "Domains, addresses, ports and apps"),
-                        onClick = { onOpen(RoutingPage.RULES) },
-                    )
-                },
-            ),
-        )
-
-        SettingsGroup(
-            title = tr("Группы серверов", "Server groups"),
-            icon = AppIcons.Structure,
-            rows = listOf(
-                {
-                    SegmentAction(
-                        title = if (settings.groups.isEmpty()) {
-                            tr("Групп нет", "No groups")
-                        } else {
-                            tr("Групп: ${settings.groups.size}", "Groups: ${settings.groups.size}")
-                        },
-                        subtitle = tr("Ручной выбор или самый быстрый узел", "Manual pick or the fastest server"),
-                        onClick = { onOpen(RoutingPage.GROUPS) },
-                    )
-                },
-            ),
         )
 
         SettingsGroup(
@@ -468,7 +466,7 @@ private fun RulesPage(state: VeilState, modifier: Modifier, onBack: () -> Unit) 
     if (templates) {
         AlertDialog(
             onDismissRequest = { templates = false },
-            title = { Text(tr("Шаблоны", "Templates"), fontWeight = FontWeight.Black) },
+            title = { Text(tr("Шаблоны", "Templates"), fontWeight = FontWeight.SemiBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ruleTemplates.forEach { template ->
@@ -916,7 +914,7 @@ private fun PageHeader(title: String, subtitle: String, onBack: () -> Unit) {
             AppIcon(AppIcons.ArrowLeft, modifier = Modifier.padding(10.dp))
         }
         Column {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black)
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text(
                 subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -972,7 +970,7 @@ internal fun EditorDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title, fontWeight = FontWeight.Black) },
+        title = { Text(title, fontWeight = FontWeight.SemiBold) },
         text = {
             Column(
                 Modifier
@@ -1047,7 +1045,7 @@ private fun CommunityFeature(state: VeilState, onOpen: () -> Unit) {
 
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = scheme.primaryContainer,
+        color = scheme.secondaryContainer,
         modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1064,14 +1062,14 @@ private fun CommunityFeature(state: VeilState, onOpen: () -> Unit) {
                     Text(
                         tr("Готовые списки", "Ready-made lists"),
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Black,
-                        color = scheme.onPrimaryContainer,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSecondaryContainer,
                     )
                     Text(
                         if (selected.isEmpty()) tr("Ничего не включено", "Nothing enabled")
                         else tr("Включено: ${selected.size} · $target", "Enabled: ${selected.size} · $target"),
                         style = MaterialTheme.typography.labelLarge,
-                        color = scheme.onPrimaryContainer.copy(alpha = 0.8f),
+                        color = scheme.onSecondaryContainer.copy(alpha = 0.8f),
                     )
                 }
             }
@@ -1081,7 +1079,7 @@ private fun CommunityFeature(state: VeilState, onOpen: () -> Unit) {
                     "Turn on the list and Russian sites go direct, no manual rules. The list updates itself.",
                 ),
                 style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onPrimaryContainer,
+                color = scheme.onSecondaryContainer,
             )
             androidx.compose.foundation.layout.FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1098,7 +1096,7 @@ private fun CommunityFeature(state: VeilState, onOpen: () -> Unit) {
                         } else null,
                         colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
                             containerColor = scheme.surface.copy(alpha = 0.5f),
-                            labelColor = scheme.onPrimaryContainer,
+                            labelColor = scheme.onSecondaryContainer,
                             selectedContainerColor = scheme.primary,
                             selectedLabelColor = scheme.onPrimary,
                             selectedLeadingIconColor = scheme.onPrimary,

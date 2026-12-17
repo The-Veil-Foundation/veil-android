@@ -78,12 +78,13 @@ class LinkParserTest {
     }
 
     @Test
-    fun marksHysteria2UnsupportedForXray() {
+    fun hysteria2UsesNativeOutboundConversion() {
         val cfg = LinkParser.parse(
             "hysteria2://letmein@jp.example.com:443?sni=jp.example.com&obfs=salamander#Tokyo",
         )
         assertEquals(ProxyProtocol.HYSTERIA2, cfg.proto)
-        assertFalse(cfg.isUsable)
+        assertFalse(cfg.xrayCompatible)
+        assertTrue(cfg.isUsable)
     }
 
     @Test
@@ -200,11 +201,11 @@ class XrayConfigTest {
     }
 
     @Test
-    fun hysteria2IsNotBuildable() {
+    fun hysteria2IsUsableWithVeilCore() {
         val cfg = LinkParser.parse("hysteria2://pw@jp.example.com:443#JP")
 
         assertEquals(ProxyProtocol.HYSTERIA2, cfg.proto)
-        assertFalse(cfg.isUsable)
+        assertTrue(cfg.isUsable)
     }
 }
 
@@ -346,7 +347,7 @@ class SubscriptionPayloadTest {
     }
 
     @Test
-    fun marksHysteriaNodesUnusable() {
+    fun importsUsableHysteriaNodes() {
         val hysteria = """
             [{"remarks": "US · Hysteria2",
               "inbounds": [{"protocol": "socks", "port": 10808}],
@@ -359,7 +360,7 @@ class SubscriptionPayloadTest {
 
         val body = SubscriptionPayload.classify(hysteria) as SubscriptionPayload.Body.Ok
         assertEquals(ProxyProtocol.HYSTERIA2, body.nodes[0].proto)
-        assertFalse(body.nodes[0].isUsable)
+        assertTrue(body.nodes[0].isUsable)
     }
 }
 

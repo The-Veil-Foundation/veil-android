@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.local.veil.core.ProxyConfig
 
@@ -39,6 +38,8 @@ internal fun ServerListControls(
     targets: List<ProxyConfig>,
     byPing: Boolean,
     aliveOnly: Boolean,
+    favoritesOnly: Boolean,
+    onFavoritesOnly: (Boolean) -> Unit,
     tags: Set<String>,
     availableTags: List<String>,
     onSort: (Boolean) -> Unit,
@@ -56,12 +57,20 @@ internal fun ServerListControls(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            tr("Серверы", "Servers"),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f).padding(start = 6.dp),
-        )
+        ConnectedChoices(
+            count = 2,
+            selected = if (favoritesOnly) 1 else 0,
+            onSelect = { onFavoritesOnly(it == 1) },
+            modifier = Modifier.weight(1f),
+        ) { index ->
+            val favorite = index == 1
+            if (favorite) {
+                AppIcon(if (favoritesOnly) AppIcons.Favorite else AppIcons.NotFavorite,
+                    contentDescription = tr("Избранное", "Favorites"), modifier = Modifier.size(20.dp))
+            } else {
+                Text(tr("Все", "All"), style = MaterialTheme.typography.labelLarge)
+            }
+        }
         Box {
             FilledTonalIconButton(
                 onClick = { showFilters = true },
@@ -95,7 +104,7 @@ internal fun ServerListControls(
                     MenuHeading(tr("Теги", "Tags"))
                     availableTags.forEach { tag -> MenuChoice(tag, tag in tags) { onTag(tag) } }
                 }
-                if (filtered) {
+                if (filtered || favoritesOnly) {
                     HorizontalDivider()
                     DropdownMenuItem(text = { Text(tr("Сбросить фильтры", "Clear filters")) }, onClick = onClearFilters)
                 }
@@ -114,9 +123,9 @@ private fun ServerPingControl(state: VeilState, targets: List<ProxyConfig>) {
     Surface(
         onClick = { if (pinging) state.cancelPing() else state.pingTargets(targets) },
         enabled = enabled,
-        shape = CircleShape,
-        color = if (enabled) colors.primaryContainer else colors.surfaceContainerHigh,
-        contentColor = if (enabled) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(if (pinging) 12.dp else 24.dp),
+        color = if (pinging) colors.errorContainer else if (enabled) colors.primary else colors.surfaceContainerHigh,
+        contentColor = if (pinging) colors.onErrorContainer else if (enabled) colors.onPrimary else colors.onSurfaceVariant,
         modifier = Modifier.height(ControlHeight).tvFocusRing(CircleShape),
     ) {
         Row(
@@ -124,7 +133,8 @@ private fun ServerPingControl(state: VeilState, targets: List<ProxyConfig>) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AppIcon(if (pinging) AppIcons.Close else AppIcons.Stopwatch, modifier = Modifier.size(18.dp))
+            if (pinging) ExpressiveLoader(diameter = 20.dp, color = colors.onErrorContainer)
+            else AppIcon(AppIcons.Stopwatch, modifier = Modifier.size(20.dp))
             Text(
                 if (pinging) tr("Стоп", "Stop") else tr("Пинг", "Ping"),
                 style = MaterialTheme.typography.labelLarge,

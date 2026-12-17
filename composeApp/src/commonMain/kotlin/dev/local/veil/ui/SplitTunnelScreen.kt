@@ -12,13 +12,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,12 +29,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,7 +54,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -84,9 +78,10 @@ fun SplitTunnelScreen(
         onDispose { state.finishSplitEdit() }
     }
 
-    val filtered = remember(state.apps, query, showSystem, settings.splitPackages) {
+    val filterPackages = if (showSystem) emptySet() else settings.splitPackages
+    val filtered = remember(state.apps, query, showSystem, filterPackages) {
         state.apps.filter { app ->
-            (showSystem || !app.isSystem || app.packageName in settings.splitPackages) &&
+            (showSystem || !app.isSystem || app.packageName in filterPackages) &&
                 (query.isBlank() ||
                     app.label.contains(query, ignoreCase = true) ||
                     app.packageName.contains(query, ignoreCase = true))
@@ -264,74 +259,29 @@ fun SplitTunnelScreen(
 
 private data class ModeItem(val mode: SplitMode, val title: String, val subtitle: String, val icon: ImageVector)
 
-private val modeItems = listOf(
-    ModeItem(SplitMode.OFF, tr("Выкл", "Off"), tr("Всё в VPN", "All in VPN"), AppIcons.Global),
-    ModeItem(SplitMode.EXCLUDE, tr("Кроме", "Except"), tr("Мимо VPN", "Bypass VPN"), AppIcons.Block),
-    ModeItem(SplitMode.INCLUDE, tr("Только", "Only"), tr("Только в VPN", "Only in VPN"), AppIcons.Check),
-)
-
 @Composable
 private fun ModeSelector(selected: SplitMode, onSelect: (SplitMode) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        modeItems.forEach { item ->
-            val isSelected = item.mode == selected
-            val spec: androidx.compose.animation.core.AnimationSpec<Float> =
-                androidx.compose.animation.core.tween(180)
-            val weight by animateFloatAsState(if (isSelected) 1.35f else 1f, spec, label = "mode-w")
-            val corner by animateDpAsState(
-                if (isSelected) 32.dp else 16.dp,
-                tween(180),
-                label = "mode-r",
+    val items = listOf(
+        ModeItem(SplitMode.OFF, tr("Выкл", "Off"), tr("Всё в VPN", "All in VPN"), AppIcons.Global),
+        ModeItem(SplitMode.EXCLUDE, tr("Кроме", "Except"), tr("Мимо VPN", "Bypass VPN"), AppIcons.Block),
+        ModeItem(SplitMode.INCLUDE, tr("Только", "Only"), tr("Только в VPN", "Only in VPN"), AppIcons.Check),
+    )
+    ConnectedChoices(
+        count = items.size,
+        selected = items.indexOfFirst { it.mode == selected },
+        onSelect = { onSelect(items[it].mode) },
+    ) { index ->
+        val item = items[index]
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            AppIcon(item.icon, modifier = Modifier.size(24.dp))
+            Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                item.subtitle, style = MaterialTheme.typography.labelSmall,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            val container by animateColorAsState(
-                if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceContainerHigh,
-                label = "mode-bg",
-            )
-            val content by animateColorAsState(
-                if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                label = "mode-fg",
-            )
-            val source = remember { MutableInteractionSource() }
-            val press = pressScale(source, 0.92f)
-            val iconScale by animateFloatAsState(
-                if (isSelected) 1.25f else 1f,
-                tween(180),
-                label = "mode-icon",
-            )
-            Surface(
-                onClick = { onSelect(item.mode) },
-                interactionSource = source,
-                shape = RoundedCornerShape(corner),
-                color = container,
-                contentColor = content,
-                modifier = Modifier
-                    .weight(weight)
-                    .graphicsLayer { scaleX = press; scaleY = press },
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(vertical = 16.dp, horizontal = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    AppIcon(
-                        item.icon,
-                        modifier = Modifier.size(26.dp).graphicsLayer { scaleX = iconScale; scaleY = iconScale },
-                    )
-                    Text(
-                        item.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = if (isSelected) FontWeight.Black else FontWeight.SemiBold,
-                    )
-                    Text(
-                        item.subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
         }
     }
 }
@@ -374,7 +324,9 @@ private fun InfoCard(icon: ImageVector, text: String, warning: Boolean) {
 @Composable
 private fun AppIcon(state: VeilState, packageName: String, label: String, selected: Boolean) {
     val icon by produceState<ImageBitmap?>(initialValue = state.cachedIcon(packageName), key1 = packageName) {
-        value = state.appIcon(packageName)
+        if (!state.hasCachedIcon(packageName)) {
+            value = state.appIcon(packageName)
+        }
     }
     val bitmap = icon
     val corner by animateDpAsState(

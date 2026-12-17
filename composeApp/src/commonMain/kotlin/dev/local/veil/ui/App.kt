@@ -4,23 +4,16 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,18 +26,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.ShortNavigationBarItemDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -102,10 +96,18 @@ fun App(container: AppContainer) {
         dev.local.veil.core.Appearance.SYSTEM -> state.isTv || systemDark
     }
 
+    val serverListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val compactStatus by remember { androidx.compose.runtime.derivedStateOf { serverListState.firstVisibleItemIndex > 0 } }
     var tab by remember { mutableStateOf(Tab.SERVERS) }
 
+    var settingsPage by remember { mutableStateOf(SettingsPage.HOME) }
     val settingsScroll = rememberScrollState()
     val routingScroll = rememberScrollState()
+
+    fun selectTab(next: Tab) {
+        if (next == Tab.SETTINGS && tab == Tab.SETTINGS) settingsPage = SettingsPage.HOME
+        tab = next
+    }
 
     val tabs = Tab.entries.filter { candidate ->
         (candidate != Tab.SUBS || state.settings.showSourcesTab) &&
@@ -145,19 +147,6 @@ fun App(container: AppContainer) {
         }
         LaunchedEffect(status.phase) {
             dev.local.veil.core.AppLog.event("VPN state: ${status.phase.name}")
-        }
-
-        var now by remember { mutableStateOf(currentTimeMillis()) }
-        val ticking = foreground &&
-            (status.isConnected || status.phase == VpnPhase.CONNECTING)
-        if (!state.isTv && ticking) {
-            LaunchedEffect(ticking) {
-                now = currentTimeMillis()
-                while (true) {
-                    delay(if (reduceMotion) 2000 else 1000)
-                    now = currentTimeMillis()
-                }
-            }
         }
 
         LaunchedEffect(tab, state.servers.isEmpty()) {
@@ -213,7 +202,7 @@ fun App(container: AppContainer) {
                 ),
         ) {
 
-            val landscape = !state.isTv && maxWidth > maxHeight
+            val landscape = !state.isTv && (maxWidth >= 600.dp || maxWidth > maxHeight)
 
             val cutout = WindowInsets.safeDrawing
             val bars = WindowInsets.systemBars
@@ -229,12 +218,18 @@ fun App(container: AppContainer) {
                     .coerceAtLeast(0)
                     .toDp()
             }
+            val railWidth = when {
+                state.isTv -> 88.dp
+                landscape -> 78.dp + cutoutStart + cutoutEnd
+                else -> 0.dp
+            }
+            val splitServers = maxWidth - railWidth >= ServerSplitWidth
             val showAddButton = !showSplit && !showLogs && !showReceive && when (tab) {
                 Tab.SERVERS -> state.servers.isNotEmpty()
                 Tab.SUBS -> state.servers.isNotEmpty() || state.subscriptions.isNotEmpty()
                 else -> false
             }
-            val refreshBulletin = state.bulletin?.takeIf { showAddButton && it.subscriptionRefresh }
+
             Scaffold(
             modifier = Modifier
                 .fillMaxSize()
@@ -248,7 +243,7 @@ fun App(container: AppContainer) {
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = {
                 BulletinHost(
-                    bulletin = state.bulletin.takeIf { refreshBulletin == null },
+                    bulletin = state.bulletin,
                     onDismiss = state::dismissBulletin,
                 )
             },
@@ -257,7 +252,7 @@ fun App(container: AppContainer) {
               AnimatedContent(
                 targetState = if (showLogs) 100 else if (showSplit) 101 else if (showReceive) 102 else tab.ordinal,
                 transitionSpec = {
-                    if (state.isTv) {
+                    if (state.isTv || reduceMotion || !state.settings.animateTabTransitions) {
                         EnterTransition.None togetherWith ExitTransition.None
                     } else {
                         (fadeIn(tween(180)) + slideInVertically(tween(200)) { -it / 4 }) togetherWith
@@ -266,88 +261,78 @@ fun App(container: AppContainer) {
                 },
                 label = "topbar",
               ) { bar ->
-                if (bar == 100) {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                        ),
-                        navigationIcon = {
-                            IconButton(onClick = { showLogs = false }) {
-                                AppIcon(AppIcons.ArrowLeft, contentDescription = tr("Назад", "Back"))
-                            }
-                        },
-                        title = { Text(tr("Логи приложения и ядра", "App and core logs"), fontWeight = FontWeight.Black) },
-                    )
-                } else if (bar == 101) {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                        ),
-                        navigationIcon = {
-                            IconButton(onClick = { showSplit = false }) {
-                                AppIcon(AppIcons.ArrowLeft, contentDescription = tr("Назад", "Back"))
-                            }
-                        },
-                        title = { Text(tr("Раздельный туннель", "Split tunneling"), fontWeight = FontWeight.Black) },
-                    )
-                } else if (bar == 102) {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                        ),
-                        navigationIcon = {
-                            IconButton(onClick = { showReceive = false }) {
-                                AppIcon(AppIcons.ArrowLeft, contentDescription = tr("Назад", "Back"))
-                            }
-                        },
-                        title = { Text(tr("Принять с другого устройства", "Receive from another device"), fontWeight = FontWeight.Black) },
-                    )
-                } else if (bar == Tab.SERVERS.ordinal) {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                        ),
-                        title = {
-                            serverQuery?.let { query ->
-                                SearchPill(
-                                    query = query,
-                                    onQueryChange = { serverQuery = it },
-                                    autoFocus = true,
-                                    modifier = Modifier.padding(end = 4.dp),
-                                )
-                            }
-                        },
-                        actions = {
-                            if (serverQuery != null) {
-                                IconButton(onClick = { serverQuery = null }) {
-                                    AppIcon(AppIcons.Close, contentDescription = tr("Закрыть поиск", "Close search"))
+                val servers = bar == Tab.SERVERS.ordinal
+                val searching = servers && serverQuery != null
+                val compact = servers && compactStatus && !splitServers && state.servers.isNotEmpty()
+                val nestedSettings = bar == Tab.SETTINGS.ordinal && settingsPage != SettingsPage.HOME
+                val hiddenSources = bar == Tab.SUBS.ordinal && Tab.SUBS !in tabs
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                    navigationIcon = {
+                        if (bar >= 100 || searching || hiddenSources || nestedSettings) {
+                            IconButton(onClick = {
+                                when (bar) {
+                                    Tab.SETTINGS.ordinal -> settingsPage = SettingsPage.HOME
+                                    100 -> showLogs = false
+                                    101 -> showSplit = false
+                                    102 -> showReceive = false
+                                    else -> if (searching) serverQuery = null else tab = Tab.SETTINGS
                                 }
-                            } else if (!state.isTv && state.servers.isNotEmpty()) {
+                            }) { AppIcon(AppIcons.ArrowLeft, tr("Назад", "Back")) }
+                        }
+                    },
+                    title = {
+                        when {
+                            searching -> SearchPill(serverQuery.orEmpty(), { serverQuery = it }, autoFocus = true,
+                                modifier = Modifier.padding(end = 8.dp))
+                            compact -> CompactStatusBar(
+                                status = status,
+                                server = state.selected?.let { it.copy(name = state.displayName(it)) },
+                                onToggle = { state.toggleTunnel(status) },
+                                active = foreground, checkingServer = state.checkingServer,
+                            )
+                            servers -> Row(verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                VeilMark(40.dp, background = MaterialTheme.colorScheme.primary,
+                                    foreground = MaterialTheme.colorScheme.onPrimary)
+                                Text("Veil", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                            }
+                            else -> Text(
+                                when (bar) {
+                                    100 -> tr("Логи приложения и ядра", "App and core logs")
+                                    101 -> tr("Раздельный туннель", "Split tunneling")
+                                    102 -> tr("Принять с другого устройства", "Receive from another device")
+                                    Tab.SETTINGS.ordinal -> settingsPage.title()
+                                    Tab.ROUTING.ordinal -> tr("Маршрутизация", "Routing")
+                                    else -> tabLabel(Tab.entries[bar])
+                                },
+                                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                style = if (bar >= 100 || nestedSettings) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
+                            )
+                        }
+                    },
+                    actions = {
+                        if (!searching) {
+                            if (servers && !compact && Tab.SUBS !in tabs && state.subscriptions.isNotEmpty()) {
+                                IconButton(onClick = { tab = Tab.SUBS }) {
+                                    AppIcon(AppIcons.Layers, tr("Источники", "Sources"))
+                                }
+                            }
+                            if (servers && !state.isTv && state.servers.isNotEmpty()) {
                                 IconButton(onClick = { serverQuery = "" }) {
-                                    AppIcon(AppIcons.Search, contentDescription = tr("Поиск серверов", "Search servers"))
+                                    AppIcon(AppIcons.Search, tr("Поиск серверов", "Search servers"))
                                 }
                             }
-                        },
-                    )
-                } else {
-                    TopAppBar(
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background,
-                        ),
-                        title = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = when (Tab.entries[bar]) {
-                                        Tab.SUBS -> tr("Источники", "Sources")
-                                        Tab.ROUTING -> tr("Маршрутизация", "Routing")
-                                        else -> tr("Настройки", "Settings")
-                                    },
-                                    fontWeight = FontWeight.Black,
-                                )
+                            if (showAddButton && (servers || bar == Tab.SUBS.ordinal)) {
+                                androidx.compose.material3.FilledIconButton(
+                                    onClick = { showAdd = true },
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.padding(start = 4.dp, end = 8.dp).size(48.dp),
+                                ) { AppIcon(AppIcons.Add, tr("Добавить", "Add")) }
                             }
-                        },
-                    )
-                }
+                        }
+                    },
+                )
               }
             },
             bottomBar = {
@@ -361,39 +346,9 @@ fun App(container: AppContainer) {
                         current = tab,
                         tabs = tabs,
                         activeLabelOnly = state.settings.dockActiveLabelOnly,
-                        onSelect = { tab = it },
+                        onSelect = ::selectTab,
                     )
                 }
-                }
-            },
-            floatingActionButton = {
-                AnimatedVisibility(
-                    visible = showAddButton,
-                    enter = scaleIn(tween(180)) + fadeIn(),
-                    exit = scaleOut() + fadeOut(),
-                ) {
-
-                    Row(
-                        modifier = if (refreshBulletin != null) {
-                            Modifier.widthIn(max = 560.dp).padding(start = 32.dp)
-                        } else Modifier,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (refreshBulletin != null) {
-                            BulletinHost(
-                                bulletin = refreshBulletin,
-                                onDismiss = state::dismissBulletin,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                        }
-                        FloatingActionButton(
-                            onClick = { showAdd = true },
-                            shape = MaterialTheme.shapes.medium,
-                        ) {
-                            AppIcon(AppIcons.Add, contentDescription = tr("Добавить", "Add"))
-                        }
-                    }
                 }
             },
         ) { insets ->
@@ -420,8 +375,14 @@ fun App(container: AppContainer) {
                     page = tab,
                     tabs = tabs,
                     pageOrder = { it.ordinal },
-                    previous = if (tab != Tab.SERVERS && !showLogs && !showSplit && !showReceive) Tab.SERVERS else null,
-                    onSelect = { tab = it },
+                    previous = when {
+                        showLogs || showSplit || showReceive || serverQuery != null -> null
+                        tab == Tab.SUBS && Tab.SUBS !in tabs -> Tab.SETTINGS
+                        tab == Tab.SETTINGS && settingsPage != SettingsPage.HOME -> null
+                        tab != Tab.SERVERS -> Tab.SERVERS
+                        else -> null
+                    },
+                    onSelect = ::selectTab,
                     swipeEnabled = state.settings.swipeTabs && serverQuery == null && !showAdd && !showQr,
                     animationsEnabled = state.settings.animateTabTransitions,
                 ) { current ->
@@ -429,9 +390,9 @@ fun App(container: AppContainer) {
                         Tab.SERVERS -> ServersScreen(
                             state = state,
                             status = status,
-                            onOpenSubscriptions = { tab = Tab.SUBS },
+                            listState = serverListState,
                             modifier = modifier,
-                            now = now,
+                            active = foreground,
                             onOpenReceive = { showReceive = true },
                             onAdd = { showAdd = true },
                             query = serverQuery.orEmpty(),
@@ -455,6 +416,8 @@ fun App(container: AppContainer) {
                             onOpenReceive = { showReceive = true },
                             modifier = modifier,
                             scroll = settingsScroll,
+                            page = settingsPage,
+                            onPage = { settingsPage = it },
                         )
                     }
                 }
@@ -466,7 +429,7 @@ fun App(container: AppContainer) {
                 TvNavigationRail(
                     current = tab,
                     tabs = tabs,
-                    onSelect = { tab = it },
+                    onSelect = ::selectTab,
                     activeLabelOnly = !state.isTv && state.settings.dockActiveLabelOnly,
                     modifier = Modifier
                         .align(Alignment.CenterStart)
@@ -583,6 +546,7 @@ private fun AppUpdateDialog(state: VeilState) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun VeilNavigationBar(
     current: Tab,
@@ -591,14 +555,28 @@ private fun VeilNavigationBar(
     onSelect: (Tab) -> Unit,
 ) {
     val shown = if (current in tabs) current else Tab.SETTINGS
-    NavigationBar {
+    ShortNavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         tabs.forEach { entry ->
-            NavigationBarItem(
+            val showLabel = !activeLabelOnly || shown == entry
+            ShortNavigationBarItem(
                 selected = shown == entry,
                 onClick = { onSelect(entry) },
-                icon = { TabIcon(entry) },
-                label = { Text(tabLabel(entry), maxLines = 1) },
-                alwaysShowLabel = !activeLabelOnly,
+                icon = { TabIcon(entry, if (showLabel) null else tabLabel(entry)) },
+                label = if (!showLabel) null else {
+                    {
+                        Text(
+                            tabLabel(entry),
+                            maxLines = 1,
+                            style = MaterialTheme.typography.labelSmall,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                },
+                colors = ShortNavigationBarItemDefaults.colors(
+                    selectedIndicatorColor = MaterialTheme.colorScheme.primary,
+                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                ),
             )
         }
     }
@@ -614,15 +592,16 @@ private fun tabLabel(entry: Tab): String = when (entry) {
 }
 
 @Composable
-private fun TabIcon(entry: Tab) {
+private fun TabIcon(entry: Tab, description: String? = null) {
     AppIcon(
         icon = when (entry) {
-            Tab.SERVERS -> AppIcons.Server
+            Tab.SERVERS -> AppIcons.Shield
             Tab.SUBS -> AppIcons.Layers
             Tab.ROUTING -> AppIcons.Routing
-            Tab.SHARING -> AppIcons.Share
+            Tab.SHARING -> AppIcons.Wifi
             Tab.SETTINGS -> AppIcons.Settings
         },
+        contentDescription = description,
         modifier = Modifier.size(24.dp),
     )
 }
@@ -639,7 +618,9 @@ private fun TvNavigationRail(
 
     val shown = if (current in tabs) current else Tab.SETTINGS
 
-    LaunchedEffect(shown) {
+    val tv = LocalTvMode.current
+    LaunchedEffect(shown, tv) {
+        if (!tv) return@LaunchedEffect
         repeat(12) {
             delay(180)
             val ok = runCatching { requesters.getValue(shown).requestFocus() }.isSuccess
@@ -655,7 +636,7 @@ private fun TvNavigationRail(
         Column(
             Modifier
                 .fillMaxHeight()
-                .padding(vertical = 10.dp),
+                .verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
             verticalArrangement = Arrangement.SpaceEvenly,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

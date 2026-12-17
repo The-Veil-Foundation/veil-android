@@ -105,6 +105,26 @@ data class RoutingRule(
             ips.filter { !it.startsWith("geoip:") && !it.startsWith("ext:") }
         }
 
+    internal val hasUnsupportedVeilMatcher: Boolean
+        get() = invert || ruleSets.isNotEmpty() || clashMode.isNotBlank() ||
+            (direction == RuleDirection.SOURCE && (ips.isNotEmpty() || port.isNotBlank()))
+
+    internal fun veilRule(tag: String, balancer: Boolean): JsonObject? {
+        if (!enabled || !hasMatcher) return null
+        require(!hasUnsupportedVeilMatcher) {
+            "veil-core: проверьте правило «$name» (адрес или порт источника, инверсия, rule-set, Clash mode)"
+        }
+        val fields = copy(processNames = emptyList(), protocols = emptyList()).xrayRule(tag, balancer)
+        require(port.isBlank() || fields != null) { "veil-core: недопустимый порт в правиле «$name»" }
+        return buildJsonObject {
+            put("type", "field")
+            put(if (balancer) "balancerTag" else "outboundTag", tag)
+            fields?.forEach { (key, value) -> put(key, value) }
+            if (processNames.isNotEmpty()) putJsonArray("processName") { processNames.forEach { add(it) } }
+            if (protocols.isNotEmpty()) putJsonArray("protocol") { protocols.forEach { add(it) } }
+        }
+    }
+
     fun xrayRule(
         outboundTag: String = target.xrayTag(),
         balancer: Boolean = false,

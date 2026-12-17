@@ -1,49 +1,164 @@
-<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/vpn_widget"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/vpn_widget_background"
-    android:gravity="center_vertical"
-    android:importantForAccessibility="yes"
-    android:orientation="horizontal"
-    android:paddingStart="12dp"
-    android:paddingEnd="12dp"
-    android:paddingTop="6dp"
-    android:paddingBottom="6dp">
+    android:clipToOutline="true"
+    android:background="@drawable/vpn_widget_background">
 
     <ImageView
-        android:id="@+id/vpn_widget_icon"
-        android:layout_width="22dp"
-        android:layout_height="22dp"
+        android:id="@+id/vpn_widget_art"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
         android:importantForAccessibility="no"
-        android:src="@drawable/ic_stat_vpn" />
+        android:scaleType="centerCrop"
+        android:src="@drawable/vpn_widget_preview" />
 
     <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
-        android:layout_weight="1"
-        android:importantForAccessibility="noHideDescendants"
-        android:orientation="vertical">
+        android:id="@+id/vpn_widget"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/vpn_widget_scrim"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:padding="8dp">
 
-        <TextView
+        <LinearLayout
+            android:id="@+id/vpn_widget_header"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:maxLines="1"
-            android:text="@string/vpn_controls_title"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/vpn_widget_state"
+            <LinearLayout
+                android:id="@+id/vpn_widget_open"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center_vertical"
+                android:orientation="vertical"
+                android:paddingStart="6dp"
+                android:paddingEnd="2dp">
+                <TextView
+                    android:id="@+id/vpn_widget_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/vpn_controls_title"
+                    android:textColor="#FFFFFF"
+                    android:textStyle="bold"
+                    android:textSize="22sp" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView
+                        android:id="@+id/vpn_widget_state"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:layout_marginEnd="8dp"
+                        android:text="@string/vpn_controls_disconnected"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp" />
+                    <Chronometer
+                        android:id="@+id/vpn_widget_time"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="sans-serif-medium"
+                        android:maxLines="1"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/vpn_widget_short_next"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:contentDescription="@string/vpn_widget_next"
+                android:foreground="?android:attr/selectableItemBackgroundBorderless"
+                android:scaleType="centerInside"
+                android:src="@drawable/vpn_widget_next"
+                android:visibility="gone" />
+
+            <FrameLayout
+                android:id="@+id/vpn_widget_power"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:background="@drawable/vpn_widget_on"
+                android:contentDescription="@string/vpn_widget_toggle_on"
+                android:foreground="?android:attr/selectableItemBackgroundBorderless">
+                <ImageView
+                    android:id="@+id/vpn_widget_icon"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_gravity="center"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/vpn_widget_power"
+                    android:tint="@color/widget_power_ink" />
+                <ProgressBar
+                    android:id="@+id/vpn_widget_progress"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_gravity="center"
+                    android:indeterminate="true"
+                    android:indeterminateTint="#FFFFFF"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/vpn_widget_gap"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="@string/vpn_controls_disconnected"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp" />
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <LinearLayout
+            android:id="@+id/vpn_widget_rail"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <ImageView
+                android:id="@+id/vpn_widget_prev"
+                android:layout_marginEnd="3dp"
+                android:background="@drawable/vpn_widget_prev_button"
+                android:layout_width="48dp"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/vpn_widget_prev"
+                android:foreground="?android:attr/selectableItemBackgroundBorderless"
+                android:scaleType="centerInside"
+                android:src="@drawable/vpn_widget_prev" />
+            <TextView
+                android:id="@+id/vpn_widget_server"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/vpn_widget_rail"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:maxLines="1"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:text="@string/vpn_widget_favorite"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp" />
+            <ImageView
+                android:id="@+id/vpn_widget_next"
+                android:layout_marginStart="3dp"
+                android:background="@drawable/vpn_widget_next_button"
+                android:layout_width="48dp"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/vpn_widget_next"
+                android:foreground="?android:attr/selectableItemBackgroundBorderless"
+                android:scaleType="centerInside"
+                android:src="@drawable/vpn_widget_next" />
+        </LinearLayout>
     </LinearLayout>
-</LinearLayout>
+</FrameLayout>

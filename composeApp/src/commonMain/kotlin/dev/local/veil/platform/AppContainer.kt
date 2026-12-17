@@ -63,6 +63,7 @@ interface VpnController {
 }
 
 interface ServerStore {
+    val selectionChanges: kotlinx.coroutines.flow.Flow<String?> get() = kotlinx.coroutines.flow.emptyFlow()
     fun load(): List<ProxyConfig>
     fun save(servers: List<ProxyConfig>)
     fun loadSelectedId(): String?
@@ -166,5 +167,5 @@ interface AppContainer {
 
     val transfer: TransferService get() = NoTransferService
 
-    fun checkConfig(engine: dev.local.veil.core.CoreEngine, configJson: String): Result<Unit>? = null
+    suspend fun checkNodeConfig(node: ProxyConfig): Result<Unit>? = null
 }

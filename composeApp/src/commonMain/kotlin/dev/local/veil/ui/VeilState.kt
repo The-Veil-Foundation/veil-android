@@ -30,7 +30,6 @@ import dev.local.veil.core.SplitMode
 import dev.local.veil.core.Subscription
 import dev.local.veil.core.TunnelOptions
 import dev.local.veil.core.SubscriptionPayload
-import dev.local.veil.core.dedupKey
 import dev.local.veil.platform.AppEntry
 import dev.local.veil.platform.AppContainer
 import dev.local.veil.platform.VpnPhase
@@ -46,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Semaphore
@@ -114,6 +114,9 @@ class VeilState(
                 selectedId = sel
                 communityCache = cached
                 subscriptionsLoaded = true
+                container.store.selectionChanges.collect { id ->
+                    if (id != null && id != selectedId) selectedId = id
+                }
             }
         }
     }
@@ -252,34 +255,34 @@ class VeilState(
 
     fun select(id: String, status: VpnStatus? = null) {
         val previous = selectedId
-        selectedId = id
-        container.store.saveSelectedId(id)
-
-        if (status?.isConnected == true && previous != id) {
-            val group = settings.groups.firstOrNull { it.id == id }
-            val server = group?.representative(servers)
+        if (id == previous || status?.isBusy == true || switchJob?.isActive == true) return
+        val switching = status?.let { it.isConnected || it.isPaused } == true
+        val target = if (switching) {
+            val server = settings.groups.firstOrNull { it.id == id }?.representative(servers)
                 ?: servers.firstOrNull { it.id == id }
                 ?: return
             if (!server.isUsable) {
-                showBulletin(tr("Протокол ${server.proto.wire} требует sing-box", "Protocol ${server.proto.wire} requires sing-box"), BulletinKind.ERROR)
+                showBulletin(tr("Протокол ${server.proto.wire} недоступен", "Protocol ${server.proto.wire} is unavailable"), BulletinKind.ERROR)
                 return
             }
-            if (switchJob?.isActive == true) return
-            switchJob = scope.launch {
-                val options = tunnelOptions()
+            server
+        } else null
 
-                val target = server
-                container.vpn.reconnect(target, options).onFailure {
-                    ensureActive()
-                    val back = servers.firstOrNull { it.id == previous }
-                    if (back != null && back.id != target.id) {
-                        selectedId = back.id
-                        container.store.saveSelectedId(back.id)
-                        container.vpn.reconnect(back, options)
-                        showBulletin(tr("«${target.name}» не поднялся — вернули «${back.name}»", "“${target.name}” did not come up — reverted to “${back.name}”"), BulletinKind.ERROR)
-                    } else {
-                        showBulletin(it.message ?: tr("Не удалось переключить сервер", "Could not switch server"), BulletinKind.ERROR)
-                    }
+        selectedId = id
+        container.store.saveSelectedId(id)
+        if (target == null) return
+        switchJob = scope.launch {
+            val options = tunnelOptions()
+            container.vpn.reconnect(target, options).onFailure {
+                ensureActive()
+                val back = servers.firstOrNull { it.id == previous }
+                if (back != null && back.id != target.id) {
+                    selectedId = back.id
+                    container.store.saveSelectedId(back.id)
+                    container.vpn.reconnect(back, options)
+                    showBulletin(tr("«${target.name}» не поднялся — вернули «${back.name}»", "“${target.name}” did not come up — reverted to “${back.name}”"), BulletinKind.ERROR)
+                } else {
+                    showBulletin(it.message ?: tr("Не удалось переключить сервер", "Could not switch server"), BulletinKind.ERROR)
                 }
             }
         }
@@ -397,22 +400,22 @@ class VeilState(
                     communityError = tr("Не удалось скачать список", "Could not download the list")
                     continue
                 }
-                val domains = parseCommunityDomains(domainsText)
+                val domains = withContext(Dispatchers.Default) { parseCommunityDomains(domainsText) }
                 var missingIpList = false
-                val ips = buildList {
-                    list.ipv4Path?.let { path ->
-                        val text = fetchText(CommunityCatalog.rawUrl(path))
-                        if (text == null) missingIpList = true else addAll(parseCommunityCidrs(text))
-                    }
-                    list.ipv6Path?.let { path ->
-                        val text = fetchText(CommunityCatalog.rawUrl(path))
-                        if (text == null) missingIpList = true else addAll(parseCommunityCidrs(text))
-                    }
-                }.distinct()
+                val ipv4Text = list.ipv4Path?.let { fetchText(CommunityCatalog.rawUrl(it)) }
+                if (list.ipv4Path != null && ipv4Text == null) missingIpList = true
+                val ipv6Text = list.ipv6Path?.let { fetchText(CommunityCatalog.rawUrl(it)) }
+                if (list.ipv6Path != null && ipv6Text == null) missingIpList = true
                 if (missingIpList) {
                     communityError = tr("Не удалось скачать IP-часть списка. Сохранена предыдущая версия.",
                         "Could not download the IP list. The previous version was kept.")
                     continue
+                }
+                val ips = withContext(Dispatchers.Default) {
+                    buildList {
+                        ipv4Text?.let { addAll(parseCommunityCidrs(it)) }
+                        ipv6Text?.let { addAll(parseCommunityCidrs(it)) }
+                    }.distinct()
                 }
                 if (domains.isEmpty() && ips.isEmpty()) {
                     communityError = tr(
@@ -422,9 +425,11 @@ class VeilState(
                     continue
                 }
                 val entry = CommunityCache(domains, ips, currentTimeMillis())
-                writeTextFile("$communityDirectory/$id.domains", domains.joinToString("\n"))
-                writeTextFile("$communityDirectory/$id.ips", ips.joinToString("\n"))
-                writeTextFile("$communityDirectory/$id.time", entry.updated.toString())
+                withContext(Dispatchers.IO) {
+                    writeTextFile("$communityDirectory/$id.domains", domains.joinToString("\n"))
+                    writeTextFile("$communityDirectory/$id.ips", ips.joinToString("\n"))
+                    writeTextFile("$communityDirectory/$id.time", entry.updated.toString())
+                }
                 communityCache = communityCache + (id to entry)
             }
             applyRouting()
@@ -441,10 +446,13 @@ class VeilState(
     }
 
     fun clearCommunityCache() {
-        CommunityCatalog.all.forEach { list ->
-            deleteFile("$communityDirectory/${list.id}.domains")
-            deleteFile("$communityDirectory/${list.id}.ips")
-            deleteFile("$communityDirectory/${list.id}.time")
+        val dir = communityDirectory
+        scope.launch(Dispatchers.IO) {
+            CommunityCatalog.all.forEach { list ->
+                deleteFile("$dir/${list.id}.domains")
+                deleteFile("$dir/${list.id}.ips")
+                deleteFile("$dir/${list.id}.time")
+            }
         }
         communityCache = emptyMap()
         applyRouting()
@@ -483,6 +491,11 @@ class VeilState(
 
     fun displayName(server: ProxyConfig): String =
         annotationFor(server.id).nameOverride.ifBlank { server.name }
+
+    fun toggleFavorite(serverId: String) {
+        val annotation = annotationFor(serverId)
+        saveAnnotation(serverId, annotation.copy(pinned = !annotation.pinned))
+    }
 
     fun saveAnnotation(serverId: String, annotation: NodeAnnotation) {
         val next = settings.annotations.toMutableMap()
@@ -605,12 +618,37 @@ class VeilState(
                     }
                     PingMode.PROXY_HEAD, PingMode.PROXY_GET -> {
                         var done = 0
-                        container.vpn.realPingBatch(targets, options, checkNotNull(request), timeoutMs = 5000) { id, value ->
-                            withContext(Dispatchers.Main) {
-                                done++
-                                pings = pings + (id to value)
-                                pingingIds = pingingIds - id
-                                pingProgress = done to targets.size
+                        val updates = Channel<Pair<String, Int?>>(Channel.UNLIMITED)
+                        kotlinx.coroutines.coroutineScope {
+                            launch {
+                                val batch = ArrayList<Pair<String, Int?>>()
+                                while (true) {
+                                    val first = updates.receiveCatching().getOrNull() ?: break
+                                    batch += first
+                                    while (true) {
+                                        val next = updates.tryReceive().getOrNull() ?: break
+                                        batch += next
+                                    }
+                                    done += batch.size
+                                    val nextPings = pings.toMutableMap()
+                                    val nextPending = pingingIds.toMutableSet()
+                                    for ((id, value) in batch) {
+                                        nextPings[id] = value
+                                        nextPending.remove(id)
+                                    }
+                                    batch.clear()
+                                    pings = nextPings
+                                    pingingIds = nextPending
+                                    pingProgress = done to targets.size
+                                    kotlinx.coroutines.delay(80)
+                                }
+                            }
+                            try {
+                                container.vpn.realPingBatch(targets, options, checkNotNull(request), timeoutMs = 5000) { id, value ->
+                                    updates.trySend(id to value)
+                                }
+                            } finally {
+                                updates.close()
                             }
                         }
                     }
@@ -639,14 +677,19 @@ class VeilState(
         saveSettings(settings.copy(splitMode = mode))
     }
 
-    private val iconCache = HashMap<String, androidx.compose.ui.graphics.ImageBitmap?>()
+    private val iconCache = androidx.collection.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(120)
+    private val missingIcons = HashSet<String>()
 
-    fun cachedIcon(packageName: String) = iconCache[packageName]
+    fun hasCachedIcon(packageName: String): Boolean =
+        iconCache[packageName] != null || packageName in missingIcons
+
+    fun cachedIcon(packageName: String): androidx.compose.ui.graphics.ImageBitmap? = iconCache[packageName]
 
     suspend fun appIcon(packageName: String): androidx.compose.ui.graphics.ImageBitmap? {
-        if (iconCache.containsKey(packageName)) return iconCache[packageName]
+        iconCache[packageName]?.let { return it }
+        if (packageName in missingIcons) return null
         val icon = runCatching { container.packages.icon(packageName) }.getOrNull()
-        iconCache[packageName] = icon
+        if (icon != null) iconCache.put(packageName, icon) else missingIcons.add(packageName)
         return icon
     }
 
@@ -776,17 +819,7 @@ class VeilState(
         dev.local.veil.core.NodeRepresentation.missingCredential(node)?.let { (ru, en) ->
             return NodeCheck.Failed(tr(ru, en))
         }
-        val engine = settings.coreEngine.resolve(node)
-        val result = withContext(Dispatchers.Default) {
-            runCatching {
-                val json = if (engine == dev.local.veil.core.CoreEngine.SING_BOX) {
-                    dev.local.veil.core.SingboxConfig.build(node, TunnelOptions()).toString()
-                } else {
-                    dev.local.veil.core.XrayConfig.json(node, TunnelOptions())
-                }
-                container.checkConfig(engine, json)
-            }.getOrElse { return@withContext Result.failure<Unit>(it) }
-        } ?: return NodeCheck.Unavailable
+        val result = withContext(Dispatchers.Default) { container.checkNodeConfig(node) } ?: return NodeCheck.Unavailable
         return result.fold(
             onSuccess = { NodeCheck.Ok },
             onFailure = { NodeCheck.Failed(it.message ?: it.toString()) },
@@ -1058,11 +1091,11 @@ class VeilState(
             return
         }
         if (!server.isUsable) {
-            showBulletin(tr("Протокол ${server.proto.wire} требует sing-box, а ядро sing-box недоступно", "Protocol ${server.proto.wire} requires sing-box, but the sing-box core is unavailable"), BulletinKind.ERROR)
+            showBulletin(tr("Протокол ${server.proto.wire} недоступен", "Protocol ${server.proto.wire} is unavailable"), BulletinKind.ERROR)
             return
         }
         if (!coreAvailable) {
-            showBulletin(tr("xray.aar не подключён к сборке", "xray.aar is not included in this build"), BulletinKind.ERROR)
+            showBulletin(tr("veil-core недоступно в этой сборке", "veil-core is unavailable in this build"), BulletinKind.ERROR)
             return
         }
         if (settings.splitMode == SplitMode.INCLUDE && settings.splitPackages.isEmpty()) {

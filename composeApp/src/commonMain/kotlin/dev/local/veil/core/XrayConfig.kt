@@ -75,22 +75,27 @@ object XrayConfig {
         cfg: ProxyConfig,
         options: TunnelOptions = TunnelOptions(),
         inbound: XrayInbound = XrayInbound.Tun(options.inboundName, options.mtu),
+        additionalOutbound: ((ProxyConfig, String) -> JsonObject)? = null,
     ): JsonObject {
 
         cfg.rawConfigJson?.let { raw ->
             val doc = runCatching { Json.parseToJsonElement(raw) as JsonObject }.getOrNull()
-            if (doc != null) return patchRaw(doc, options, inbound, cfg)
+            if (doc != null) return patchRaw(doc, options, inbound, cfg, additionalOutbound)
         }
 
         val dnsSettings = options.dnsSettings?.takeIf { it.enabled }
         val hasDns = dnsSettings?.servers?.isNotEmpty() ?: options.dnsServers.isNotEmpty()
-        val balancer = options.balancerMembers.filter { it.xrayCompatible }
+        fun capable(node: ProxyConfig) = node.xrayCompatible || additionalOutbound != null
+        fun buildOutbound(node: ProxyConfig, tag: String): JsonObject =
+            if (!node.xrayCompatible && additionalOutbound != null) additionalOutbound(node, tag)
+            else outbound(node, tag, options)
+        val balancer = options.balancerMembers.filter(::capable)
         val useBalancer = balancer.size > 1
         val graph = OutboundGraph.build(
             rules = options.rules,
             servers = options.servers,
             groups = options.groups,
-            capable = { it.xrayCompatible },
+            capable = ::capable,
         )
 
         val urltestGroups = graph.groups.filter { (group, members) ->
@@ -111,7 +116,8 @@ object XrayConfig {
         val routingRules = options.rules
             .mapNotNull { rule ->
                 val tag = xrayTarget(rule.target)
-                rule.xrayRule(outboundTag = tag, balancer = tag in balancerTags)
+                if (additionalOutbound != null) rule.veilRule(tag, tag in balancerTags)
+                else rule.xrayRule(outboundTag = tag, balancer = tag in balancerTags)
             }
             .let { rules -> if (options.geoAvailable) rules else rules.mapNotNull(::withoutGeoRule) }
         val observed = buildList {
@@ -133,12 +139,12 @@ object XrayConfig {
             putJsonArray("outbounds") {
                 if (useBalancer) {
                     balancer.forEachIndexed { index, member ->
-                        add(outbound(member, "bal-$index", options))
+                        add(buildOutbound(member, "bal-$index"))
                     }
                 } else {
-                    add(outbound(cfg, TAG_PROXY, options))
+                    add(buildOutbound(cfg, TAG_PROXY))
                 }
-                graph.servers.forEach { server -> add(outbound(server, ProfileTags.server(server.id), options)) }
+                graph.servers.forEach { server -> add(buildOutbound(server, ProfileTags.server(server.id))) }
                 addJsonObject { put("tag", TAG_DIRECT); put("protocol", "freedom"); put("settings", JsonObject(emptyMap())) }
                 addJsonObject { put("tag", TAG_BLOCK); put("protocol", "blackhole"); put("settings", JsonObject(emptyMap())) }
                 if (hasDns) {
@@ -225,6 +231,7 @@ object XrayConfig {
         options: TunnelOptions,
         inbound: XrayInbound,
         cfg: ProxyConfig,
+        additionalOutbound: ((ProxyConfig, String) -> JsonObject)?,
     ): JsonObject {
         val mutable = doc.toMutableMap()
         mutable["log"] = logJson(options)
@@ -254,7 +261,7 @@ object XrayConfig {
             mutable["routing"] = withBalancerFallback(routing, mutable["outbounds"] as? JsonArray)
         }
         if (options.rules.any { it.enabled && it.hasMatcher } || options.dnsSettings?.enabled == true) {
-            val generated = build(cfg.copy(rawConfigJson = null), options, inbound)
+            val generated = build(cfg.copy(rawConfigJson = null), options, inbound, additionalOutbound)
             val originalOutbounds = (mutable["outbounds"] as? JsonArray).orEmpty()
             val originalRouting = mutable["routing"] as? JsonObject ?: JsonObject(emptyMap())
             val originalRules = (originalRouting["rules"] as? JsonArray).orEmpty()

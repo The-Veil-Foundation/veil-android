@@ -22,11 +22,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -118,13 +116,33 @@ internal fun AddSheet(
             Text(
                 tr("Добавить", "Add"),
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.SemiBold,
             )
             Text(
                 tr("Вставьте ссылку на подписку, ссылки серверов или конфиг", "Paste a subscription link, server links or a config"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        if (onScan != null || onReceive != null || pickQrImage != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (onScan != null) {
+                    SecondaryAction(AppIcons.Scan, Accent.PRIMARY, tr("Сканировать QR", "Scan QR"), onScan, Modifier.weight(1f), enabled = !working && !readingImage)
+                }
+                if (onReceive != null) {
+                    SecondaryAction(AppIcons.Transfer, Accent.SECONDARY, tr("С устройства", "From device"), onReceive, Modifier.weight(1f), enabled = !working && !readingImage)
+                }
+                if (pickQrImage != null) {
+                    SecondaryAction(
+                        AppIcons.Document, Accent.TERTIARY,
+                        if (readingImage) tr("Читаю QR из изображения…", "Reading QR from image…") else tr("QR из изображения", "QR from image"),
+                        onClick = { readingImage = true; error = null; pickQrImage() },
+                        modifier = Modifier.weight(1f),
+                        enabled = !working && !readingImage,
+                    )
+                }
+            }
         }
 
         OutlinedTextField(
@@ -231,27 +249,6 @@ internal fun AddSheet(
             }
         }
 
-        if (onScan != null || onReceive != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (onScan != null) {
-                    SecondaryAction(AppIcons.Scan, tr("Сканировать QR", "Scan QR"), onScan, Modifier.weight(1f), enabled = !working && !readingImage)
-                }
-                if (onReceive != null) {
-                    SecondaryAction(AppIcons.Transfer, tr("С устройства", "From device"), onReceive, Modifier.weight(1f), enabled = !working && !readingImage)
-                }
-            }
-        }
-
-        if (pickQrImage != null) {
-            SecondaryAction(
-                AppIcons.Document,
-                if (readingImage) tr("Читаю QR из изображения…", "Reading QR from image…") else tr("QR из изображения", "QR from image"),
-                onClick = { readingImage = true; error = null; pickQrImage() },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !working && !readingImage,
-            )
-        }
-
         if (onCancel != null) {
             TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text(tr("Отмена", "Cancel")) }
         }
@@ -259,16 +256,22 @@ internal fun AddSheet(
 }
 
 @Composable
-private fun SecondaryAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean = true) {
-    FilledTonalButton(
+private fun SecondaryAction(icon: ImageVector, accent: Accent, label: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean = true) {
+    Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = CircleShape,
-        modifier = modifier.height(52.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.heightIn(min = 108.dp),
     ) {
-        AppIcon(icon, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.size(8.dp))
-        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(
+            modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        ) {
+            AccentIcon(icon, accent)
+            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
     }
 }
 

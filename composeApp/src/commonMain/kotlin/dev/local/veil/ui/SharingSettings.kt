@@ -87,18 +87,12 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
     ) {
         Surface(
             shape = RoundedCornerShape(32.dp),
-            color = if (status.active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = if (status.active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    CookieBadge(diameter = 64.dp, color = MaterialTheme.colorScheme.secondaryContainer) {
-                        AppIcon(
-                            if (status.active) AppIcons.Share else AppIcons.Power,
-                            modifier = Modifier.size(30.dp),
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
+                    AccentIcon(AppIcons.Wifi, if (status.active) Accent.SECONDARY else Accent.PRIMARY, 64.dp)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             when {
@@ -107,7 +101,7 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                                 else -> tr("Раздача выключена", "Sharing is off")
                             },
                             style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.Medium,
                         )
                         Text(
                             if (experimental) "Shizuku · " + tr("экспериментально", "experimental") else "HTTP / SOCKS5",
@@ -144,38 +138,30 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                     Text(
                         if (locked) tr("Остановить раздачу", "Stop sharing") else tr("Включить раздачу", "Start sharing"),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
             }
         }
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SharingModeCard(
-                title = "Shizuku",
-                caption = tr("Android 13+", "Android 13+"),
-                icon = AppIcons.Bolt,
-                selected = experimental,
-                enabled = !locked && sharing.shizukuSupported,
-                onClick = { mode = SharingMode.SHIZUKU },
-                modifier = Modifier.weight(1f),
-            )
-            SharingModeCard(
-                title = tr("Прокси", "Proxy"),
-                caption = tr("Android 7+", "Android 7+"),
-                icon = AppIcons.Global,
-                selected = !experimental,
-                enabled = !locked,
-                onClick = { mode = SharingMode.PROXY },
-                modifier = Modifier.weight(1f),
-            )
+        ConnectedChoices(
+            count = 2,
+            selected = if (experimental) 0 else 1,
+            enabled = { !locked && (it == 1 || sharing.shizukuSupported) },
+            onSelect = { mode = if (it == 0) SharingMode.SHIZUKU else SharingMode.PROXY },
+        ) { i ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                AppIcon(if (i == 0) AppIcons.Bolt else AppIcons.Global)
+                Text(if (i == 0) "Shizuku" else tr("Прокси", "Proxy"), style = MaterialTheme.typography.titleMedium)
+                Text(if (i == 0) "Android 13+" else "Android 7+", style = MaterialTheme.typography.labelMedium)
+            }
         }
 
         if (experimental) {
             Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Shizuku", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text("Shizuku", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                         IconButton(onClick = sharing::refreshShizuku) {
                             AppIcon(AppIcons.Refresh, contentDescription = tr("Обновить статус", "Refresh status"))
                         }
@@ -227,7 +213,7 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
         } else {
             Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tr("Адрес телефона", "Phone address"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(tr("Адрес телефона", "Phone address"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
                     if (addresses.isEmpty()) {
                         Text(tr("Включите точку доступа, чтобы появился локальный адрес.", "Enable the hotspot to get a local address."), style = MaterialTheme.typography.bodySmall)
                     }
@@ -255,7 +241,7 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
             if (status.active && status.mode == SharingMode.PROXY) {
                 Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(tr("Подключение устройств", "Connect your devices"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(tr("Подключение устройств", "Connect your devices"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
                         Text("HTTP / SOCKS5 · ${status.host}:${status.port}", style = MaterialTheme.typography.bodyLarge)
                         Text(tr("Логин", "Username") + ": ${status.username}")
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -315,28 +301,6 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SharingModeCard(title: String, caption: String, icon: ImageVector, selected: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier) {
-    Surface(
-        selected = selected,
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(if (selected) 28.dp else 20.dp),
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier,
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(icon)
-                Spacer(Modifier.weight(1f))
-                if (selected) AppIcon(AppIcons.Check, modifier = Modifier.size(18.dp))
-            }
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(caption, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
 private fun SharingReadinessRow(icon: ImageVector, title: String, value: String, ready: Boolean) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         AppIcon(icon, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -353,7 +317,7 @@ private fun SharingNotice(title: String, text: String) {
         Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AppIcon(AppIcons.Danger, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
                 Text(text, style = MaterialTheme.typography.bodySmall)
             }
         }

@@ -1,44 +1,44 @@
-# Combined Android core
+# veil-core for Android
 
-This module pins the dependencies for the single gomobile AAR containing both
-`xray` (the local `XrayBridge`) and `libbox` (sing-box 1.12.9). Both packages must
-be passed to the same `gomobile bind` invocation so they share one Go runtime.
+The pinned source archive is from The Veil Foundation's veil-core commit
+`aa57fbe4efaa53e0884dbfc42b5f0d63ad500b3e`. It includes upstream attribution,
+the GPL-3.0-or-later license and Cargo.lock. Its SHA-256 digest is
+`8055fdd6c1887ebf724fd7e48cd42d3e2c1873c65a2252cffa1428d401cd9f6a`.
 
-Requirements: Go 1.27+, JDK 21, Android SDK 36, and Android NDK r28c or newer.
-Set `JAVA_HOME`, `ANDROID_HOME`, and `ANDROID_NDK_HOME`, then run from the repo:
+On Linux x86-64, install JDK 21, Android SDK 36, NDK 29.0.14206865 and Rust with the
+Android standard libraries. The Gradle Android build compiles rv-android for all
+three supported ABIs and packages librynet.so.
 
 ```sh
-Scripts/build-core-android.sh
-./gradlew :composeApp:assembleRelease -PabiSplits
+rustup target add armv7-linux-androideabi aarch64-linux-android x86_64-linux-android
+./gradlew :composeApp:assembleDebug
 ```
 
-The default targets are ARMv7 (`GOARM=7` / `armeabi-v7a`), ARM64 (`arm64-v8a`),
-and x86-64 (`x86_64`). The generated `composeApp/libs/veil-core.aar` includes
-all three. `VEIL_CORE_TARGETS` can override the gomobile target list for local
-experiments; do not publish other ABI APKs from an AAR built for a single target.
+To build only the JNI libraries, run `bash Scripts/build-core-android.sh`. Set
+`ANDROID_NDK_HOME` if building outside Gradle with a custom NDK location.
+The generated files are in `composeApp/build/generated/veilJniLibs/<abi>/`.
 
-Xray's version is pinned by `../XrayBridge/go.mod`. The sing-box version and
-transitive dependencies are recorded in this module's `go.mod` and `go.sum`.
-The binding generator is SagerNet gomobile v0.1.13. Build tags preserve the
-features of the original combined AAR.
+The Android patch adds authenticated hotspot listeners and a Shizuku test TUN
+to the active engine, exposes traffic totals and outbound conversion to Kotlin,
+and reuses the upstream .dat reader. Android owns the original TUN descriptor
+and Rust owns a duplicate until the tunnel stops.
 
-Release builds use the local Android debug key unless the `VEIL_KEYSTORE`,
-`VEIL_KEYSTORE_PASSWORD`, `VEIL_KEY_ALIAS`, and `VEIL_KEY_PASSWORD` environment
-variables are supplied. A locally signed APK cannot update an installation
-signed with a different developer key.
+The app passes its routing rules in the native profile. The adapter rejects
+source IP/port rules, inversion, external rule sets and Clash-mode predicates.
 
-## QPACK compatibility
+## Verification
 
-`compat/qpack` contains upstream quic-go/qpack v0.6.0 (MIT), with a small
-compatibility adapter: the old `NewDecoder(callback)` constructor and
-`DecodeFull` API needed by sing-box's HTTP/3 implementation. Xray uses the new
-`Decode` iterator API. The adapter preserves the decoder and encoder from
-v0.6.0; it does not downgrade Xray's QPACK dependency. Upstream tests and a
-cross-API round-trip test are included.
+Run the Kotlin tests and build a universal debug APK from the project root.
+The native build prepares the patched Cargo workspace used by the Rust tests.
 
-## Go 1.27 HTTP/2 compatibility
+```sh
+./gradlew :composeApp:assembleDebug :composeApp:testDebugUnitTest :composeApp:desktopTest
+cargo test --locked --lib --manifest-path build/veil-native/veil-core-main/Cargo.toml \
+    -p rv-config -p rv-stats -p rv-rules -p rv-tun
+cargo test --locked --lib --manifest-path build/veil-native/veil-core-main/Cargo.toml \
+    -p rv-android --features plugins
+unzip -l composeApp/build/outputs/apk/debug/*.apk | grep 'lib/.*\.so'
+```
 
-The `http2legacy` build tag keeps the x/net HTTP/2 implementation required by
-sing-box 1.12's private `connPool` linkname. Without it, Go 1.27 selects the
-standard-library-backed implementation and the method is undefined at link time
-(reported as a non-PIC relocation error on Android).
+On an Android device, check VPN permission, DNS, a server switch, pause/resume,
+a Wi-Fi to mobile handoff, traffic counters and hotspot sharing.

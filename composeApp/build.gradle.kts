@@ -60,7 +60,7 @@ kotlin {
             dependencies {
                 implementation(compose.runtime)
                 implementation(compose.foundation)
-                implementation(compose.material3)
+                implementation("org.jetbrains.compose.material3:material3:1.9.0-alpha04")
                 implementation(compose.materialIconsExtended)
                 implementation(compose.ui)
                 implementation(compose.components.resources)
@@ -80,13 +80,6 @@ kotlin {
                 implementation(libs.androidx.core.ktx)
 
                 implementation(libs.zxing.core)
-
-                val coreAar = file("libs/veil-core.aar")
-                val xrayAar = file("libs/xray.aar")
-                when {
-                    coreAar.exists() -> implementation(files(coreAar))
-                    xrayAar.exists() -> implementation(files(xrayAar))
-                }
             }
         }
         val desktopMain by getting {
@@ -105,6 +98,8 @@ android {
     namespace = "dev.local.veil"
     buildFeatures { aidl = true }
     sourceSets["main"].aidl.srcDir("src/androidMain/aidl")
+    ndkVersion = "29.0.14206865"
+    sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("generated/veilJniLibs"))
     compileSdk = 36
 
     defaultConfig {
@@ -125,13 +120,12 @@ android {
 
     signingConfigs {
         create("release") {
-
-            val store = System.getenv("VEIL_KEYSTORE")
+            val store = providers.environmentVariable("VEIL_KEYSTORE").orNull
             if (!store.isNullOrBlank()) {
                 storeFile = file(store)
-                storePassword = System.getenv("VEIL_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("VEIL_KEY_ALIAS")
-                keyPassword = System.getenv("VEIL_KEY_PASSWORD")
+                storePassword = providers.environmentVariable("VEIL_KEYSTORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("VEIL_KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("VEIL_KEY_PASSWORD").orNull
             }
         }
     }
@@ -147,23 +141,22 @@ android {
     }
 
     buildTypes {
+        val hasReleaseKeystore = !providers.environmentVariable("VEIL_KEYSTORE").orNull.isNullOrBlank()
         debug {
-
-            signingConfig = if (!System.getenv("VEIL_KEYSTORE").isNullOrBlank()) {
+            signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
             }
         }
         release {
-
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = if (!System.getenv("VEIL_KEYSTORE").isNullOrBlank()) {
+            signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
@@ -194,3 +187,14 @@ compose.desktop {
         }
     }
 }
+
+val coreNdkDirectory = androidComponents.sdkComponents.sdkDirectory.get().dir("ndk/${android.ndkVersion}")
+val buildVeilCore by tasks.registering(Exec::class) {
+    val script = rootProject.file("Scripts/build-core-android.sh")
+    inputs.files(script, rootProject.fileTree("CoreBridge") { exclude("README.md") })
+    outputs.dir(layout.buildDirectory.dir("generated/veilJniLibs"))
+    environment("ANDROID_NDK_HOME", coreNdkDirectory.asFile.absolutePath)
+    commandLine("bash", script.absolutePath)
+}
+
+tasks.named("preBuild") { dependsOn(buildVeilCore) }

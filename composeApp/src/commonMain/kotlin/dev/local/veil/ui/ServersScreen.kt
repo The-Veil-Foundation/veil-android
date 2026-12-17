@@ -1,16 +1,12 @@
 package dev.local.veil.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -47,7 +43,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,8 +52,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -72,19 +69,20 @@ private data class Group(
     val title: String,
     val source: String?,
     val servers: List<ProxyConfig>,
-    val meta: String? = null,
-    val description: String = "",
     val subscription: dev.local.veil.core.Subscription? = null,
 )
+
+internal val ServerSplitWidth = 720.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ServersScreen(
     state: VeilState,
     status: VpnStatus,
-    onOpenSubscriptions: () -> Unit,
+    listState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
     now: Long = 0L,
+    active: Boolean = true,
     onOpenReceive: () -> Unit = {},
     onAdd: () -> Unit = {},
     query: String = "",
@@ -99,6 +97,7 @@ fun ServersScreen(
                     server = null,
                     onToggle = { state.toggleTunnel(status) },
                     now = now,
+                    active = active,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
@@ -108,6 +107,7 @@ fun ServersScreen(
     }
 
     var byPing by remember { mutableStateOf(false) }
+    var favoritesOnly by remember { mutableStateOf(false) }
     var aliveOnly by remember { mutableStateOf(false) }
     var selectedTags by remember { mutableStateOf<Set<String>>(emptySet()) }
     val sortPings = if (byPing && !state.pinging) state.pings else null
@@ -125,31 +125,25 @@ fun ServersScreen(
     val tags = selectedTags.intersect(availableTags.toSet())
     val needle = query.trim()
     var searchCollapsed by remember(searchOpen, needle) { mutableStateOf<Set<String>>(emptySet()) }
-    val matchingServers = remember(visibleServers, state.settings.annotations, needle, tags) {
+    val matchingServers = remember(visibleServers, state.settings.annotations, needle, tags, favoritesOnly) {
         visibleServers.filter { server ->
-            (needle.isEmpty() || state.displayName(server).contains(needle, ignoreCase = true) ||
+            (!favoritesOnly || state.annotationFor(server.id).pinned) &&
+                (needle.isEmpty() || state.displayName(server).contains(needle, ignoreCase = true) ||
                 server.endpoint.contains(needle, ignoreCase = true)) &&
                 (tags.isEmpty() || state.annotationFor(server.id).tags.any { it in tags })
         }
     }
     val alivePings = if (aliveOnly) state.pings else null
-    val groups = remember(matchingServers, state.subscriptions, sortPings, alivePings) {
+    val groups = remember(matchingServers, state.subscriptions, sortPings, alivePings, LocalLanguage.current) {
         val visible = if (alivePings == null) matchingServers else matchingServers.filter { alivePings[it.id] != null }
         val ordered = if (sortPings == null) visible else visible.sortedBy { sortPings[it.id] ?: Int.MAX_VALUE }
 
         val order = state.orderedSubscriptions.mapIndexed { index, sub -> sub.url to index }.toMap()
+        val subByUrl = state.subscriptions.associateBy { it.url }
         ordered.groupBy { it.source }.entries
             .sortedBy { (source, _) -> source?.let { order[it] } ?: Int.MAX_VALUE }
             .map { (source, list) ->
-            val subscription = state.subscriptions.firstOrNull { it.url == source }
-            val meta = subscription?.let { sub ->
-                buildList {
-                    if (sub.totalBytes > 0) {
-                        add(tr("${formatBytes(sub.usedBytes)} из ${formatBytes(sub.totalBytes)}", "${formatBytes(sub.usedBytes)} of ${formatBytes(sub.totalBytes)}"))
-                    }
-                    if (sub.expireAt > 0) add(tr("до ${formatDate(sub.expireAt)}", "until ${formatDate(sub.expireAt)}"))
-                }.joinToString(" · ").ifBlank { null }
-            }
+            val subscription = source?.let { subByUrl[it] }
             Group(
                 key = source ?: "manual",
                 title = when {
@@ -159,19 +153,13 @@ fun ServersScreen(
                 },
                 source = source,
                 servers = list,
-                meta = meta,
-                description = subscription?.description.orEmpty(),
                 subscription = subscription,
             )
         }
     }
 
-    val listState = rememberLazyListState()
     var positionBeforeSearch by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
-    val compact by remember(listState) {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 }
-    }
     LaunchedEffect(searchOpen) {
         if (searchOpen) {
             positionBeforeSearch = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
@@ -186,7 +174,16 @@ fun ServersScreen(
         if (searchOpen) listState.requestScrollToItem(0)
     }
 
-    val serverList: @Composable (Modifier, Boolean) -> Unit = { listModifier, withStatus ->
+    val selectedServer = state.selected?.let { server ->
+        val alias = state.displayName(server)
+        if (alias == server.name) server else server.copy(name = alias)
+    }
+    val selectedServerId = selectedServer?.id
+    val background = serverBackground(state.settings, selectedServer?.name.orEmpty() + " " + state.selected?.name.orEmpty())
+    // One small thumbnail per landscape, shared by all nodes in the list.
+    val thumbnails = remember { mutableMapOf<Scenery, ImageBitmap>() }
+    val showScenery = state.settings.backgroundMode == dev.local.veil.core.BackgroundMode.COUNTRY
+    val serverList: @Composable (Modifier, Boolean, Boolean) -> Unit = { listModifier, withStatus, narrow ->
         RefreshableBox(
             enabled = !state.isTv,
             isRefreshing = state.busy,
@@ -196,17 +193,19 @@ fun ServersScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
         if (withStatus && !searchOpen) {
             item(key = "status") {
                 StatusCard(
                     status = status,
-                    server = state.selected,
+                    server = selectedServer,
+                    background = background,
                     onToggle = { state.toggleTunnel(status) },
                     checkingServer = state.checkingServer,
                     now = now,
+                    active = active,
                     modifier = Modifier.padding(bottom = 6.dp),
                 )
             }
@@ -217,6 +216,8 @@ fun ServersScreen(
                 targets = matchingServers,
                 byPing = byPing,
                 aliveOnly = aliveOnly,
+                favoritesOnly = favoritesOnly,
+                onFavoritesOnly = { favoritesOnly = it },
                 tags = tags,
                 availableTags = availableTags,
                 onSort = {
@@ -235,6 +236,7 @@ fun ServersScreen(
                     selectedTags = if (tag in tags) tags - tag else tags + tag
                 },
                 onClearFilters = {
+                    favoritesOnly = false
                     aliveOnly = false
                     selectedTags = emptySet()
                 },
@@ -251,6 +253,8 @@ fun ServersScreen(
                             tr("Нет ответивших серверов", "No servers responded")
                         aliveOnly && matchingServers.isNotEmpty() ->
                             tr("Запустите пинг, чтобы найти ответившие серверы", "Run ping to find responding servers")
+                        favoritesOnly && tags.isEmpty() && query.isBlank() ->
+                            tr("Нажмите звезду рядом с сервером, чтобы добавить его в избранное", "Tap the star next to a server to add it to favorites")
                         tags.isNotEmpty() || query.isNotBlank() ->
                             tr("Нет серверов по этим условиям", "No servers match")
                         else -> tr("Нет видимых серверов", "No visible servers")
@@ -271,6 +275,7 @@ fun ServersScreen(
                     GroupHeader(
                         modifier = if (state.isTv || reduceMotion) Modifier else Modifier.animateItem(),
                         group = group,
+                        narrow = narrow,
                         expanded = expanded,
                         pinging = group.servers.any { it.id in state.pingingIds },
                         pingEnabled = !state.pinging,
@@ -285,16 +290,24 @@ fun ServersScreen(
 
                 if (expanded) {
                     itemsIndexed(group.servers, key = { _, it -> it.id }) { i, server ->
+                        val title = state.displayName(server)
+                        val scene = if (showScenery) remember(server.name, title) {
+                            Scenery.detect("$title ${server.name}")
+                        } else null
                         ServerRow(
+                            narrow = narrow,
+                            thumbnail = scene?.let { thumbnails.getOrPut(it) { renderScenery(it, false, 240, 120) } },
                             modifier = if (state.isTv || reduceMotion) Modifier else Modifier.animateItem(),
                             first = false,
                             last = i == group.servers.lastIndex,
                             server = server,
-                            selected = server.id == state.selected?.id,
+                            selected = server.id == selectedServerId,
+                            favorite = state.annotationFor(server.id).pinned,
+                            onFavorite = { state.toggleFavorite(server.id) },
                             ping = state.pings[server.id],
                             measured = server.id in state.pings,
                             pinging = server.id in state.pingingIds,
-                            title = state.displayName(server),
+                            title = title,
                             onClick = { state.select(server.id, status) },
                             onLongClick = { sheetServer = server },
                         )
@@ -307,7 +320,7 @@ fun ServersScreen(
     }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val wide = maxWidth >= 720.dp
+        val wide = maxWidth >= ServerSplitWidth
         val availableWidth = maxWidth
         if (wide) {
             Row(Modifier.fillMaxSize()) {
@@ -321,50 +334,18 @@ fun ServersScreen(
                 ) {
                     StatusCard(
                         status = status,
-                        server = state.selected,
+                        server = selectedServer,
+                        background = background,
                         onToggle = { state.toggleTunnel(status) },
                         checkingServer = state.checkingServer,
                         now = now,
+                        active = active,
                     )
                 }
-                serverList(Modifier.weight(1f).fillMaxHeight(), false)
+                serverList(Modifier.weight(1f).fillMaxHeight(), false, false)
             }
         } else {
-            Box(Modifier.fillMaxSize()) {
-                serverList(Modifier.fillMaxSize(), true)
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = compact && !searchOpen,
-                    enter = if (reduceMotion) androidx.compose.animation.EnterTransition.None
-                        else slideInVertically(tween(180)) { -it } + fadeIn(tween(150)),
-                    exit = if (reduceMotion) androidx.compose.animation.ExitTransition.None
-                        else slideOutVertically(tween(150)) { -it } + fadeOut(tween(120)),
-                    modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
-                ) {
-                    val background = MaterialTheme.colorScheme.background
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to background,
-                                    0.8f to background,
-                                    1f to background.copy(alpha = 0f),
-                                ),
-                            )
-                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CompactStatusBar(
-                            status = status,
-                            server = state.selected,
-                            onToggle = { state.toggleTunnel(status) },
-                            checkingServer = state.checkingServer,
-                            now = now,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
+            serverList(Modifier.fillMaxSize(), true, maxWidth < 390.dp * LocalDensity.current.fontScale)
         }
     }
 
@@ -392,74 +373,71 @@ fun ServersScreen(
 }
 
 @Composable
-private fun EmptyServers(onAdd: () -> Unit, onOpenReceive: () -> Unit, modifier: Modifier, tv: Boolean = false) {
+internal fun EmptyServers(onAdd: () -> Unit, onOpenReceive: () -> Unit, modifier: Modifier, tv: Boolean = false) {
 
     val primary = remember { androidx.compose.ui.focus.FocusRequester() }
     if (tv) {
         androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { primary.requestFocus() } }
     }
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-    Column(
-        modifier = Modifier
-            .widthIn(max = 460.dp)
-            .padding(horizontal = 32.dp)
-            .padding(bottom = if (tv) 0.dp else 96.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.size(88.dp),
+    val scheme = MaterialTheme.colorScheme
+    Box(modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier.widthIn(max = 460.dp).padding(horizontal = 24.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                AppIcon(AppIcons.Server, modifier = Modifier.size(40.dp))
+            Box(
+                Modifier.fillMaxWidth().height(if (tv) 120.dp else 184.dp)
+                    .clip(MaterialTheme.shapes.extraLarge).valley(scheme.primaryContainer, scheme.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(94.dp).bloom(scheme.surface), contentAlignment = Alignment.Center) {
+                    VeilMark(72.dp, background = scheme.primary, foreground = scheme.onPrimary)
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            Text(
+                tr("Серверов пока нет", "No servers yet"),
+                style = MaterialTheme.typography.headlineSmall,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (tv) {
+                    tr(
+                        "Отсканируйте QR телефоном с Veil — подписки приедут сюда. Или введите ссылку пультом.",
+                        "Scan the QR with Veil on your phone and the subscriptions arrive here. Or type a link with the remote.",
+                    )
+                } else {
+                    tr(
+                        "Добавьте ссылку на подписку или отдельный узел — они появятся здесь.",
+                        "Add a subscription link or a single server and it will show up here.",
+                    )
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Spacer(Modifier.height(28.dp))
+            Button(
+                onClick = if (tv) onOpenReceive else onAdd,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().height(56.dp).tvFocusRing(CircleShape).focusRequester(primary),
+            ) {
+                AppIcon(if (tv) AppIcons.Qr else AppIcons.Add, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    if (tv) tr("Принять с телефона", "Receive from phone") else tr("Добавить подписку", "Add subscription"),
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            TextButton(onClick = if (tv) onAdd else onOpenReceive, modifier = Modifier.fillMaxWidth().height(48.dp).tvFocusRing(CircleShape)) {
+                AppIcon(if (tv) AppIcons.Add else AppIcons.Qr, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(if (tv) tr("Ввести ссылку", "Enter a link") else tr("Принять с другого устройства", "Receive from another device"))
             }
         }
-        Spacer(Modifier.height(24.dp))
-        Text(
-            tr("Серверов пока нет", "No servers yet"),
-            style = MaterialTheme.typography.headlineSmall,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            if (tv) {
-                tr(
-                    "Отсканируйте QR телефоном с Veil — подписки приедут сюда. Или введите ссылку пультом.",
-                    "Scan the QR with Veil on your phone and the subscriptions arrive here. Or type a link with the remote.",
-                )
-            } else {
-                tr(
-                    "Добавьте ссылку на подписку или отдельный узел — они появятся здесь.",
-                    "Add a subscription link or a single server and it will show up here.",
-                )
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-        Spacer(Modifier.height(28.dp))
-        Button(
-            onClick = if (tv) onOpenReceive else onAdd,
-            shape = CircleShape,
-            modifier = Modifier.fillMaxWidth().height(56.dp).tvFocusRing(CircleShape).focusRequester(primary),
-        ) {
-            AppIcon(if (tv) AppIcons.Qr else AppIcons.Add, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.size(8.dp))
-            Text(
-                if (tv) tr("Принять с телефона", "Receive from phone") else tr("Добавить подписку", "Add subscription"),
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        TextButton(onClick = if (tv) onAdd else onOpenReceive, modifier = Modifier.fillMaxWidth().height(48.dp).tvFocusRing(CircleShape)) {
-            AppIcon(if (tv) AppIcons.Add else AppIcons.Qr, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.size(8.dp))
-            Text(if (tv) tr("Ввести ссылку", "Enter a link") else tr("Принять с другого устройства", "Receive from another device"))
-        }
-    }
     }
 }
 
@@ -524,6 +502,7 @@ internal fun SearchPill(query: String, onQueryChange: (String) -> Unit, modifier
 @Composable
 private fun GroupHeader(
     group: Group,
+    narrow: Boolean,
     expanded: Boolean,
     pinging: Boolean,
     pingEnabled: Boolean,
@@ -535,116 +514,13 @@ private fun GroupHeader(
 
     val chevron by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = VeilMotion.fastSpatial,
+        animationSpec = if (LocalReduceMotion.current || LocalTvMode.current) androidx.compose.animation.core.snap() else VeilMotion.fastSpatial,
         label = "chevron",
     )
-    run {
-        SubscriptionCard(
-            group = group,
-            subscription = group.subscription,
-            expanded = expanded,
-            chevron = chevron,
-            pinging = pinging,
-            pingEnabled = pingEnabled,
-            onToggle = onToggle,
-            onPing = onPing,
-            onMore = onMore,
-            modifier = modifier,
-        )
-        return
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onToggle, onLongClick = onMore)
-            .padding(start = 6.dp, end = 4.dp, top = 14.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AppIcon(
-            AppIcons.ChevronDown,
-            modifier = Modifier.size(18.dp).rotate(chevron),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.size(6.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = group.title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Spacer(Modifier.size(6.dp))
-                Text(
-                    text = "${group.servers.size}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            group.meta?.let { meta ->
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (group.description.isNotBlank()) {
-                Text(
-                    text = group.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-        }
-        IconButton(onClick = onPing, enabled = pingEnabled) {
-            if (pinging) {
-                ExpressiveLoader(diameter = 18.dp)
-            } else {
-                AppIcon(
-                    AppIcons.Stopwatch,
-                    contentDescription = tr("Пинг группы", "Ping group"),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
-        IconButton(onClick = onMore) {
-            AppIcon(AppIcons.More, contentDescription = tr("Действия", "Actions"), modifier = Modifier.size(20.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SubscriptionCard(
-    group: Group,
-    subscription: dev.local.veil.core.Subscription?,
-    expanded: Boolean,
-    chevron: Float,
-    pinging: Boolean,
-    pingEnabled: Boolean,
-    onToggle: () -> Unit,
-    onPing: () -> Unit,
-    onMore: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+    val subscription = group.subscription
     val scheme = MaterialTheme.colorScheme
-    val used = subscription?.usedBytes?.coerceAtLeast(0) ?: 0L
-    val total = subscription?.totalBytes ?: 0L
-    val unlimited = total <= 0
-    val fraction = if (unlimited) 1f else (used.toFloat() / total).coerceIn(0f, 1f)
-    val expire = subscription?.expireAt ?: 0L
-    val secondsLeft = if (expire > 0) expire - currentTimeMillis() / 1000 else Long.MAX_VALUE
-    val expiring = secondsLeft < 3 * 86400
-    val trafficLow = !unlimited && fraction > 0.9f
     var showAll by remember { mutableStateOf(false) }
-
+    val cardNow = remember(subscription?.lastFetched) { currentTimeMillis() }
     val bottom by androidx.compose.animation.core.animateDpAsState(
         if (expanded) Md3Shapes.xs else 28.dp,
         animationSpec = tween(180),
@@ -655,22 +531,33 @@ private fun SubscriptionCard(
         color = scheme.surfaceContainer,
         modifier = modifier.fillMaxWidth().padding(bottom = 2.dp),
     ) {
-        Column(Modifier.padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = if (subscription != null) 16.dp else 6.dp)) {
+        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = if (subscription != null) 14.dp else 6.dp)) {
             Row(
                 Modifier.fillMaxWidth().combinedClickable(onClick = onToggle, onLongClick = onMore),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                AccentIcon(AppIcons.Layers, Accent.SECONDARY, 40.dp)
+                Spacer(Modifier.size(10.dp))
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    Text(
-                        group.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            group.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        AppIcon(
+                            AppIcons.ChevronDown,
+                            contentDescription = if (expanded) tr("Свернуть", "Collapse") else tr("Развернуть", "Expand"),
+                            modifier = Modifier.size(20.dp).rotate(chevron),
+                            tint = scheme.primary,
+                        )
+                    }
                     Text(
                         tr("Серверов: ${group.servers.size}", "Servers: ${group.servers.size}") +
-                            (subscription?.lastFetched?.takeIf { it > 0 }?.let { " · " + formatAgo(it) } ?: ""),
+                            (subscription?.lastFetched?.takeIf { !narrow && it > 0 }?.let { " · " + formatAgo(it, cardNow) } ?: ""),
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.onSurfaceVariant,
                     )
@@ -686,17 +573,8 @@ private fun SubscriptionCard(
                     }
                 }
 
-                if (subscription != null) {
-                    IconButton(onClick = onMore) {
-                        AppIcon(AppIcons.More, contentDescription = tr("Действия", "Actions"), modifier = Modifier.size(20.dp))
-                    }
-                }
-                IconButton(onClick = onToggle) {
-                    AppIcon(
-                        AppIcons.ChevronDown,
-                        contentDescription = tr("Свернуть", "Collapse"),
-                        modifier = Modifier.size(20.dp).rotate(chevron),
-                    )
+                IconButton(onClick = onMore) {
+                    AppIcon(AppIcons.More, contentDescription = tr("Действия", "Actions"), modifier = Modifier.size(20.dp))
                 }
             }
 
@@ -706,7 +584,7 @@ private fun SubscriptionCard(
                         subscription.description,
                         style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurface,
-                        maxLines = if (showAll) Int.MAX_VALUE else 4,
+                        maxLines = if (showAll) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .padding(end = 12.dp, top = 2.dp, bottom = 10.dp)
@@ -714,73 +592,55 @@ private fun SubscriptionCard(
                     )
                 }
 
-                Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.Bottom) {
-                    Column(Modifier.weight(1f)) {
-                        Text(tr("Потрачено", "Used"), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-                        Text(
-                            if (unlimited) formatBytes(used) else tr("${formatBytes(used)} из ${formatBytes(total)}", "${formatBytes(used)} of ${formatBytes(total)}"),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (trafficLow) scheme.error else scheme.onSurface,
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            if (expire > 0) tr("до ${formatDate(expire)}", "until ${formatDate(expire)}") else tr("Срок", "Expiry"),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = scheme.onSurfaceVariant,
-                        )
-                        Text(
-                            if (expire > 0) formatRemaining(expire) else tr("бессрочно", "no expiry"),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (expiring) scheme.error else scheme.onSurface,
-                        )
-                    }
-                }
-                Spacer(Modifier.size(10.dp))
-                Box(
-                    Modifier
-                        .padding(end = 12.dp)
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .background(scheme.onSurfaceVariant.copy(alpha = 0.14f), CircleShape),
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(fraction.coerceAtLeast(0.03f))
-                            .height(8.dp)
-                            .background(
-                                when {
-                                    trafficLow -> scheme.error
-                                    unlimited -> scheme.primary.copy(alpha = 0.55f)
-                                    else -> scheme.primary
-                                },
-                                CircleShape,
-                            ),
-                    )
-                }
-                Text(
-                    when {
-                        unlimited -> tr("Безлимитный трафик", "Unlimited traffic")
-                        else -> tr("Осталось ${formatBytes((total - used).coerceAtLeast(0))}", "${formatBytes((total - used).coerceAtLeast(0))} left")
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
+                SubscriptionUsage(subscription, cardNow, Modifier.padding(end = 12.dp))
             }
         }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun SubscriptionUsage(sub: dev.local.veil.core.Subscription, now: Long, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val used = sub.usedBytes.coerceAtLeast(0)
+    val total = sub.totalBytes
+    val fraction = if (total > 0) (used.toFloat() / total).coerceIn(0f, 1f) else 0f
+    if (total <= 0 && used == 0L && sub.expireAt <= 0) return
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (total > 0) tr("${formatBytes(used)} из ${formatBytes(total)}", "${formatBytes(used)} of ${formatBytes(total)}")
+                else formatBytes(used) + " · " + tr("Безлимит", "Unlimited"),
+                style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f),
+                color = if (fraction >= .9f) scheme.error else scheme.onSurfaceVariant,
+            )
+            if (sub.expireAt > 0) Text(
+                formatRemaining(sub.expireAt, now),
+                color = if (sub.expireAt - now/1000 < 3 * 86400) scheme.error else scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        if (total > 0) androidx.compose.material3.LinearWavyProgressIndicator(
+            progress = { fraction },
+            modifier = Modifier.fillMaxWidth(),
+            waveSpeed = 0.dp,
+            color = if (fraction >= .9f) scheme.error else scheme.primary,
+            trackColor = scheme.surfaceContainerHighest,
+        )
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ServerRow(
+    thumbnail: ImageBitmap?,
+    narrow: Boolean,
     first: Boolean,
     last: Boolean,
     server: ProxyConfig,
     selected: Boolean,
+    favorite: Boolean,
+    onFavorite: () -> Unit,
     ping: Int?,
     measured: Boolean,
     pinging: Boolean,
@@ -801,19 +661,19 @@ private fun ServerRow(
         label = "row-corner",
     )
     val rowColor by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.secondaryContainer
+        if (selected) MaterialTheme.colorScheme.primaryContainer
         else MaterialTheme.colorScheme.surfaceContainerLow,
         animationSpec = spring(dampingRatio = 1f, stiffness = 1600f),
         label = "row-bg",
     )
     val rowContent by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+        if (selected) MaterialTheme.colorScheme.onPrimaryContainer
         else MaterialTheme.colorScheme.onSurface,
         label = "row-fg",
     )
     val haptics = LocalHapticFeedback.current
-    val topRadius = if (first || selected || pressed) corner else Md3Shapes.xs
-    val bottomRadius = if (last || selected || pressed) corner else Md3Shapes.xs
+    val topRadius = if (first || pressed) corner else 5.dp
+    val bottomRadius = if (last || pressed) corner else 5.dp
     val rowShape = RoundedCornerShape(
         topStart = topRadius,
         topEnd = topRadius,
@@ -843,9 +703,9 @@ private fun ServerRow(
             ),
     ) {
         Row(
-            Modifier.heightIn(min = 76.dp).padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.heightIn(min = 72.dp).padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Surface(
                 shape = rememberMorphShape(selected, MaterialShapePresets.Cookie, turn = .25f),
@@ -855,11 +715,18 @@ private fun ServerRow(
                     else MaterialTheme.colorScheme.onSurfaceVariant,
             ) {
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    AppIcon(
-                        if (selected) AppIcons.Check else AppIcons.Server,
-                        contentDescription = if (selected) tr("Выбран", "Selected") else null,
-                        modifier = Modifier.size(22.dp),
-                    )
+                    if (thumbnail != null && !selected) {
+                        Image(
+                            thumbnail, contentDescription = null, modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop, alignment = Alignment.CenterEnd,
+                        )
+                    } else {
+                        AppIcon(
+                            if (selected) AppIcons.Check else AppIcons.Global,
+                            contentDescription = if (selected) tr("Выбран", "Selected") else null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
             Column(Modifier.weight(1f)) {
@@ -870,21 +737,42 @@ private fun ServerRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                if (narrow && (pinging || measured)) {
+                    PingPill(ms = ping, measured = measured, pinging = pinging)
+                } else Text(
                     text = if (server.balanced > 1) {
                         tr("${server.proto.wire.uppercase()} · авто из ${server.balanced} транспортов", "${server.proto.wire.uppercase()} · auto from ${server.balanced} transports")
                     } else {
                         "${server.proto.wire.uppercase()} · ${server.endpoint}"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            PingPill(ms = ping, measured = measured, pinging = pinging)
-            if (LocalTvMode.current) {
+            if (!narrow) PingPill(ms = ping, measured = measured, pinging = pinging)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val favoriteScale by animateFloatAsState(
+                    if (favorite) 1.15f else 1f,
+                    if (LocalReduceMotion.current || LocalTvMode.current) androidx.compose.animation.core.snap()
+                    else spring(dampingRatio = .45f, stiffness = 520f),
+                    label = "favorite",
+                )
+                androidx.compose.material3.IconToggleButton(
+                    checked = favorite,
+                    onCheckedChange = { onFavorite() },
+                    modifier = Modifier.tvFocusRing(CircleShape),
+                ) {
+                    AppIcon(
+                        if (favorite) AppIcons.Favorite else AppIcons.NotFavorite,
+                        contentDescription = if (favorite) tr("Убрать из избранного", "Remove from favorites")
+                            else tr("В избранное", "Add to favorites"),
+                        modifier = Modifier.size(22.dp).graphicsLayer { scaleX = favoriteScale; scaleY = favoriteScale },
+                        tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 IconButton(
                     onClick = onLongClick,
                     modifier = Modifier.tvFocusRing(CircleShape),
@@ -892,7 +780,7 @@ private fun ServerRow(
                     AppIcon(
                         AppIcons.More,
                         contentDescription = tr("Действия с сервером", "Server actions"),
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }

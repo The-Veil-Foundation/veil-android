@@ -19,20 +19,41 @@ object LogFilter {
     )
 
     fun severityOf(line: String): LogSeverity? {
-        val lower = line.lowercase()
-        bracketed.firstOrNull { lower.contains(it.first) }?.let { return it.second }
+        bracketed.firstOrNull { line.contains(it.first, ignoreCase = true) }?.let { return it.second }
 
-        return line.split(Regex("[^A-Za-z]+")).firstNotNullOfOrNull { bare[it] }
+        var i = 0
+        val length = line.length
+        while (i < length) {
+            while (i < length && !isAsciiLetter(line[i])) i++
+            val start = i
+            while (i < length && isAsciiLetter(line[i])) i++
+            val tokenLen = i - start
+            if (tokenLen in 4..7) {
+                bare[line.substring(start, i)]?.let { return it }
+            }
+        }
+        return null
     }
+
+    private fun isAsciiLetter(ch: Char): Boolean = ch in 'A'..'Z' || ch in 'a'..'z'
 
     fun parse(text: String): List<LogLine> {
         if (text.isEmpty()) return emptyList()
+        val trimmed = text.trimEnd('\n')
         var inherited: LogSeverity? = null
-        return text.trimEnd('\n').split('\n').mapIndexed { index, line ->
+        val result = ArrayList<LogLine>()
+        var start = 0
+        var index = 0
+        while (true) {
+            val end = trimmed.indexOf('\n', start)
+            val line = if (end == -1) trimmed.substring(start) else trimmed.substring(start, end)
             val own = severityOf(line)
             if (own != null) inherited = own
-            LogLine(index, line, own ?: inherited)
+            result += LogLine(index++, line, own ?: inherited)
+            if (end == -1) break
+            start = end + 1
         }
+        return result
     }
 
     fun apply(lines: List<LogLine>, query: String, minimum: LogSeverity?): List<LogLine> {

@@ -2,21 +2,33 @@ package dev.local.veil.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material3.toShape
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +39,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,11 +48,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.text.font.FontWeight
@@ -55,8 +63,8 @@ import dev.local.veil.platform.VpnStatus
 fun VeilMark(
     size: androidx.compose.ui.unit.Dp = 36.dp,
     modifier: Modifier = Modifier,
-    background: Color = Color(0xFFDCE8D5),
-    foreground: Color = Color(0xFF304E40),
+    background: Color = MaterialTheme.colorScheme.primaryContainer,
+    foreground: Color = MaterialTheme.colorScheme.onPrimaryContainer,
 ) {
     Canvas(modifier.size(size)) {
         drawCircle(color = background, radius = this.size.minDimension / 2f)
@@ -102,190 +110,224 @@ private fun rightShieldPath(): androidx.compose.ui.graphics.Path =
         close()
     }
 
-private fun Modifier.shieldPattern(color: Color, container: Color): Modifier = drawWithCache {
-    val left = leftShieldPath()
-    val right = rightShieldPath()
-    val artworkSize = minOf(size.width * .43f, 156.dp.toPx())
-    val textScrim = Brush.horizontalGradient(
-        0f to container,
-        .48f to container,
-        .80f to container.copy(alpha = 0f),
-    )
-    onDrawBehind {
-        fun shield(x: Float, y: Float, scaleFactor: Float, angle: Float, alpha: Float) {
-            translate(size.width * x, size.height * y) {
-                rotate(angle, pivot = Offset.Zero) {
-                    scale(artworkSize * scaleFactor / 106f, pivot = Offset.Zero) {
-                        translate(-66.25f, -67.575f) {
-                            drawPath(left, color.copy(alpha = alpha))
-                            drawPath(right, color.copy(alpha = alpha))
-                        }
-                    }
-                }
-            }
-        }
-        shield(.96f, .19f, 1f, 18f, .12f)
-        shield(.72f, .43f, .58f, -12f, .08f)
-        shield(.98f, .62f, .40f, 18f, .10f)
-        drawRect(textScrim)
+@Composable
+private fun rememberConnectedSeconds(
+    connected: Boolean,
+    connectedSince: Long,
+    nowOverride: Long,
+    active: Boolean,
+): Int {
+    if (nowOverride > 0L) {
+        return if (connectedSince > 0L) ((nowOverride - connectedSince) / 1000).coerceAtLeast(0).toInt() else 0
     }
+    if (!connected || connectedSince <= 0L || LocalTvMode.current) return 0
+    val reduceMotion = LocalReduceMotion.current
+    var seconds by androidx.compose.runtime.remember(connectedSince) {
+        androidx.compose.runtime.mutableStateOf(((currentTimeMillis() - connectedSince) / 1000).coerceAtLeast(0).toInt())
+    }
+    androidx.compose.runtime.LaunchedEffect(connectedSince, active, reduceMotion) {
+        if (!active) return@LaunchedEffect
+        while (true) {
+            seconds = ((currentTimeMillis() - connectedSince) / 1000).coerceAtLeast(0).toInt()
+            kotlinx.coroutines.delay(if (reduceMotion) 2000L else 1000L)
+        }
+    }
+    return seconds
 }
 
+private fun phaseLabel(status: VpnStatus, checking: Boolean): String = when {
+    checking -> tr("Проверяем…", "Checking…")
+    status.isConnected -> tr("Защищено", "Protected")
+    status.isPaused -> tr("Пауза", "Paused")
+    status.phase == VpnPhase.CONNECTING -> tr("Подключаем…", "Connecting…")
+    status.phase == VpnPhase.ERROR -> tr("Ошибка", "Error")
+    else -> tr("Не защищено", "Unprotected")
+}
+
+private fun toggleLabel(status: VpnStatus) = when {
+    status.isPaused -> tr("Возобновить", "Resume")
+    status.isConnected -> tr("Отключить", "Disconnect")
+    else -> tr("Подключить", "Connect")
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StatusCard(
     status: VpnStatus,
     server: ProxyConfig?,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    background: androidx.compose.ui.graphics.ImageBitmap? = null,
     checkingServer: ProxyConfig? = null,
     now: Long = 0L,
+    active: Boolean = true,
 ) {
-    val checking = checkingServer != null
-    val shown = checkingServer ?: server
-
-    val seconds = if (status.connectedSince > 0 && now > 0) {
-        ((now - status.connectedSince) / 1000).coerceAtLeast(0).toInt()
-    } else {
-        0
-    }
-
-    val connected = status.isConnected
-    val working = checking || status.phase == VpnPhase.CONNECTING
-    val reduceMotion = LocalReduceMotion.current || LocalTvMode.current
     val scheme = MaterialTheme.colorScheme
-
-    val container by animateColorAsState(
-        when {
-            status.phase == VpnPhase.ERROR -> scheme.errorContainer
-            connected -> scheme.primaryContainer
-            else -> scheme.secondaryContainer
-        },
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(220),
-        label = "status-bg",
+    val working = checkingServer != null || status.isBusy
+    val connected = status.isConnected && !working
+    val error = status.phase == VpnPhase.ERROR
+    val current = checkingServer ?: server
+    val reduced = LocalReduceMotion.current || LocalTvMode.current
+    val label = phaseLabel(status, checkingServer != null)
+    val action = toggleLabel(status)
+    val title = current?.name ?: status.serverName.ifBlank { tr("Сервер не выбран", "No server selected") }
+    val shape by androidx.compose.animation.core.animateDpAsState(
+        if (connected) 8.dp else 36.dp,
+        if (reduced) androidx.compose.animation.core.snap() else MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "connection corners",
     )
-    val content by animateColorAsState(
-        when {
-            status.phase == VpnPhase.ERROR -> scheme.onErrorContainer
-            connected -> scheme.onPrimaryContainer
-            else -> scheme.onSecondaryContainer
-        },
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(220),
-        label = "status-fg",
-    )
-
-    val big by animateFloatAsState(
-        targetValue = if (connected) 44f else 32f,
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else VeilMotion.defaultSpatial,
-        label = "status-corner",
-    )
-    val small by animateFloatAsState(
-        targetValue = if (connected) 24f else 32f,
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else VeilMotion.defaultSpatial,
-        label = "status-corner-small",
-    )
-    val cardShape = RoundedCornerShape(
-        topStart = big.dp,
-        topEnd = big.dp,
-        bottomEnd = small.dp,
-        bottomStart = big.dp,
-    )
-
-    Surface(
-        color = container,
-        contentColor = content,
-        shape = cardShape,
-        shadowElevation = 0.dp,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.shieldPattern(content, container).padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(36.dp, 36.dp, shape, shape)),
+        ) {
+            val small = maxWidth < 336.dp
+            Crossfade(
+                targetState = background,
+                modifier = Modifier.matchParentSize(),
+                animationSpec = if (reduced) androidx.compose.animation.core.snap() else tween(280),
+                label = "server landscape",
+            ) { image ->
+                val art = if (image == null) Modifier.valley(scheme.primaryContainer, scheme.primary)
+                    else Modifier.cover(image)
+                Box(Modifier.fillMaxSize().then(art).background(
+                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                        0f to Color(0xBE0B1020), .43f to Color(0x850B1020), 1f to Color(0x100B1020),
+                    )
+                ))
+            }
             Row(
+                Modifier.fillMaxWidth().heightIn(min = if (small) 162.dp else 184.dp)
+                    .padding(start = if (small) 16.dp else 22.dp, end = if (small) 12.dp else 18.dp, top = 18.dp, bottom = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = when {
-                        checking -> tr("Проверяем сервер…", "Checking server…")
-                        status.phase == VpnPhase.CONNECTED -> tr("Защищено", "Protected")
-                        status.phase == VpnPhase.PAUSED -> tr("Пауза", "Paused")
-                        status.phase == VpnPhase.CONNECTING -> tr("Подключаем…", "Connecting…")
-                        status.phase == VpnPhase.ERROR -> tr("Ошибка", "Error")
-                        else -> tr("Не защищено", "Unprotected")
-                    },
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                if (working) ExpressiveLoader(diameter = 28.dp, color = content)
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = shown?.name ?: status.serverName.ifBlank { tr("Сервер не выбран", "No server selected") },
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = shown?.let {
-                        if (connected) "${it.proto.wire.uppercase()} · ${formatDuration(seconds)}"
-                        else "${it.proto.wire.uppercase()} · ${it.endpoint}"
-                    } ?: if (connected) formatDuration(seconds) else tr("Выберите сервер ниже", "Choose a server below"),
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            AnimatedVisibility(
-                visible = connected,
-                enter = if (reduceMotion) androidx.compose.animation.EnterTransition.None else expandVertically(spring(dampingRatio = .85f, stiffness = 700f)) + fadeIn(),
-                exit = if (reduceMotion) androidx.compose.animation.ExitTransition.None else shrinkVertically() + fadeOut(),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SpeedChip(download = true, bytesPerSecond = status.downlinkSpeed)
-                    SpeedChip(download = false, bytesPerSecond = status.uplinkSpeed)
-                }
-            }
-
-            val label = when {
-                checking -> tr("Проверяем…", "Checking…")
-                status.phase == VpnPhase.CONNECTING -> tr("Подключаем…", "Connecting…")
-                status.phase == VpnPhase.PAUSED -> tr("Возобновить", "Resume")
-                connected -> tr("Отключить", "Disconnect")
-                else -> tr("Подключить", "Connect")
-            }
-
-            ExpressiveActionButton(
-                onClick = onToggle,
-                enabled = !working,
-                active = connected,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                AnimatedContent(
-                    targetState = label,
-                    transitionSpec = {
-                        if (reduceMotion) androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
-                        else (fadeIn(tween(180)) + scaleIn(initialScale = 0.85f))
-                            .togetherWith(fadeOut(tween(180)) + scaleOut(targetScale = 0.85f))
-                    },
-                    label = "button-label",
-                ) { text ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (text.endsWith("…")) {
-                            VpnConnectSpinner(
-                                diameter = 22.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
-                        } else {
-                            VeilMark(size = 32.dp, background = androidx.compose.ui.graphics.Color.Transparent,
-                                foreground = androidx.compose.material3.LocalContentColor.current)
+                Column(
+                    Modifier.weight(1f).then(if (connected || working) Modifier else
+                        Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onToggle)),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = when {
+                            error -> scheme.errorContainer
+                            connected -> scheme.secondaryContainer
+                            else -> scheme.surfaceContainerHigh
+                        },
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AppIcon(when {
+                                connected -> AppIcons.ShieldCheck
+                                status.isPaused -> AppIcons.Pause
+                                working -> AppIcons.Clock
+                                else -> AppIcons.ShieldOff
+                            }, modifier = Modifier.size(16.dp))
+                            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         }
-                        Spacer(Modifier.size(8.dp))
-                        Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = if (small || title.length > 14) MaterialTheme.typography.headlineSmall
+                            else MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (connected && !LocalTvMode.current) {
+                            val seconds = rememberConnectedSeconds(true, status.connectedSince, now, active)
+                            AppIcon(AppIcons.Clock, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text(formatDuration(seconds), color = Color.White,
+                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
+                        } else {
+                            Text(if (working || connected) current?.proto?.wire?.uppercase().orEmpty() else action,
+                                color = Color.White, style = MaterialTheme.typography.titleMedium)
+                            if (!working && !connected) AppIcon(AppIcons.ChevronRight, tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
+                ConnectionSwitch(connected, working, status.isPaused, small, action, onToggle)
             }
+        }
+        AnimatedVisibility(
+            visible = connected,
+            enter = if (reduced) EnterTransition.None else expandVertically(
+                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(),
+            exit = if (reduced) ExitTransition.None else shrinkVertically(
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                ConnectionMetric(true, status.downlinkSpeed)
+                ConnectionMetric(false, status.uplinkSpeed)
+            }
+        }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ConnectionSwitch(
+    connected: Boolean,
+    busy: Boolean,
+    paused: Boolean,
+    small: Boolean,
+    action: String,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
+    val scale = pressScale(source, .87f)
+    val angle by androidx.compose.animation.core.animateFloatAsState(
+        if (connected) 30f else 0f,
+        if (LocalReduceMotion.current || LocalTvMode.current) androidx.compose.animation.core.snap()
+        else MaterialTheme.motionScheme.defaultSpatialSpec(), label = "power turn",
+    )
+    val flower = androidx.compose.material3.MaterialShapes.Cookie12Sided.toShape()
+    val buttonShape = if (connected) RoundedCornerShape(26.dp) else CircleShape
+    Box(
+        Modifier.size(if (small) 90.dp else 110.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.matchParentSize().graphicsLayer { rotationZ = angle }
+            .background(if (connected) scheme.secondaryContainer else scheme.primaryContainer, flower))
+        Surface(
+            onClick = onClick, interactionSource = source, enabled = !busy,
+            shape = buttonShape,
+            color = if (connected) scheme.secondary else scheme.primary,
+            modifier = Modifier.size(if (small) 66.dp else 82.dp).tvFocusRing(buttonShape),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (busy) ExpressiveLoader(diameter = 42.dp, color = scheme.onPrimary)
+                else AppIcon(if (paused) AppIcons.Play else AppIcons.Power,
+                    contentDescription = action, modifier = Modifier.size(if (small) 36.dp else 44.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.ConnectionMetric(download: Boolean, speed: Long) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = if (download) RoundedCornerShape(8.dp, 8.dp, 8.dp, 32.dp)
+        else RoundedCornerShape(8.dp, 8.dp, 32.dp, 8.dp)
+    Surface(
+        modifier = Modifier.weight(1f),
+        color = if (download) scheme.secondaryContainer else scheme.tertiaryContainer,
+        shape = shape,
+    ) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                AppIcon(if (download) AppIcons.Down else AppIcons.Up, modifier = Modifier.size(16.dp))
+                Text(if (download) tr("Загрузка", "Download") else tr("Отдача", "Upload"),
+                    style = MaterialTheme.typography.labelMedium)
+            }
+            Text(formatSpeed(speed.coerceAtLeast(0)), style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -298,127 +340,22 @@ fun CompactStatusBar(
     modifier: Modifier = Modifier,
     checkingServer: ProxyConfig? = null,
     now: Long = 0L,
+    active: Boolean = true,
 ) {
-    val connected = status.isConnected
-    val working = checkingServer != null || status.phase == VpnPhase.CONNECTING
-    val shown = checkingServer ?: server
-
-    val seconds = if (status.connectedSince > 0 && now > 0) {
-        ((now - status.connectedSince) / 1000).coerceAtLeast(0).toInt()
-    } else {
-        0
-    }
-
-    val scheme = MaterialTheme.colorScheme
-    val reduceMotion = LocalReduceMotion.current || LocalTvMode.current
-    val container by animateColorAsState(
-        when {
-            status.phase == VpnPhase.ERROR -> scheme.errorContainer
-            connected -> scheme.primaryContainer
-            else -> scheme.surfaceContainerHigh
-        },
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(180),
-        label = "compact-bg",
-    )
-    val content by animateColorAsState(
-        when {
-            status.phase == VpnPhase.ERROR -> scheme.onErrorContainer
-            connected -> scheme.onPrimaryContainer
-            else -> scheme.onSurface
-        },
-        animationSpec = if (reduceMotion) androidx.compose.animation.core.snap() else tween(180),
-        label = "compact-fg",
-    )
-    val shape = MaterialTheme.shapes.extraLarge
-
-    Surface(
-        color = container,
-        contentColor = content,
-        shape = shape,
-        shadowElevation = 3.dp,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (working) {
-                ExpressiveLoader(diameter = 36.dp, color = content)
-                Spacer(Modifier.size(10.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = shown?.name ?: tr("Сервер не выбран", "No server selected"),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = buildString {
-                        append(
-                            when {
-                                checkingServer != null -> tr("Проверяем…", "Checking…")
-                                status.phase == VpnPhase.CONNECTED -> tr("Защищено", "Protected")
-                                status.phase == VpnPhase.PAUSED -> tr("Пауза", "Paused")
-                                status.phase == VpnPhase.CONNECTING -> tr("Подключаем…", "Connecting…")
-                                status.phase == VpnPhase.ERROR -> tr("Ошибка", "Error")
-                                else -> tr("Не защищено", "Unprotected")
-                            },
-                        )
-                        if (connected) append(" · ").append(formatDuration(seconds))
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (connected) {
-                Column(Modifier.padding(end = 8.dp)) {
-                    SpeedChip(download = true, bytesPerSecond = status.downlinkSpeed)
-                    SpeedChip(download = false, bytesPerSecond = status.uplinkSpeed)
-                }
-            }
-            FilledIconButton(
-                onClick = onToggle,
-                enabled = !working,
-                shape = CircleShape,
-                modifier = Modifier.size(48.dp),
-            ) {
-                if (working) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                } else {
-                    VeilMark(size = 36.dp, background = androidx.compose.ui.graphics.Color.Transparent,
-                        foreground = androidx.compose.material3.LocalContentColor.current)
-                }
-            }
+    val busy = checkingServer != null || status.phase == VpnPhase.CONNECTING
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FilledIconButton(onClick = onToggle, enabled = !busy, modifier = Modifier.size(48.dp)) {
+            if (busy) ExpressiveLoader(diameter = 22.dp)
+            else AppIcon(AppIcons.Power, contentDescription = toggleLabel(status))
         }
-    }
-}
-
-@Composable
-private fun SpeedChip(download: Boolean, bytesPerSecond: Long) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            AppIcon(if (download) AppIcons.Download else AppIcons.Upload,
-                contentDescription = if (download) tr("Загрузка", "Download") else tr("Отдача", "Upload"),
-                modifier = Modifier.size(16.dp))
-            Text(
-            text = formatSpeed(bytesPerSecond.coerceAtLeast(0)),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
+        Column(Modifier.weight(1f)) {
+            Text((checkingServer ?: server)?.name ?: status.serverName.ifBlank { "Veil" },
+                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val seconds = rememberConnectedSeconds(status.isConnected, status.connectedSince, now, active)
+            Text(phaseLabel(status, checkingServer != null) +
+                if (status.isConnected && !LocalTvMode.current) " · " + formatDuration(seconds) else "",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -426,8 +363,8 @@ private fun SpeedChip(download: Boolean, bytesPerSecond: Long) {
 @Composable
 fun PingPill(ms: Int?, measured: Boolean, pinging: Boolean) {
     val scheme = MaterialTheme.colorScheme
+    if (!pinging && !measured) return
     val (bgTarget, fgTarget) = when {
-        pinging && !measured -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
         !measured -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
         ms == null -> scheme.errorContainer to scheme.onErrorContainer
         ms < 120 -> scheme.primaryContainer to scheme.onPrimaryContainer
@@ -456,7 +393,7 @@ fun PingPill(ms: Int?, measured: Boolean, pinging: Boolean) {
                     label = "ping-value",
                 ) { value ->
                     Text(
-                        text = value?.let { "$it" } ?: "—",
+                        text = value?.let { tr("$it мс", "$it ms") } ?: "—",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                     )

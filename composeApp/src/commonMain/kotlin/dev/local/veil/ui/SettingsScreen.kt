@@ -1,10 +1,14 @@
 package dev.local.veil.ui
 
-import androidx.compose.foundation.focusGroup
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
-
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -43,411 +47,489 @@ private val VpnPhase.label: String
         VpnPhase.ERROR -> tr("ошибка", "error")
     }
 
+internal enum class SettingsPage(val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    HOME(AppIcons.Settings),
+    CONNECTION(AppIcons.Power),
+    APPEARANCE(AppIcons.Moon),
+    SUBSCRIPTIONS(AppIcons.Layers),
+    NETWORK(AppIcons.Global),
+    DEVICE(AppIcons.Transfer),
+    DIAGNOSTICS(AppIcons.Note),
+    ABOUT(AppIcons.Info);
+
+    fun title() = when (this) {
+        HOME -> tr("Настройки", "Settings")
+        CONNECTION -> tr("Подключение", "Connection")
+        APPEARANCE -> tr("Оформление", "Appearance")
+        SUBSCRIPTIONS -> tr("Подписки", "Subscriptions")
+        NETWORK -> tr("Сеть туннеля", "Tunnel network")
+        DEVICE -> tr("Устройство", "Device")
+        DIAGNOSTICS -> tr("Диагностика", "Diagnostics")
+        ABOUT -> tr("О приложении", "About")
+    }
+}
+
 @Composable
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-fun SettingsScreen(
+private fun SettingsIndex(state: VeilState, status: VpnStatus, onPage: (SettingsPage) -> Unit) {
+    val settings = state.settings
+    val scheme = MaterialTheme.colorScheme
+    val selected = state.selected
+    val landscape = serverBackground(settings, selected?.let { state.displayName(it) + " " + it.name }.orEmpty())
+    Surface(
+        onClick = { onPage(SettingsPage.APPEARANCE) },
+        shape = RoundedCornerShape(32.dp, 32.dp, 12.dp, 12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 132.dp)
+                .then(if (landscape == null) Modifier.valley(scheme.primaryContainer, scheme.primary)
+                    else Modifier.cover(landscape))
+                .background(Brush.horizontalGradient(listOf(Color(0xCB0D1224), Color(0x120D1224))))
+                .padding(22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(SettingsPage.APPEARANCE.title(), style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                Text(tr("Фон, язык и вкладки", "Background, language and tabs"),
+                    style = MaterialTheme.typography.bodyMedium, color = Color.White)
+            }
+            AccentIcon(AppIcons.Edit, Accent.SECONDARY, size = 52.dp)
+        }
+    }
+    ConnectedChoices(
+        count = Appearance.entries.size,
+        selected = if (settings.pitchBlack) Appearance.DARK.ordinal else settings.appearance.ordinal,
+        onSelect = { state.saveSettings(settings.copy(appearance = Appearance.entries[it], pitchBlack = false)) },
+    ) { index ->
+        val appearance = Appearance.entries[index]
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            AppIcon(when (appearance) {
+                Appearance.SYSTEM -> AppIcons.Settings
+                Appearance.LIGHT -> AppIcons.Sun
+                Appearance.DARK -> AppIcons.Moon
+            }, modifier = Modifier.size(22.dp))
+            Text(appearanceTitle(appearance), style = MaterialTheme.typography.labelMedium,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    }
+    Spacer(Modifier.height(2.dp))
+    fun entry(page: SettingsPage, summary: String): @Composable () -> Unit = {
+        SegmentAction(page.title(), summary, { onPage(page) }, page.icon)
+    }
+    SegmentedGroup(rows = listOf(
+        entry(SettingsPage.CONNECTION, tr("Раздельный туннель, уведомления", "Split tunneling, notifications")),
+        entry(SettingsPage.SUBSCRIPTIONS, tr("Подписок: ${state.subscriptions.size}", "Subscriptions: ${state.subscriptions.size}")),
+        entry(SettingsPage.NETWORK, "DNS · IPv6 · MTU ${settings.mtu}"),
+    ))
+    Spacer(Modifier.height(4.dp))
+    SegmentedGroup(rows = listOf(
+        entry(SettingsPage.DEVICE, tr("ID устройства", "Device ID")),
+        entry(SettingsPage.DIAGNOSTICS, tr("Туннель: ${status.phase.label}", "Tunnel: ${status.phase.label}")),
+        entry(SettingsPage.ABOUT, "Veil ${state.appVersion}"),
+    ))
+}
+
+@Composable
+internal fun SettingsScreen(
     state: VeilState,
     status: VpnStatus,
     onOpenSplit: () -> Unit,
     onOpenSubscriptions: () -> Unit,
     onOpenLogs: () -> Unit = {},
     onOpenReceive: () -> Unit = {},
+    page: SettingsPage,
+    onPage: (SettingsPage) -> Unit,
     modifier: Modifier = Modifier,
-
     scroll: ScrollState = rememberScrollState(),
 ) {
     val settings = state.settings
-    val entryFocus = remember { FocusRequester() }
     val clipboard = LocalClipboardManager.current
     var showAbout by remember { mutableStateOf(false) }
     var confirmNewHwid by remember { mutableStateOf(false) }
     var editingHwid by remember { mutableStateOf(false) }
     var choosingLanguage by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .focusProperties {
-                enter = { if (state.isTv) entryFocus else FocusRequester.Default }
-            }
-            .focusGroup()
-            .verticalScroll(scroll)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        SettingsGroup(
-            title = tr("Подключение", "Connection"),
-            icon = AppIcons.Power,
-            rows = listOf<@Composable () -> Unit>(
-                {
-                    androidx.compose.foundation.layout.Box(Modifier.focusRequester(entryFocus)) {
-                    SegmentSwitch(
-                        title = tr("Подключаться при запуске", "Connect on launch"),
-                        subtitle = tr("Сразу поднимать туннель к выбранному узлу", "Bring the tunnel up to the selected server"),
-                        checked = settings.autoConnect,
-                        onCheckedChange = { state.saveSettings(settings.copy(autoConnect = it)) },
+    PredictiveNavigation(
+        page = page,
+        previous = if (page == SettingsPage.HOME) null else SettingsPage.HOME,
+        onBack = { onPage(SettingsPage.HOME) },
+        modifier = modifier.fillMaxSize(),
+    ) { current ->
+        val pageScroll = if (current == SettingsPage.HOME) scroll else rememberScrollState()
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(pageScroll)
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when (current) {
+                SettingsPage.HOME -> SettingsIndex(state, status, onPage)
+                SettingsPage.CONNECTION -> {
+                    SettingsGroup(
+                        title = tr("Подключение", "Connection"),
                         icon = AppIcons.Power,
-                    )
-                    }
-                },
-                {
-                    SegmentAction(
-                        title = tr("Раздельный туннель", "Split tunneling"),
-                        subtitle = when (settings.splitMode) {
-                            SplitMode.OFF -> tr("Выключен — весь трафик в VPN", "Off — all traffic goes through the VPN")
-                            SplitMode.EXCLUDE -> tr("Все, кроме ${settings.splitPackages.size} прил.", "All except ${settings.splitPackages.size} apps")
-                            SplitMode.INCLUDE -> tr("Только ${settings.splitPackages.size} прил.", "Only ${settings.splitPackages.size} apps")
-                        },
-                        onClick = onOpenSplit,
-                        icon = AppIcons.Devices,
-                    )
-                },
-                {
-                    SegmentSwitch(
-                        title = tr("Живое уведомление", "Live notification"),
-                        subtitle = if (state.isTv) tr("Таймер подключения в уведомлении VPN", "Connection timer in the VPN notification") else tr(
-                            "Таймер VPN. Системная пилюля — на совместимых устройствах",
-                            "VPN timer. Live chip on supported devices",
-                        ),
-                        checked = settings.liveNotification,
-                        onCheckedChange = { state.saveSettings(settings.copy(liveNotification = it)) },
-                        icon = AppIcons.Bell,
-                    )
-                },
-            ) + listOfNotNull<@Composable () -> Unit>(
-                state.openNotificationSettings?.takeUnless { state.isTv }?.let { openSettings ->
-                    @Composable {
-                        SegmentAction(
-                            title = tr("Настройки уведомлений Android", "Android notification settings"),
-                            subtitle = tr("Разрешения и показ живых уведомлений", "Permissions and Live Update visibility"),
-                            icon = AppIcons.Settings,
-                            onClick = openSettings,
-                        )
-                    }
-                },
-            ),
-        )
-
-        SettingsGroup(
-            title = tr("Обход блокировок", "Censorship bypass"),
-            icon = AppIcons.Shield,
-            rows = listOf(
-                {
-                    SegmentSwitch(
-                        title = tr("Фрагментация TLS", "TLS fragmentation"),
-                        subtitle = tr("Дробит ClientHello, чтобы DPI не резал рукопожатие", "Splits ClientHello so DPI cannot cut the handshake"),
-                        checked = settings.fragment,
-                        onCheckedChange = { state.saveSettings(settings.copy(fragment = it)) },
-                        icon = AppIcons.ShieldCheck,
-                    )
-                },
-            ),
-        )
-
-        SettingsGroup(
-            title = tr("Подписки", "Subscriptions"),
-            icon = AppIcons.Cloud,
-            rows = listOf(
-                {
-                    SegmentAction(
-                        title = if (state.subscriptions.isEmpty()) {
-                            tr("Подписок нет", "No subscriptions")
-                        } else {
-                            tr("Подписок: ${state.subscriptions.size}", "Subscriptions: ${state.subscriptions.size}")
-                        },
-                        subtitle = tr("Обновить, добавить, удалить", "Refresh, add, remove"),
-                        onClick = onOpenSubscriptions,
-                        icon = AppIcons.Layers,
-                    )
-                },
-                {
-                    SegmentSwitch(
-                        title = tr("Показывать вкладку «Источники»", "Show the Sources tab"),
-                        subtitle = tr(
-                            "Откуда взялись серверы и что вернул каждый источник. Без вкладки страница открывается рядом выше.",
-                            "Where the servers came from and what each source returned. Without the tab, the row above opens it.",
-                        ),
-                        checked = settings.showSourcesTab,
-                        onCheckedChange = { state.saveSettings(state.settings.copy(showSourcesTab = it)) },
-                        icon = AppIcons.Eye,
-                    )
-                },
-                {
-                    SegmentChoice(
-                        title = tr("Автообновление", "Auto refresh"),
-                        subtitle = tr("Как часто обновлять при запуске", "How often to refresh on launch"),
-                        options = listOf(0, 6, 12, 24).map { hours ->
-                            SegmentOption(
-                                if (hours == 0) tr("выкл", "off") else tr("${hours} ч", "${hours} h"),
-                                settings.autoRefreshHours == hours,
-                            ) {
-                                state.saveSettings(settings.copy(autoRefreshHours = hours))
-                            }
-                        },
-                        icon = AppIcons.Refresh,
-                    )
-                },
-                {
-                    SegmentAction(
-                        title = tr("Принять с другого устройства", "Receive from another device"),
-                        subtitle = tr("QR-код для переноса подписок", "QR code to transfer subscriptions"),
-                        onClick = onOpenReceive,
-                        icon = AppIcons.Qr,
-                    )
-                },
-                {
-                    UserAgentInput(
-                        stored = settings.userAgent,
-                        onCommit = { state.saveSettings(state.settings.copy(userAgent = it)) },
-                    )
-                },
-            ),
-        )
-
-        SettingsGroup(
-            title = tr("Устройство", "Device"),
-            icon = AppIcons.Transfer,
-            rows = buildList<@Composable () -> Unit> {
-                add {
-                    SegmentSwitch(
-                        title = tr("Отправлять HWID", "Send HWID"),
-                        subtitle = tr("Нужен провайдерам, которые считают устройства", "Needed by providers that count devices"),
-                        checked = settings.sendHwid,
-                        onCheckedChange = { state.saveSettings(state.settings.copy(sendHwid = it)) },
-                        icon = AppIcons.Shield,
-                    )
-                }
-                if (settings.sendHwid) {
-                    add {
-                        SegmentAction(
-                            title = tr("ID устройства", "Device ID"),
-                            subtitle = state.deviceId + " · " + tr("нажмите, чтобы скопировать", "tap to copy"),
-                            onClick = {
-                                clipboard.setText(AnnotatedString(state.deviceId))
-                                state.showBulletin(tr("ID скопирован", "ID copied"), BulletinKind.SUCCESS)
+                        rows = listOf<@Composable () -> Unit>(
+                            {
+                                SegmentSwitch(
+                                    title = tr("Подключаться при запуске", "Connect on launch"),
+                                    subtitle = tr("Сразу поднимать туннель к выбранному узлу", "Bring the tunnel up to the selected server"),
+                                    checked = settings.autoConnect,
+                                    onCheckedChange = { state.saveSettings(settings.copy(autoConnect = it)) },
+                                    icon = AppIcons.Power,
+                                )
                             },
-                            icon = AppIcons.Copy,
-                        )
-                    }
-                    add {
-                        SegmentAction(
-                            title = tr("Новый ID", "New ID"),
-                            subtitle = tr("Для провайдера это новое устройство", "Your provider will see a new device"),
-                            onClick = { confirmNewHwid = true },
-                            icon = AppIcons.Refresh,
-                        )
-                    }
-                    add {
-                        SegmentAction(
-                            title = tr("Задать вручную", "Set by hand"),
-                            subtitle = tr("ID, который выдал провайдер", "The ID your provider issued"),
-                            onClick = { editingHwid = true },
-                            icon = AppIcons.Edit,
-                        )
-                    }
+                            {
+                                SegmentAction(
+                                    title = tr("Раздельный туннель", "Split tunneling"),
+                                    subtitle = when (settings.splitMode) {
+                                        SplitMode.OFF -> tr("Выключен — весь трафик в VPN", "Off — all traffic goes through the VPN")
+                                        SplitMode.EXCLUDE -> tr("Все, кроме ${settings.splitPackages.size} прил.", "All except ${settings.splitPackages.size} apps")
+                                        SplitMode.INCLUDE -> tr("Только ${settings.splitPackages.size} прил.", "Only ${settings.splitPackages.size} apps")
+                                    },
+                                    onClick = onOpenSplit,
+                                    icon = AppIcons.Devices,
+                                )
+                            },
+                            {
+                                SegmentSwitch(
+                                    title = tr("Живое уведомление", "Live notification"),
+                                    subtitle = if (state.isTv) tr("Таймер подключения в уведомлении VPN", "Connection timer in the VPN notification") else tr(
+                                        "Таймер VPN. Системная пилюля — на совместимых устройствах",
+                                        "VPN timer. Live chip on supported devices",
+                                    ),
+                                    checked = settings.liveNotification,
+                                    onCheckedChange = { state.saveSettings(settings.copy(liveNotification = it)) },
+                                    icon = AppIcons.Bell,
+                                )
+                            },
+                        ) + listOfNotNull<@Composable () -> Unit>(
+                            state.openNotificationSettings?.takeUnless { state.isTv }?.let { openSettings ->
+                                @Composable {
+                                    SegmentAction(
+                                        title = tr("Настройки уведомлений Android", "Android notification settings"),
+                                        subtitle = tr("Разрешения и показ живых уведомлений", "Permissions and Live Update visibility"),
+                                        icon = AppIcons.Settings,
+                                        onClick = openSettings,
+                                    )
+                                }
+                            },
+                        ),
+                    )
+
+                    SettingsGroup(
+                        title = tr("Обход блокировок", "Censorship bypass"),
+                        icon = AppIcons.Shield,
+                        rows = listOf(
+                            {
+                                SegmentSwitch(
+                                    title = tr("Фрагментация TLS", "TLS fragmentation"),
+                                    subtitle = tr("Дробит ClientHello, чтобы DPI не резал рукопожатие", "Splits ClientHello so DPI cannot cut the handshake"),
+                                    checked = settings.fragment,
+                                    onCheckedChange = { state.saveSettings(settings.copy(fragment = it)) },
+                                    icon = AppIcons.ShieldCheck,
+                                )
+                            },
+                        ),
+                    )
+                    SharingSettings(state)
                 }
-            },
-        )
-
-        SettingsGroup(
-            title = tr("Оформление", "Appearance"),
-            icon = AppIcons.Moon,
-            rows = listOf(
-                {
-                    SegmentChoice(
-                        title = tr("Тема", "Theme"),
-                        subtitle = tr("Светлая, тёмная или как в системе", "Light, dark or follow the system"),
-                        options = Appearance.entries.map { appearance ->
-                            SegmentOption(appearanceTitle(appearance), settings.appearance == appearance) {
-                                state.saveSettings(state.settings.copy(appearance = appearance))
-                            }
-                        },
+                SettingsPage.APPEARANCE -> {
+                    BackgroundSettings(state)
+                    SettingsGroup(
+                        title = tr("Оформление", "Appearance"),
                         icon = AppIcons.Moon,
+                        rows = listOf(
+                            {
+                                SegmentSwitch(
+                                    title = "Pitch Black",
+                                    subtitle = tr("Чёрный фон для OLED", "Pure black background for OLED"),
+                                    checked = settings.pitchBlack,
+                                    onCheckedChange = { state.saveSettings(state.settings.copy(pitchBlack = it)) },
+                                    icon = AppIcons.EyeOff,
+                                )
+                            },
+                            {
+                                SegmentAction(
+                                    title = tr("Язык", "Language"),
+                                    subtitle = languageTitle(settings.language),
+                                    onClick = { choosingLanguage = true },
+                                    icon = AppIcons.Global,
+                                )
+                            },
+                        ),
                     )
-                },
-                {
-                    SegmentSwitch(
-                        title = "Pitch Black",
-                        subtitle = tr("Чёрный фон для OLED", "Pure black background for OLED"),
-                        checked = settings.pitchBlack,
-                        onCheckedChange = { state.saveSettings(state.settings.copy(pitchBlack = it)) },
-                        icon = AppIcons.EyeOff,
-                    )
-                },
-                {
-                    SegmentAction(
-                        title = tr("Язык", "Language"),
-                        subtitle = languageTitle(settings.language),
-                        onClick = { choosingLanguage = true },
-                        icon = AppIcons.Global,
-                    )
-                },
-            ),
-        )
 
-        SettingsGroup(
-            title = tr("Кастомизация", "Customization"),
-            icon = AppIcons.Tuning,
-            rows = listOf<@Composable () -> Unit>(
-                {
-                    SegmentSwitch(
-                        title = tr("Подпись активной вкладки", "Label only the active tab"),
-                        subtitle = tr("В докбаре остальные вкладки показаны иконками", "Other dock tabs show only icons"),
-                        checked = settings.dockActiveLabelOnly,
-                        onCheckedChange = { state.saveSettings(state.settings.copy(dockActiveLabelOnly = it)) },
-                        icon = AppIcons.Layers,
-                    )
-                },
-                {
-                    SegmentSwitch(
-                        title = tr("Свайпы между вкладками", "Swipe between tabs"),
-                        subtitle = tr("Проведите влево или вправо по экрану", "Swipe left or right across the screen"),
-                        checked = settings.swipeTabs,
-                        onCheckedChange = { state.saveSettings(state.settings.copy(swipeTabs = it)) },
-                        icon = AppIcons.ChevronRight,
-                    )
-                },
-                {
-                    SegmentSwitch(
-                        title = tr("Анимация переходов", "Tab transition animation"),
-                        subtitle = tr("Направление движения следует порядку вкладок", "Motion follows the order of the tabs"),
-                        checked = settings.animateTabTransitions,
-                        onCheckedChange = { state.saveSettings(state.settings.copy(animateTabTransitions = it)) },
-                        icon = AppIcons.Layers,
-                    )
-                },
-            ) + listOfNotNull<@Composable () -> Unit>(
-                state.sharing?.let {
-                    @Composable {
-                        SegmentSwitch(
-                            title = tr("Раздача в докбаре", "Sharing in the dock"),
-                            subtitle = tr("Быстрый доступ к Shizuku и прокси", "Quick access to Shizuku and proxy"),
-                            checked = settings.showSharingTab,
-                            onCheckedChange = { state.saveSettings(state.settings.copy(showSharingTab = it)) },
-                            icon = AppIcons.Share,
-                        )
-                    }
-                },
-            ),
-        )
-
-        SharingSettings(state)
-
-        PingSettings(state)
-
-        SettingsGroup(
-            title = tr("Сеть туннеля", "Tunnel network"),
-            icon = AppIcons.Tuning,
-            rows = listOf(
-                {
-                    SegmentSwitch(
-                        title = "IPv6",
-                        subtitle = if (settings.ipv6) {
-                            tr("IPv6 идёт через VPN", "IPv6 goes through the VPN")
-                        } else {
-                            tr("Выключено: IPv6 пойдёт мимо VPN", "Off: IPv6 bypasses the VPN")
-                        },
-                        checked = settings.ipv6,
-                        onCheckedChange = { state.saveSettings(state.settings.copy(ipv6 = it)) },
-                        icon = AppIcons.Global,
-                    )
-                },
-                {
-                    SegmentChoice(
-                        title = "MTU",
-                        subtitle = tr("Размер пакета в туннеле", "Packet size in the tunnel"),
-                        options = listOf(1280, 1400, 1500).map { mtu ->
-                            SegmentOption("$mtu", settings.mtu == mtu) {
-                                state.saveSettings(state.settings.copy(mtu = mtu))
-                            }
-                        },
+                    SettingsGroup(
+                        title = tr("Кастомизация", "Customization"),
                         icon = AppIcons.Tuning,
+                        rows = listOf<@Composable () -> Unit>(
+                            {
+                                SegmentSwitch(
+                                    title = tr("Подпись активной вкладки", "Label only the active tab"),
+                                    subtitle = tr("В докбаре остальные вкладки показаны иконками", "Other dock tabs show only icons"),
+                                    checked = settings.dockActiveLabelOnly,
+                                    onCheckedChange = { state.saveSettings(state.settings.copy(dockActiveLabelOnly = it)) },
+                                    icon = AppIcons.Layers,
+                                )
+                            },
+                            {
+                                SegmentSwitch(
+                                    title = tr("Свайпы между вкладками", "Swipe between tabs"),
+                                    subtitle = tr("Проведите влево или вправо по экрану", "Swipe left or right across the screen"),
+                                    checked = settings.swipeTabs,
+                                    onCheckedChange = { state.saveSettings(state.settings.copy(swipeTabs = it)) },
+                                    icon = AppIcons.ChevronRight,
+                                )
+                            },
+                            {
+                                SegmentSwitch(
+                                    title = tr("Анимация переходов", "Tab transition animation"),
+                                    subtitle = tr("Направление движения следует порядку вкладок", "Motion follows the order of the tabs"),
+                                    checked = settings.animateTabTransitions,
+                                    onCheckedChange = { state.saveSettings(state.settings.copy(animateTabTransitions = it)) },
+                                    icon = AppIcons.Layers,
+                                )
+                            },
+                        ) + listOfNotNull<@Composable () -> Unit>(
+                            state.sharing?.let {
+                                @Composable {
+                                    SegmentSwitch(
+                                        title = tr("Раздача в докбаре", "Sharing in the dock"),
+                                        subtitle = tr("Быстрый доступ к Shizuku и прокси", "Quick access to Shizuku and proxy"),
+                                        checked = settings.showSharingTab,
+                                        onCheckedChange = { state.saveSettings(state.settings.copy(showSharingTab = it)) },
+                                        icon = AppIcons.Share,
+                                    )
+                                }
+                            },
+                        ),
                     )
-                },
-                {
-                    ListInput(
-                        values = settings.dns,
-                        label = tr("DNS, если свой DNS в «Маршруте» выключен", "DNS when custom DNS in Routing is off"),
-                        onCommit = { state.saveSettings(state.settings.copy(dns = it)) },
+                }
+                SettingsPage.SUBSCRIPTIONS -> {
+                    SettingsGroup(
+                        title = tr("Подписки", "Subscriptions"),
+                        icon = AppIcons.Cloud,
+                        rows = listOf(
+                            {
+                                SegmentAction(
+                                    title = if (state.subscriptions.isEmpty()) {
+                                        tr("Подписок нет", "No subscriptions")
+                                    } else {
+                                        tr("Подписок: ${state.subscriptions.size}", "Subscriptions: ${state.subscriptions.size}")
+                                    },
+                                    subtitle = tr("Обновить, добавить, удалить", "Refresh, add, remove"),
+                                    onClick = onOpenSubscriptions,
+                                    icon = AppIcons.Layers,
+                                )
+                            },
+                            {
+                                SegmentSwitch(
+                                    title = tr("Показывать вкладку «Источники»", "Show the Sources tab"),
+                                    subtitle = tr(
+                                        "Откуда взялись серверы и что вернул каждый источник. Без вкладки страница открывается рядом выше.",
+                                        "Where the servers came from and what each source returned. Without the tab, the row above opens it.",
+                                    ),
+                                    checked = settings.showSourcesTab,
+                                    onCheckedChange = { state.saveSettings(state.settings.copy(showSourcesTab = it)) },
+                                    icon = AppIcons.Eye,
+                                )
+                            },
+                            {
+                                SegmentChoice(
+                                    title = tr("Автообновление", "Auto refresh"),
+                                    subtitle = tr("Как часто обновлять при запуске", "How often to refresh on launch"),
+                                    options = listOf(0, 6, 12, 24).map { hours ->
+                                        SegmentOption(
+                                            if (hours == 0) tr("выкл", "off") else tr("${hours} ч", "${hours} h"),
+                                            settings.autoRefreshHours == hours,
+                                        ) {
+                                            state.saveSettings(settings.copy(autoRefreshHours = hours))
+                                        }
+                                    },
+                                    icon = AppIcons.Refresh,
+                                )
+                            },
+                            {
+                                SegmentAction(
+                                    title = tr("Принять с другого устройства", "Receive from another device"),
+                                    subtitle = tr("QR-код для переноса подписок", "QR code to transfer subscriptions"),
+                                    onClick = onOpenReceive,
+                                    icon = AppIcons.Qr,
+                                )
+                            },
+                            {
+                                UserAgentInput(
+                                    stored = settings.userAgent,
+                                    onCommit = { state.saveSettings(state.settings.copy(userAgent = it)) },
+                                )
+                            },
+                        ),
                     )
-                },
-            ),
-        )
-
-        SettingsGroup(
-            title = tr("Диагностика", "Diagnostics"),
-            icon = AppIcons.Note,
-            rows = listOf(
-                {
-                    SegmentAction(
-                        title = tr("Проверить соединение", "Test connection"),
-                        subtitle = tr("Проверить выбранный узел", "Test the selected server"),
-                        onClick = { state.checkConnection() },
-                        icon = AppIcons.ShieldCheck,
+                }
+                SettingsPage.NETWORK -> {
+                    SettingsGroup(
+                        title = tr("Сеть туннеля", "Tunnel network"),
+                        icon = AppIcons.Tuning,
+                        rows = listOf(
+                            {
+                                SegmentSwitch(
+                                    title = "IPv6",
+                                    subtitle = if (settings.ipv6) {
+                                        tr("IPv6 идёт через VPN", "IPv6 goes through the VPN")
+                                    } else {
+                                        tr("Выключено: IPv6 пойдёт мимо VPN", "Off: IPv6 bypasses the VPN")
+                                    },
+                                    checked = settings.ipv6,
+                                    onCheckedChange = { state.saveSettings(state.settings.copy(ipv6 = it)) },
+                                    icon = AppIcons.Global,
+                                )
+                            },
+                            {
+                                SegmentChoice(
+                                    title = "MTU",
+                                    subtitle = tr("Размер пакета в туннеле", "Packet size in the tunnel"),
+                                    options = listOf(1280, 1400, 1500).map { mtu ->
+                                        SegmentOption("$mtu", settings.mtu == mtu) {
+                                            state.saveSettings(state.settings.copy(mtu = mtu))
+                                        }
+                                    },
+                                    icon = AppIcons.Tuning,
+                                )
+                            },
+                            {
+                                ListInput(
+                                    values = settings.dns,
+                                    label = tr("DNS, если свой DNS в «Маршруте» выключен", "DNS when custom DNS in Routing is off"),
+                                    onCommit = { state.saveSettings(state.settings.copy(dns = it)) },
+                                )
+                            },
+                        ),
                     )
-                },
-                {
-                    SegmentAction(
-                        title = tr("Логи приложения и ядра", "App and core logs"),
-                        subtitle = tr("Туннель: ${status.phase.label}", "Tunnel: ${status.phase.label}"),
-                        onClick = onOpenLogs,
-                        icon = AppIcons.Note,
-                    )
-                },
-                {
-                    SegmentAction(
-                        title = tr("Поделиться диагностикой", "Share diagnostics"),
-                        subtitle = tr("Без адресов, ссылок, ключей и логов", "No addresses, links, keys or logs"),
-                        onClick = {
-                            state.share("Veil ${state.appVersion}\n" + dev.local.veil.core.diagnosticSummary(state.servers, state.subscriptions.size))
-                        },
-                        icon = AppIcons.Document,
-                    )
-                },
-                {
-                    SegmentChoice(
-                        title = tr("Уровень лога", "Log level"),
-                        subtitle = tr("Подробность диагностики ядра", "Core diagnostics verbosity"),
-                        options = listOf(
-                            "error" to tr("Ошибки", "Errors"),
-                            "warning" to tr("Предупреждения", "Warnings"),
-                            "info" to tr("Инфо", "Info"),
-                            "debug" to tr("Отладка", "Debug"),
-                        ).map { (value, label) ->
-                            SegmentOption(label, settings.logLevel == value) {
-                                state.saveSettings(state.settings.copy(logLevel = value))
+                    PingSettings(state)
+                }
+                SettingsPage.DEVICE -> {
+                    SettingsGroup(
+                        title = tr("Устройство", "Device"),
+                        icon = AppIcons.Transfer,
+                        rows = buildList<@Composable () -> Unit> {
+                            add {
+                                SegmentSwitch(
+                                    title = tr("Отправлять HWID", "Send HWID"),
+                                    subtitle = tr("Нужен провайдерам, которые считают устройства", "Needed by providers that count devices"),
+                                    checked = settings.sendHwid,
+                                    onCheckedChange = { state.saveSettings(state.settings.copy(sendHwid = it)) },
+                                    icon = AppIcons.Shield,
+                                )
+                            }
+                            if (settings.sendHwid) {
+                                add {
+                                    SegmentAction(
+                                        title = tr("ID устройства", "Device ID"),
+                                        subtitle = state.deviceId + " · " + tr("нажмите, чтобы скопировать", "tap to copy"),
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(state.deviceId))
+                                            state.showBulletin(tr("ID скопирован", "ID copied"), BulletinKind.SUCCESS)
+                                        },
+                                        icon = AppIcons.Copy,
+                                    )
+                                }
+                                add {
+                                    SegmentAction(
+                                        title = tr("Новый ID", "New ID"),
+                                        subtitle = tr("Для провайдера это новое устройство", "Your provider will see a new device"),
+                                        onClick = { confirmNewHwid = true },
+                                        icon = AppIcons.Refresh,
+                                    )
+                                }
+                                add {
+                                    SegmentAction(
+                                        title = tr("Задать вручную", "Set by hand"),
+                                        subtitle = tr("ID, который выдал провайдер", "The ID your provider issued"),
+                                        onClick = { editingHwid = true },
+                                        icon = AppIcons.Edit,
+                                    )
+                                }
                             }
                         },
-                        icon = AppIcons.Filter,
                     )
-                },
-            ),
-        )
-
-        SettingsGroup(
-            title = tr("О приложении", "About"),
-            icon = AppIcons.Info,
-            rows = listOf(
-                {
-                    SegmentAction(
-                        title = tr("Проверить обновления", "Check for updates"),
-                        subtitle = tr("Версия ${state.appVersion} · GitHub Releases", "Version ${state.appVersion} · GitHub Releases"),
-                        onClick = { state.checkUpdates() },
-                        icon = AppIcons.Update,
+                }
+                SettingsPage.DIAGNOSTICS -> {
+                    SettingsGroup(
+                        title = tr("Диагностика", "Diagnostics"),
+                        icon = AppIcons.Note,
+                        rows = listOf(
+                            {
+                                SegmentAction(
+                                    title = tr("Проверить соединение", "Test connection"),
+                                    subtitle = tr("Проверить выбранный узел", "Test the selected server"),
+                                    onClick = { state.checkConnection() },
+                                    icon = AppIcons.ShieldCheck,
+                                )
+                            },
+                            {
+                                SegmentAction(
+                                    title = tr("Логи приложения и ядра", "App and core logs"),
+                                    subtitle = tr("Туннель: ${status.phase.label}", "Tunnel: ${status.phase.label}"),
+                                    onClick = onOpenLogs,
+                                    icon = AppIcons.Note,
+                                )
+                            },
+                            {
+                                SegmentAction(
+                                    title = tr("Поделиться диагностикой", "Share diagnostics"),
+                                    subtitle = tr("Без адресов, ссылок, ключей и логов", "No addresses, links, keys or logs"),
+                                    onClick = {
+                                        state.share("Veil ${state.appVersion}\n" + dev.local.veil.core.diagnosticSummary(state.servers, state.subscriptions.size))
+                                    },
+                                    icon = AppIcons.Document,
+                                )
+                            },
+                            {
+                                SegmentChoice(
+                                    title = tr("Уровень лога", "Log level"),
+                                    subtitle = tr("Подробность диагностики ядра", "Core diagnostics verbosity"),
+                                    options = listOf(
+                                        "error" to tr("Ошибки", "Errors"),
+                                        "warning" to tr("Предупреждения", "Warnings"),
+                                        "info" to tr("Инфо", "Info"),
+                                        "debug" to tr("Отладка", "Debug"),
+                                    ).map { (value, label) ->
+                                        SegmentOption(label, settings.logLevel == value) {
+                                            state.saveSettings(state.settings.copy(logLevel = value))
+                                        }
+                                    },
+                                    icon = AppIcons.Filter,
+                                )
+                            },
+                        ),
                     )
-                },
-                {
-                    SegmentAction(
-                        title = "Veil",
-                        subtitle = tr("Версия, ядро, исходники", "Version, core, sources"),
-                        onClick = { showAbout = true },
+                }
+                SettingsPage.ABOUT -> {
+                    SettingsGroup(
+                        title = tr("О приложении", "About"),
                         icon = AppIcons.Info,
+                        rows = listOf(
+                            {
+                                SegmentAction(
+                                    title = tr("Проверить обновления", "Check for updates"),
+                                    subtitle = tr("Версия ${state.appVersion} · GitHub Releases", "Version ${state.appVersion} · GitHub Releases"),
+                                    onClick = { state.checkUpdates() },
+                                    icon = AppIcons.Update,
+                                )
+                            },
+                            {
+                                SegmentAction(
+                                    title = "Veil",
+                                    subtitle = tr("Версия, ядро, исходники", "Version, core, sources"),
+                                    onClick = { showAbout = true },
+                                    icon = AppIcons.Info,
+                                )
+                            },
+                        ),
                     )
-                },
-            ),
-        )
-
-        Spacer(Modifier.height(20.dp))
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+        }
     }
 
     if (choosingLanguage) {

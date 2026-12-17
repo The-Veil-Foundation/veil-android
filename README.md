@@ -23,8 +23,7 @@
   <a href="https://github.com/The-Veil-Foundation/veil-android/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/The-Veil-Foundation/veil-android/ci.yml?branch=main&label=build" alt="Build"></a>
   <img src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 7.0+">
   <img src="https://img.shields.io/badge/Kotlin-Multiplatform-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin Multiplatform">
-  <img src="https://img.shields.io/badge/core-Xray-orange" alt="Core: Xray">
-  <img src="https://img.shields.io/badge/sing--box-bundled-brightgreen" alt="sing-box: bundled">
+  <img src="https://img.shields.io/badge/core-veil--core-orange" alt="veil-core">
 </p>
 
 <p align="center">
@@ -36,17 +35,9 @@
 ---
 
 Veil for Android is a Kotlin Multiplatform + Jetpack Compose port of
-[veil-ios](https://github.com/The-Veil-Foundation/veil-ios), built on
-[Xray-core](https://github.com/XTLS/Xray-core) and
-[sing-box](https://github.com/SagerNet/sing-box). The engine is picked automatically per
-protocol — no manual core switch. Material 3 Expressive UI, subscription profiles, one-tap
-connect, real node verification with automatic failover, phone-to-TV transfer, and a tunnel
-with no tun2socks and no extra hops in the data path.
+[veil-ios](https://github.com/The-Veil-Foundation/veil-ios) using [veil-core](https://github.com/The-Veil-Foundation/veil-core) for the VPN, server probes and internet sharing.
 
-> **Version: `0.3.1` (active development).** Local release builds have been installed on a physical
-> Samsung SM-S916B. Earlier testing used a Galaxy S20 FE with live VLESS/REALITY
-> subscriptions. Both engines are bundled; not every protocol or UI gesture has been
-> verified on a device. See the [0.3.1 release notes](docs/releases/v0.3.1.md) in English and Russian.
+> Device testing for the previous Android runtime is documented in the [0.3.1 release notes](docs/releases/v0.3.1.md).
 
 > **Disclaimer.** Veil is a client for proxy protocols intended for privacy, development,
 > and lawful circumvention of censorship. You are responsible for complying with the laws
@@ -87,15 +78,7 @@ itself (*Settings → Check for updates*).
 
 ### Protocols
 
-| Engine | Protocols | Transports & security | Status |
-| --- | --- | --- | --- |
-| **Xray-core** | VLESS, VMess, Trojan, Shadowsocks, WireGuard | REALITY, TLS, XTLS Vision, XHTTP, uTLS fingerprints | ✅ automatic |
-| **sing-box** | Hysteria2, TUIC, AnyTLS | QUIC-based and modern transports | ✅ automatic |
-
-There is no core switcher: the engine follows the selected node's protocol. REALITY nodes stay
-on Xray — sing-box 1.12 cannot complete REALITY authentication with newer Xray servers yet.
-Hysteria2, TUIC and AnyTLS run on the bundled sing-box libbox; they have not been verified
-against live servers yet (the test subscription contained none).
+The Rust engine handles VLESS, VMess, Trojan, Shadowsocks, WireGuard, Hysteria2, TUIC and AnyTLS.
 
 ### Subscriptions
 
@@ -152,7 +135,7 @@ against live servers yet (the test subscription contained none).
   session stay alive; resume recreates the TUN and reconnects.
 - **IPv6** in the tunnel or around it, adjustable **MTU**.
 - **RU bypass** — `.ru` / `.su` / `.рф` go direct.
-- **DPI fragmentation** — TLS ClientHello fragmentation via Xray `finalmask`.
+- **DPI fragmentation** — TLS ClientHello fragmentation via the profile’s `finalmask` settings.
 - **Routing and DNS editors** — presets, ordered rules, server groups, community lists
   and geo-database management. Engine-specific behavior still needs broader device testing.
 
@@ -190,7 +173,7 @@ against live servers yet (the test subscription contained none).
 apps ──► Android routing ──► TUN (VpnService.establish())
                                 │ fd
                                 ▼
-                Xray `tun` inbound (gVisor) ── or ── sing-box `tun` (libbox)
+                       veil-core userspace TUN
                                 │ rules, sniffing, DNS
                                 ▼
    VLESS / VMess / Trojan / SS / WireGuard / Hysteria2 / TUIC / AnyTLS
@@ -199,10 +182,7 @@ apps ──► Android routing ──► TUN (VpnService.establish())
                               server
 ```
 
-`VpnService.establish()` returns a `ParcelFileDescriptor`. Xray publishes its number through
-`xray.tun.fd`, and `proxy/tun/tun_android.go` inside Xray-core attaches to it directly. The
-sing-box bridge does the same for libbox. Either way there is no tun2socks, no second core and
-no local SOCKS hop.
+The VPN service passes its TUN descriptor to veil-core through JNI. The core protects outgoing sockets through Android VpnService.
 
 <details>
 <summary>Details</summary>
@@ -210,9 +190,7 @@ no local SOCKS hop.
 - The core runs inside the app process, so the package is excluded from the tunnel
   (`Builder.addDisallowedApplication`) — otherwise its sockets to the server would loop back
   into the same TUN.
-- On a server switch the service recreates the TUN and hands the core a **duplicated**
-  descriptor: gVisor closes the fd when the core stops, so reusing it would leave a
-  "connected" tunnel that silently refuses every connection.
+- On a server switch the service recreates the TUN. The Rust worker owns a duplicate of its descriptor.
 - Pause closes the TUN and stops the core, so traffic goes out directly while the foreground
   service keeps running; resume creates a fresh interface and starts the core again.
 
@@ -220,7 +198,7 @@ no local SOCKS hop.
 
 ## Build from source
 
-Requires JDK 21 and Android SDK 36. NDK r28c or newer and Go 1.27+ are only needed to rebuild the cores.
+Requires Linux x86-64, JDK 21, Android SDK 36, NDK 29.0.14206865 and Rust with the ARMv7, ARM64 and x86-64 Android targets.
 
 ```bash
 git clone https://github.com/The-Veil-Foundation/veil-android.git && cd veil-android
@@ -228,13 +206,7 @@ git clone https://github.com/The-Veil-Foundation/veil-android.git && cd veil-and
 ./gradlew :composeApp:assembleDebug    # APK
 ```
 
-The repository ships a prebuilt combined gomobile AAR, `composeApp/libs/veil-core.aar`
-(Xray-core and sing-box libbox merged under one `go.Seq`), so a clean clone builds without Go.
-`Scripts/build-core-android.sh` rebuilds both cores together for `armeabi-v7a`,
-`arm64-v8a`, and `x86_64`. Set `ANDROID_HOME` and `ANDROID_NDK_HOME` before running it.
-The dependency versions are pinned in `CoreBridge/go.mod`.
-Go 1.27 builds use `http2legacy` for sing-box's HTTP/2 compatibility and a local QPACK
-adapter for the combined dependency graph. Details: [`CoreBridge/README.md`](CoreBridge/README.md).
+Gradle builds the pinned Rust source for all three ABIs. [Native build details](CoreBridge/README.md).
 
 ```bash
 ./gradlew :composeApp:desktopTest
@@ -268,9 +240,7 @@ Step-by-step guide: [`docs/release.md`](docs/release.md) (Russian).
 <summary>Logs</summary>
 
 In the app: *Settings → App and core logs*. App events are kept only for the current process.
-Core files live in
-`Android/data/org.veil.app/files/xray.log` and `xray.config.json` and can be pulled with
-`adb` (`run-as` fails on Samsung due to SELinux). The log is truncated on every new connection.
+The core writes to `Android/data/org.veil.app/files/core.log`.
 The log viewer and its copy action mask known credentials, URLs, hosts and IP addresses.
 Original core files and config exports are not rewritten and can still contain secrets.
 Masking is best-effort: review any diagnostic material before sharing.
@@ -287,9 +257,8 @@ version, not raw logs, profiles, URLs or device IDs.
 | Link parsing | `Core/LinkParser.swift` | ✅ ported, tested |
 | Subscriptions | `Core/SubscriptionPayload.swift` | ✅ links, base64, Xray arrays, `X-Hwid` |
 | Xray config builder | `Core/XrayConfigBuilder.swift` | ✅ ported, tested |
-| sing-box engine | — | ✅ runtime bundled: Hysteria2, TUIC, AnyTLS; REALITY stays on Xray |
+| VPN runtime | veil-core | Rust Android binding |
 | TUN + core | `Tunnel/PacketTunnelProvider.swift` | ✅ on `VpnService` |
-| Go bridge | `XrayBridge/xray.go` | ✅ reused + probe instance |
 | UI | `App/Views/*` | ✅ servers, subscriptions, settings, split tunnel, logs, transfer |
 | Share links | — | ✅ `ShareLink`, inverse of the parser |
 | `urltest` groups, selectors | — | Implemented in both builders; simple Mihomo groups imported |
@@ -303,7 +272,6 @@ More in [`docs/porting.md`](docs/porting.md).
 
 ```
 composeApp/
-├── libs/veil-core.aar   prebuilt Xray + sing-box cores (one gomobile AAR)
 └── src/
     ├── commonMain/kotlin/dev/local/veil/
     │   ├── core/      ProxyConfig, LinkParser, XrayConfig, SingboxConfig, AppSettings
@@ -311,11 +279,11 @@ composeApp/
     │   └── ui/        App, screens, components, theme, motion
     ├── androidMain/kotlin/
     │   ├── dev/local/veil/MainActivity.kt
-    │   ├── dev/local/veil/platform/  VeilVpnService, XrayBridge, EndpointResolver, AndroidUpdateService
+    │   ├── dev/local/veil/platform/  VeilVpnService, VeilCore, AndroidUpdateService
     │   └── singbox/   Singbox (libbox bridge)
     ├── desktopMain/   desktop stubs (no core)
     └── commonTest/    parser and config builder tests
-XrayBridge/        Go bridge (gomobile), probe instance support
+CoreBridge/        pinned Rust source and Android integration
 Scripts/           core build script
 docs/              porting notes, release guide
 ```
@@ -327,8 +295,7 @@ docs/              porting notes, release guide
 
 ## Acknowledgements
 
-- [XTLS/Xray-core](https://github.com/XTLS/Xray-core) — proxy engine
-- [SagerNet/sing-box](https://github.com/SagerNet/sing-box) — second engine
+- [The Veil Foundation/veil-core](https://github.com/The-Veil-Foundation/veil-core) and [yzewe/ryNet](https://github.com/yzewe/ryNet) — native VPN engine
 - [ZXing](https://github.com/zxing/zxing) — QR decoding
 - [JetBrains Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) — UI
 
@@ -346,5 +313,4 @@ docs/              porting notes, release guide
 
 Veil for Android is free software, licensed under the **GNU Affero General Public License
 v3.0** — see [LICENSE](LICENSE). It inherits the licence of the original project.
-[Xray-core](https://github.com/XTLS/Xray-core) is MPL-2.0, which is compatible with AGPLv3;
-any distributed build must be accompanied by its source.
+The bundled veil-core source includes its GPL-3.0-or-later license and upstream attribution.
