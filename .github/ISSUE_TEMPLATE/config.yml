@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Veil website
+    url: https://veil.faustyu.xyz
+    about: Feature overview, screenshots and download information.
+  - name: Latest release and changelog
+    url: https://github.com/The-Veil-Foundation/veil-android/releases
+    about: Download the latest APK and check what changed.
+  - name: Veil Core (engine) issues
+    url: https://github.com/The-Veil-Foundation/veil-core/issues
+    about: Report bugs in the proxy engine itself — protocols, routing, DNS or the TUN stack.

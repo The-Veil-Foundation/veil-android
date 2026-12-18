@@ -1,0 +1,78 @@
+name: Feature request
+description: Suggest an idea or improvement for Veil for Android or Android TV.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping shape Veil. Please describe the problem first — a solution is easier to evaluate when the use case is clear.
+
+        Search the existing issues first, and do not include subscription URLs, tokens or private server addresses.
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and this has not been requested yet.
+          required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: What are you trying to do, and what gets in the way today?
+      placeholder: "e.g. I want to switch servers from a quick settings tile without opening the app."
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the behaviour or interface you would like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches or workarounds you have tried.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which parts of Veil does this touch? Pick all that apply.
+      multiple: true
+      options:
+        - Connection and tunnel
+        - Routing and split tunneling
+        - DNS
+        - Subscriptions and sources
+        - Server list, groups and filters
+        - Protocols and engines (Xray / sing-box)
+        - Interface and theme
+        - Android TV and remote navigation
+        - Internet sharing and hotspot
+        - Notifications, widgets and live alerts
+        - Performance, battery and APK size
+        - Translations
+        - Updates
+        - Other
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Mockups, screenshots, links or anything else that helps explain the idea.
+    validations:
+      required: false
+  - type: upload
+    id: attachments
+    attributes:
+      label: Mockups or screenshots
+      description: Optional images that help show the idea. Remove anything private first.
+    validations:
+      required: false
+      accept: ".png,.jpg,.jpeg,.gif,.webp"
