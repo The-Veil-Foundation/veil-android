@@ -1,0 +1,157 @@
+name: Bug report
+description: Report a crash, VPN connection failure, or anything in Veil for Android or Android TV that does not work as expected.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem.
+
+        Please search the existing issues first — the problem may already be reported or fixed in the latest release.
+
+        **Keep your secrets private.** Never paste a raw subscription URL (its path *is* the access token), server credentials or private keys. *Settings → Diagnostics → Share diagnostics* contains only aggregate counts and the app version — no addresses, links, keys or logs.
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues and this is not a duplicate.
+          required: true
+        - label: I am running the latest release of Veil, or I have written my version below.
+          required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Veil version
+      description: Shown in Settings → About → Veil (and on the Check for updates row).
+      placeholder: "e.g. 0.3.2"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device model
+      placeholder: "e.g. Samsung SM-S916B, Xiaomi TV Box S"
+    validations:
+      required: true
+  - type: input
+    id: android-version
+    attributes:
+      label: Android version
+      description: Include the API level if you know it.
+      placeholder: "e.g. Android 15 (API 35)"
+    validations:
+      required: true
+  - type: dropdown
+    id: device-type
+    attributes:
+      label: Device type
+      options:
+        - Phone
+        - Tablet
+        - Android TV / TV box
+        - Emulator
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: abi
+    attributes:
+      label: Which APK are you using?
+      description: Shown on the release file name or in Settings → About → Veil.
+      options:
+        - arm64-v8a (most phones and TV boxes)
+        - armeabi-v7a (32-bit devices)
+        - x86_64 (emulators and x86 devices)
+        - Built from source
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: Server protocol
+      description: The protocol of the server selected when the problem happened.
+      options:
+        - VLESS
+        - VMess
+        - Trojan
+        - Shadowsocks
+        - WireGuard
+        - Hysteria2
+        - TUIC
+        - AnyTLS
+        - SOCKS / HTTP
+        - Not sure / not server-specific
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem and quote any error message you saw.
+      placeholder: "e.g. Tapping Connect starts the VPN, but apps have no internet and the notification disappears after a few seconds."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the exact steps so the problem can be reproduced.
+      placeholder: |
+        1. Open Veil and select the server ...
+        2. Tap Connect.
+        3. Open Chrome and visit ...
+        4. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics summary
+      description: |
+        Open *Settings → Diagnostics → Share diagnostics* and paste the shared summary here.
+        It contains only the app version and aggregate counts — no addresses, links, keys or logs.
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Copy the relevant lines from *Settings → Diagnostics → App and core logs* (App, Tunnel and Checks).
+        You can also attach `xray.log` pulled from `Android/data/org.veil.app/files/` with `adb`.
+        The log viewer masks known credentials best-effort, and raw core files can still contain secrets — review everything before posting.
+      render: text
+    validations:
+      required: false
+  - type: upload
+    id: attachments
+    attributes:
+      label: Screenshots, screen recordings or log files
+      description: Drag and drop images, recordings or text files that show the problem. Remove anything private first.
+    validations:
+      required: false
+      accept: ".png,.jpg,.jpeg,.gif,.webp,.mp4,.mov,.webm,.log,.txt,.zip"
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else?
+      description: Routing rules, split tunneling setup, DNS settings, other VPN apps installed, or other context that might matter.
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I removed subscription URLs, tokens, passwords, private keys and private server addresses from everything above.
+          required: true

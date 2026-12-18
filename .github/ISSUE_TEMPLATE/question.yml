@@ -1,0 +1,61 @@
+name: Question
+description: Ask for help with setup, subscriptions, routing or using Veil on Android or Android TV.
+title: "[Question]: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Need help? Ask here. Please search the existing issues first.
+
+        **Keep your secrets private.** Never paste a raw subscription URL (its path *is* the access token), tokens, passwords, private keys or private server addresses. *Settings → Diagnostics → Share diagnostics* is safe to share as-is; logs need a look before posting.
+  - type: textarea
+    id: question
+    attributes:
+      label: What do you need help with?
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Veil version
+      description: Shown in Settings → About → Veil.
+      placeholder: "e.g. 0.3.2"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device model
+      placeholder: "e.g. Samsung SM-S916B, Xiaomi TV Box S"
+    validations:
+      required: true
+  - type: input
+    id: android-version
+    attributes:
+      label: Android version
+      placeholder: "e.g. Android 15 (API 35)"
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you already tried?
+      placeholder: "e.g. Re-added the subscription, switched servers, changed the MTU or DNS..."
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Diagnostics summary or logs (optional)
+      description: For connection problems, paste the shared summary from *Settings → Diagnostics → Share diagnostics*, or relevant lines from *App and core logs*. The log viewer masks known credentials best-effort — review logs before posting.
+      render: text
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I removed subscription URLs, tokens, passwords, private keys and private server addresses from this post.
+          required: true
