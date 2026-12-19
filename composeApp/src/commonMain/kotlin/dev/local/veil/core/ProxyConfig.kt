@@ -14,6 +14,8 @@ enum class ProxyProtocol(val wire: String) {
     @SerialName("tuic") TUIC("tuic"),
     @SerialName("wireguard") WIREGUARD("wireguard"),
     @SerialName("anytls") ANYTLS("anytls"),
+    @SerialName("socks") SOCKS("socks"),
+    @SerialName("http") HTTP("http"),
     ;
 
     companion object {
@@ -30,11 +32,16 @@ enum class TransportNetwork(val wire: String) {
     @SerialName("kcp") KCP("kcp"),
     @SerialName("quic") QUIC("quic"),
     @SerialName("xhttp") XHTTP("xhttp"),
+    @SerialName("httpupgrade") HTTPUPGRADE("httpupgrade"),
     ;
 
     companion object {
-        fun fromWire(value: String?): TransportNetwork =
-            entries.firstOrNull { it.wire == value?.lowercase() } ?: TCP
+        fun fromWire(value: String?): TransportNetwork = when (value?.lowercase()) {
+            "raw" -> TCP
+            "splithttp" -> XHTTP
+            "h2" -> HTTP
+            else -> entries.firstOrNull { it.wire == value?.lowercase() } ?: TCP
+        }
     }
 }
 
@@ -62,8 +69,11 @@ data class ProxyConfig(
     val port: Int,
 
     val uuid: String? = null,
+    val username: String? = null,
     val password: String? = null,
+    val socksVersion: String? = null,
     val method: String? = null,
+    val plugin: String? = null,
     val alterId: Int? = null,
     val flow: String? = null,
     val encryption: String? = null,
@@ -75,20 +85,28 @@ data class ProxyConfig(
     val alpn: List<String>? = null,
     val fingerprint: String? = null,
     val allowInsecure: Boolean = false,
+    val pinnedCertSha256: String? = null,
+    val verifyPeerCertByName: String? = null,
     val publicKey: String? = null,
+    val mldsa65Verify: String? = null,
     val shortId: String? = null,
     val spiderX: String? = null,
 
     val path: String? = null,
     val host: String? = null,
+    val headerType: String? = null,
+    val wsEarlyData: Int? = null,
     val serviceName: String? = null,
 
     val xhttpMode: String? = null,
     val xPaddingBytes: String? = null,
     val xhttpExtra: String? = null,
+    val finalmask: String? = null,
 
     val obfs: String? = null,
     val obfsPassword: String? = null,
+    val portHopping: String? = null,
+    val hopInterval: String? = null,
     val congestionControl: String? = null,
     val udpRelayMode: String? = null,
     val upMbps: Int? = null,

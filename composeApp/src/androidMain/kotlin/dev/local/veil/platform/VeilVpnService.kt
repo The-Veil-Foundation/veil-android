@@ -12,6 +12,8 @@ import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.SplitMode
 import dev.local.veil.core.TunnelOptions
 import dev.local.veil.core.TunAddress
+import dev.local.veil.core.coreInput
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +48,17 @@ class VeilVpnService : VpnService() {
         const val EXTRA_SPLIT_MODE = "split_mode"
         const val EXTRA_SPLIT_PACKAGES = "split_packages"
         const val EXTRA_LIVE_NOTIFICATION = "live_notification"
+        const val EXTRA_FAKE_DNS = "fake_dns"
+        const val EXTRA_TCP_STACK = "tcp_stack"
+        const val EXTRA_SERVER_DNS = "server_dns"
+        const val EXTRA_PROXY_ONLY = "proxy_only"
+        const val EXTRA_PROXY_PORT = "proxy_port"
+        const val EXTRA_KEEPALIVE = "keepalive"
+        const val EXTRA_BACKGROUND = "background"
+        const val EXTRA_PROXY_HOSTS = "proxy_hosts"
+        const val EXTRA_CHAIN_CONFIG = "chain_config"
+        const val EXTRA_CHAIN_PROFILE = "chain_profile"
+        const val EXTRA_BOOTSTRAP_HOSTS = "bootstrap_hosts"
 
         private val _status = MutableStateFlow(VpnStatus())
         val status: StateFlow<VpnStatus> = _status.asStateFlow()
@@ -80,9 +93,37 @@ class VeilVpnService : VpnService() {
             }
         }
 
+        private fun Intent.putCoreExtras(
+            options: TunnelOptions,
+            serverId: String,
+            bootstrapHostsJson: String,
+        ) {
+            putExtra(EXTRA_MTU, options.mtu)
+            putExtra(EXTRA_IPV6, options.ipv6)
+            putExtra(EXTRA_DNS, options.dnsServers.toTypedArray())
+            putExtra(EXTRA_FAKE_DNS, options.fakeDns)
+            putExtra(EXTRA_TCP_STACK, options.tcpStack.wire)
+            putExtra(EXTRA_SERVER_DNS, options.serverDns)
+            putExtra(EXTRA_PROXY_ONLY, options.proxyOnly)
+            putExtra(EXTRA_PROXY_PORT, options.proxyPort)
+            putExtra(EXTRA_KEEPALIVE, options.keepalive)
+            putExtra(EXTRA_BACKGROUND, options.balancerBackgroundProbes)
+            putExtra(EXTRA_PROXY_HOSTS, options.proxyHosts.toTypedArray())
+            putExtra(EXTRA_BOOTSTRAP_HOSTS, bootstrapHostsJson)
+            val chain = options.chainServer?.takeIf { it.id != serverId }
+            if (chain != null) {
+                runCatching { chain.coreInput() }.getOrNull()?.let { input ->
+                    val cfgStr = if (input is JsonPrimitive) input.content else input.toString()
+                    putExtra(EXTRA_CHAIN_CONFIG, cfgStr)
+                    putExtra(EXTRA_CHAIN_PROFILE, chain.id)
+                }
+            }
+        }
+
         fun start(
             context: Context,
             configJson: String,
+            serverId: String,
             serverName: String,
             subscriptionUrls: Set<String>,
             options: TunnelOptions,
@@ -90,19 +131,18 @@ class VeilVpnService : VpnService() {
             splitMode: SplitMode = SplitMode.OFF,
             splitPackages: Set<String> = emptySet(),
             liveNotification: Boolean = true,
+            bootstrapHostsJson: String = "{}",
         ) {
             val intent = Intent(context, VeilVpnService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_CONFIG, configJson)
                 putExtra(EXTRA_SERVER, serverName)
                 putExtra(EXTRA_SUBSCRIPTION_URLS, subscriptionUrls.toTypedArray())
-                putExtra(EXTRA_MTU, options.mtu)
-                putExtra(EXTRA_IPV6, options.ipv6)
-                putExtra(EXTRA_DNS, options.dnsServers.toTypedArray())
                 putExtra(EXTRA_GEO, geoDirectory)
                 putExtra(EXTRA_SPLIT_MODE, splitMode.name)
                 putExtra(EXTRA_SPLIT_PACKAGES, splitPackages.toTypedArray())
                 putExtra(EXTRA_LIVE_NOTIFICATION, liveNotification)
+                putCoreExtras(options, serverId, bootstrapHostsJson)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
@@ -114,10 +154,13 @@ class VeilVpnService : VpnService() {
         fun reload(
             context: Context,
             configJson: String,
+            serverId: String,
             serverName: String,
             subscriptionUrls: Set<String>,
+            options: TunnelOptions? = null,
             splitMode: SplitMode? = null,
             splitPackages: Set<String>? = null,
+            bootstrapHostsJson: String = "{}",
         ) {
             context.startService(
                 Intent(context, VeilVpnService::class.java).apply {
@@ -125,7 +168,7 @@ class VeilVpnService : VpnService() {
                     putExtra(EXTRA_CONFIG, configJson)
                     putExtra(EXTRA_SERVER, serverName)
                     putExtra(EXTRA_SUBSCRIPTION_URLS, subscriptionUrls.toTypedArray())
-
+                    if (options != null) putCoreExtras(options, serverId, bootstrapHostsJson)
                     if (splitMode != null && splitPackages != null) {
                         putExtra(EXTRA_SPLIT_MODE, splitMode.name)
                         putExtra(EXTRA_SPLIT_PACKAGES, splitPackages.toTypedArray())
@@ -169,12 +212,35 @@ class VeilVpnService : VpnService() {
     private var geoDirectory: String = ""
     private val session = VpnSessionClock()
 
+    private fun launchOptions(settings: TunnelParams): CoreLaunchOptions = CoreLaunchOptions(
+        mtu = settings.mtu,
+        ipv6 = settings.ipv6,
+        geoDir = geoDirectory,
+        fakeDns = settings.fakeDns,
+        tcpStack = settings.tcpStack,
+        serverDns = settings.serverDns,
+        proxyOnly = settings.proxyOnly,
+        proxyPort = settings.proxyPort,
+        keepalive = settings.keepalive,
+        background = settings.background,
+        proxyHosts = settings.proxyHosts,
+        chainConfig = settings.chainConfig,
+        chainProfile = settings.chainProfile,
+        bootstrapHostsJson = settings.bootstrapHostsJson,
+    )
+
     private fun startCore(configJson: String): Result<Unit> = runCatching {
-        val fd = checkNotNull(tun) { "TUN не создан" }
         val settings = checkNotNull(params)
-        val profileId = VeilCore.start(this, fd, configJson, settings.mtu, settings.ipv6, geoDirectory)
+        val fd = if (settings.proxyOnly) -1 else checkNotNull(tun) { "TUN не создан" }.fd
+        val profileId = VeilCore.start(this, fd, configJson, launchOptions(settings))
         session.started(profileId, System.currentTimeMillis())
         dev.local.veil.sharing.AndroidInternetSharing.get(applicationContext).onCoreReady()
+    }
+
+    private fun reconfigureCore(configJson: String): Result<Unit> = runCatching {
+        val settings = checkNotNull(params)
+        val profileId = VeilCore.reconfigure(this, configJson, launchOptions(settings))
+        session.started(profileId, System.currentTimeMillis())
     }
 
     private fun stopCore(reconnecting: Boolean = false) {
@@ -187,8 +253,20 @@ class VeilVpnService : VpnService() {
         serviceScope.launch { if (VeilCore.isCurrentThread(tid)) fail(reason) }
     }
 
-    fun onServerFailing() { android.util.Log.w("VeilCore", "Server connection is failing") }
-    fun onKeepAlive(enabled: Boolean) = Unit
+    fun onServerFailing() {
+        android.util.Log.w("VeilCore", "Server connection is failing")
+        serviceScope.launch {
+            val current = status.value
+            if (current.isConnected && !current.serverFailing) {
+                publish(current.copy(serverFailing = true))
+                notifyState()
+            }
+        }
+    }
+
+    fun onKeepAlive(enabled: Boolean) {
+        android.util.Log.d("VeilCore", "keepalive=$enabled")
+    }
 
     fun ownerPackage(tcp: Boolean, source: String, sourcePort: Int, destination: String, destinationPort: Int): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
@@ -206,7 +284,30 @@ class VeilVpnService : VpnService() {
         val dns: List<String>,
         val splitMode: SplitMode,
         val splitPackages: Set<String>,
-    )
+        val fakeDns: Boolean = false,
+        val tcpStack: String = "user",
+        val serverDns: String = "auto",
+        val proxyOnly: Boolean = false,
+        val proxyPort: Int = 10808,
+        val keepalive: Boolean = false,
+        val background: Boolean = false,
+        val proxyHosts: List<String> = emptyList(),
+        val chainConfig: String? = null,
+        val chainProfile: String? = null,
+        val bootstrapHostsJson: String = "{}",
+    ) {
+        fun requiresTunRestart(other: TunnelParams): Boolean =
+            mtu != other.mtu ||
+                ipv6 != other.ipv6 ||
+                dns != other.dns ||
+                splitMode != other.splitMode ||
+                splitPackages != other.splitPackages ||
+                proxyOnly != other.proxyOnly ||
+                tcpStack != other.tcpStack ||
+                (proxyOnly && proxyPort != other.proxyPort)
+
+        val proxyEndpoint: String? get() = if (proxyOnly) "127.0.0.1:$proxyPort" else null
+    }
 
     private var params: TunnelParams? = null
 
@@ -296,16 +397,41 @@ class VeilVpnService : VpnService() {
         if (intent?.action == ACTION_RELOAD) {
             val config = intent.getStringExtra(EXTRA_CONFIG).orEmpty()
             val serverName = intent.getStringExtra(EXTRA_SERVER).orEmpty()
-            val newMode = intent.getStringExtra(EXTRA_SPLIT_MODE)
-                ?.let { runCatching { SplitMode.valueOf(it) }.getOrNull() }
-            val newPackages = intent.getStringArrayExtra(EXTRA_SPLIT_PACKAGES)?.toSet()
-            if (newMode != null && newPackages != null) {
-                params = params?.copy(splitMode = newMode, splitPackages = newPackages)
+            val previous = params
+            val nextParams = previous?.let { prev ->
+                val newMode = intent.getStringExtra(EXTRA_SPLIT_MODE)
+                    ?.let { runCatching { SplitMode.valueOf(it) }.getOrNull() } ?: prev.splitMode
+                val newPackages = intent.getStringArrayExtra(EXTRA_SPLIT_PACKAGES)?.toSet() ?: prev.splitPackages
+                val hasCore = intent.hasExtra(EXTRA_MTU)
+                if (hasCore) {
+                    prev.copy(
+                        mtu = intent.getIntExtra(EXTRA_MTU, prev.mtu),
+                        ipv6 = intent.getBooleanExtra(EXTRA_IPV6, prev.ipv6),
+                        dns = intent.getStringArrayExtra(EXTRA_DNS)?.toList() ?: prev.dns,
+                        splitMode = newMode,
+                        splitPackages = newPackages,
+                        fakeDns = intent.getBooleanExtra(EXTRA_FAKE_DNS, prev.fakeDns),
+                        tcpStack = intent.getStringExtra(EXTRA_TCP_STACK) ?: prev.tcpStack,
+                        serverDns = intent.getStringExtra(EXTRA_SERVER_DNS) ?: prev.serverDns,
+                        proxyOnly = intent.getBooleanExtra(EXTRA_PROXY_ONLY, prev.proxyOnly),
+                        proxyPort = intent.getIntExtra(EXTRA_PROXY_PORT, prev.proxyPort),
+                        keepalive = intent.getBooleanExtra(EXTRA_KEEPALIVE, prev.keepalive),
+                        background = intent.getBooleanExtra(EXTRA_BACKGROUND, prev.background),
+                        proxyHosts = intent.getStringArrayExtra(EXTRA_PROXY_HOSTS)?.toList() ?: prev.proxyHosts,
+                        chainConfig = intent.getStringExtra(EXTRA_CHAIN_CONFIG),
+                        chainProfile = intent.getStringExtra(EXTRA_CHAIN_PROFILE),
+                        bootstrapHostsJson = intent.getStringExtra(EXTRA_BOOTSTRAP_HOSTS) ?: "{}",
+                    )
+                } else {
+                    prev.copy(splitMode = newMode, splitPackages = newPackages)
+                }
             }
+            val needsRestart = previous == null || nextParams == null || previous.requiresTunRestart(nextParams)
+            if (nextParams != null) params = nextParams
             if (config.isNotBlank()) {
                 profileSubscriptionUrls = intent.getStringArrayExtra(EXTRA_SUBSCRIPTION_URLS).orEmpty().toSet()
             }
-            reload(config, serverName)
+            reload(config, serverName, needsRestart)
             return START_STICKY
         }
 
@@ -323,9 +449,6 @@ class VeilVpnService : VpnService() {
 
         val config = intent?.getStringExtra(EXTRA_CONFIG).orEmpty()
         val serverName = intent?.getStringExtra(EXTRA_SERVER).orEmpty()
-        val mtu = intent?.getIntExtra(EXTRA_MTU, 1500) ?: 1500
-        val ipv6 = intent?.getBooleanExtra(EXTRA_IPV6, true) ?: true
-        val dns = intent?.getStringArrayExtra(EXTRA_DNS)?.toList().orEmpty()
         geoDirectory = intent?.getStringExtra(EXTRA_GEO).orEmpty()
         val splitMode = runCatching {
             SplitMode.valueOf(intent?.getStringExtra(EXTRA_SPLIT_MODE) ?: SplitMode.OFF.name)
@@ -333,8 +456,51 @@ class VeilVpnService : VpnService() {
         val splitPackages = intent?.getStringArrayExtra(EXTRA_SPLIT_PACKAGES)?.toSet().orEmpty()
         val liveNotification = intent?.getBooleanExtra(EXTRA_LIVE_NOTIFICATION, true) ?: true
         profileSubscriptionUrls = intent?.getStringArrayExtra(EXTRA_SUBSCRIPTION_URLS).orEmpty().toSet()
-        connect(config, serverName, mtu, ipv6, dns, splitMode, splitPackages, liveNotification)
+        val tunnelParams = TunnelParams(
+            mtu = intent?.getIntExtra(EXTRA_MTU, 1500) ?: 1500,
+            ipv6 = intent?.getBooleanExtra(EXTRA_IPV6, true) ?: true,
+            dns = intent?.getStringArrayExtra(EXTRA_DNS)?.toList().orEmpty(),
+            splitMode = splitMode,
+            splitPackages = splitPackages,
+            fakeDns = intent?.getBooleanExtra(EXTRA_FAKE_DNS, false) ?: false,
+            tcpStack = intent?.getStringExtra(EXTRA_TCP_STACK) ?: "user",
+            serverDns = intent?.getStringExtra(EXTRA_SERVER_DNS) ?: "auto",
+            proxyOnly = intent?.getBooleanExtra(EXTRA_PROXY_ONLY, false) ?: false,
+            proxyPort = intent?.getIntExtra(EXTRA_PROXY_PORT, 10808) ?: 10808,
+            keepalive = intent?.getBooleanExtra(EXTRA_KEEPALIVE, false) ?: false,
+            background = intent?.getBooleanExtra(EXTRA_BACKGROUND, false) ?: false,
+            proxyHosts = intent?.getStringArrayExtra(EXTRA_PROXY_HOSTS)?.toList().orEmpty(),
+            chainConfig = intent?.getStringExtra(EXTRA_CHAIN_CONFIG),
+            chainProfile = intent?.getStringExtra(EXTRA_CHAIN_PROFILE),
+            bootstrapHostsJson = intent?.getStringExtra(EXTRA_BOOTSTRAP_HOSTS) ?: "{}",
+        )
+        connect(config, serverName, tunnelParams, liveNotification)
         return START_STICKY
+    }
+
+    private fun SavedVpnProfile.toTunnelParams(): TunnelParams {
+        val chain = options.chainServer?.takeIf { it.id != server.id }
+        val chainConfig = chain?.let { runCatching { it.coreInput() }.getOrNull() }?.let {
+            if (it is JsonPrimitive) it.content else it.toString()
+        }
+        return TunnelParams(
+            mtu = options.mtu,
+            ipv6 = options.ipv6,
+            dns = options.dnsServers,
+            splitMode = settings.splitMode,
+            splitPackages = settings.splitPackages,
+            fakeDns = options.fakeDns,
+            tcpStack = options.tcpStack.wire,
+            serverDns = options.serverDns,
+            proxyOnly = options.proxyOnly,
+            proxyPort = options.proxyPort,
+            keepalive = options.keepalive,
+            background = options.balancerBackgroundProbes,
+            proxyHosts = options.proxyHosts,
+            chainConfig = chainConfig,
+            chainProfile = chain?.id,
+            bootstrapHostsJson = bootstrapHostsJson,
+        )
     }
 
     private fun switchFavorite(id: String, current: VpnStatus) {
@@ -347,7 +513,10 @@ class VeilVpnService : VpnService() {
                 // A manual change, pause or stop takes priority while building the new profile.
                 if (status.value !== current || store.loadSelectedId() != before) return@launch
                 profileSubscriptionUrls = profile.options.subscriptionUrlsFor(profile.server)
-                reload(profile.config, profile.server.name)
+                val nextParams = profile.toTunnelParams()
+                val needsRestart = params?.requiresTunRestart(nextParams) ?: true
+                params = nextParams
+                reload(profile.config, profile.server.name, needsRestart)
                 if (status.value.isConnected || status.value.isPaused) store.saveSelectedId(id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -364,19 +533,17 @@ class VeilVpnService : VpnService() {
         publish(connecting)
         profileJob = serviceScope.launch {
             try {
-                check(VpnService.prepare(this@VeilVpnService) == null) { getString(R.string.vpn_controls_permission) }
                 val profile = withContext(Dispatchers.IO) { loadSavedVpnProfile(applicationContext) }
+                if (!profile.options.proxyOnly) {
+                    check(VpnService.prepare(this@VeilVpnService) == null) { getString(R.string.vpn_controls_permission) }
+                }
                 geoDirectory = profile.geoDirectory
                 lastLiveNotification = profile.settings.liveNotification
                 profileSubscriptionUrls = profile.options.subscriptionUrlsFor(profile.server)
                 connect(
                     profile.config,
                     profile.server.name,
-                    profile.options.mtu,
-                    profile.options.ipv6,
-                    profile.options.dnsServers,
-                    profile.settings.splitMode,
-                    profile.settings.splitPackages,
+                    profile.toTunnelParams(),
                     profile.settings.liveNotification,
                 )
             } catch (cancelled: CancellationException) {
@@ -390,11 +557,7 @@ class VeilVpnService : VpnService() {
     private fun connect(
         configJson: String,
         serverName: String,
-        mtu: Int,
-        ipv6: Boolean,
-        dns: List<String>,
-        splitMode: SplitMode,
-        splitPackages: Set<String>,
+        tunnelParams: TunnelParams,
         liveNotification: Boolean,
     ) {
         publish(VpnStatus(VpnPhase.CONNECTING, serverName = serverName))
@@ -410,21 +573,22 @@ class VeilVpnService : VpnService() {
         }
 
         try {
-            if (tun != null) {
+            if (tun != null || VeilCore.isRunning) {
                 stopCore()
                 tun?.close()
                 tun = null
             }
             session.reset()
-            val tunnelParams = TunnelParams(mtu, ipv6, dns, splitMode, splitPackages)
             params = tunnelParams
 
-            val fd = openTun(tunnelParams)
-            if (fd == null) {
-                fail("Система не выдала TUN — нет разрешения VPN")
-                return
+            if (!tunnelParams.proxyOnly) {
+                val fd = openTun(tunnelParams)
+                if (fd == null) {
+                    fail("Система не выдала TUN — нет разрешения VPN")
+                    return
+                }
+                tun = fd
             }
-            tun = fd
 
             startCore(configJson)
                 .getOrElse {
@@ -442,6 +606,7 @@ class VeilVpnService : VpnService() {
                     serverName = serverName,
                     coreVersion = VeilCore.version,
                     connectedSince = session.since,
+                    proxyEndpoint = tunnelParams.proxyEndpoint,
                 ),
             )
             notifyState()
@@ -450,7 +615,7 @@ class VeilVpnService : VpnService() {
         }
     }
 
-    private fun reload(configJson: String, serverName: String) {
+    private fun reload(configJson: String, serverName: String, needsRestart: Boolean = true) {
 
         if (paused) {
             if (configJson.isNotBlank()) {
@@ -462,10 +627,33 @@ class VeilVpnService : VpnService() {
             notifyState()
             return
         }
-        val fd = tun
-        if (fd == null || configJson.isBlank()) {
+        val tunnelParams = params
+        if (tunnelParams == null || (!tunnelParams.proxyOnly && tun == null) || configJson.isBlank()) {
             stop(this)
             return
+        }
+
+        // Fast path: hot-reconfigure in place without dropping the TUN interface or restarting core.
+        if (!needsRestart && VeilCore.isRunning) {
+            val reconf = reconfigureCore(configJson)
+            if (reconf.isSuccess) {
+                activeServerName = serverName
+                lastConfig = configJson
+                paused = false
+                publish(
+                    VpnStatus(
+                        phase = VpnPhase.CONNECTED,
+                        serverName = serverName,
+                        coreVersion = VeilCore.version,
+                        connectedSince = session.since,
+                        serverFailing = false,
+                        proxyEndpoint = tunnelParams.proxyEndpoint,
+                    ),
+                )
+                notifyState()
+                return
+            }
+            android.util.Log.w("VeilCore", "Hot reconfigure failed, falling back to restart: ${reconf.exceptionOrNull()?.message}")
         }
 
         publish(VpnStatus(VpnPhase.CONNECTING, serverName = serverName))
@@ -475,13 +663,14 @@ class VeilVpnService : VpnService() {
             runCatching { tun?.close() }
             tun = null
 
-            val tunnelParams = params
-            val fresh = tunnelParams?.let { openTun(it) }
-            if (fresh == null) {
-                fail("Не удалось пересоздать TUN при смене узла")
-                return
+            if (!tunnelParams.proxyOnly) {
+                val fresh = openTun(tunnelParams)
+                if (fresh == null) {
+                    fail("Не удалось пересоздать TUN при смене узла")
+                    return
+                }
+                tun = fresh
             }
-            tun = fresh
 
             startCore(configJson)
                 .getOrElse {
@@ -498,6 +687,8 @@ class VeilVpnService : VpnService() {
                     serverName = serverName,
                     coreVersion = VeilCore.version,
                     connectedSince = session.since,
+                    serverFailing = false,
+                    proxyEndpoint = tunnelParams.proxyEndpoint,
                 ),
             )
             notifyState()
@@ -526,13 +717,15 @@ class VeilVpnService : VpnService() {
         }
         publish(VpnStatus(VpnPhase.CONNECTING, serverName = activeServerName))
         notifyState()
-        val fresh = runCatching { openTun(tunnelParams) }.getOrNull()
-        if (fresh == null) {
-            paused = false
-            fail("Не удалось вернуть VPN: проверьте разрешение на VPN")
-            return
+        if (!tunnelParams.proxyOnly) {
+            val fresh = runCatching { openTun(tunnelParams) }.getOrNull()
+            if (fresh == null) {
+                paused = false
+                fail("Не удалось вернуть VPN: проверьте разрешение на VPN")
+                return
+            }
+            tun = fresh
         }
-        tun = fresh
         startCore(lastConfig).onFailure {
             paused = false
             fail("Возобновление не удалось: ${it.message}")
@@ -545,6 +738,7 @@ class VeilVpnService : VpnService() {
                 serverName = activeServerName,
                 coreVersion = VeilCore.version,
                 connectedSince = session.since,
+                proxyEndpoint = tunnelParams.proxyEndpoint,
             ),
         )
         notifyState()

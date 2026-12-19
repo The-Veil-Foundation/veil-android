@@ -34,7 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import dev.local.veil.core.Appearance
+import dev.local.veil.core.ServerDnsMode
 import dev.local.veil.core.SplitMode
+import dev.local.veil.core.TcpStack
 import dev.local.veil.platform.VpnPhase
 import dev.local.veil.platform.VpnStatus
 
@@ -148,6 +150,7 @@ internal fun SettingsScreen(
     var confirmNewHwid by remember { mutableStateOf(false) }
     var editingHwid by remember { mutableStateOf(false) }
     var choosingLanguage by remember { mutableStateOf(false) }
+    var choosingChain by remember { mutableStateOf(false) }
 
     PredictiveNavigation(
         page = page,
@@ -201,7 +204,41 @@ internal fun SettingsScreen(
                                     icon = AppIcons.Bell,
                                 )
                             },
+                            {
+                                val entry = settings.chainServerId?.let { id -> state.servers.firstOrNull { it.id == id } }
+                                SegmentAction(
+                                    title = tr("Цепочка серверов", "Server chain"),
+                                    subtitle = if (entry != null) {
+                                        tr("Вход: ${state.displayName(entry)}", "Entry: ${state.displayName(entry)}")
+                                    } else {
+                                        tr("Выключена — подключение напрямую к узлу", "Off — connect directly to the server")
+                                    },
+                                    onClick = { choosingChain = true },
+                                    icon = AppIcons.Routing,
+                                )
+                            },
+                            {
+                                SegmentSwitch(
+                                    title = tr("Только локальный прокси", "Proxy-only mode"),
+                                    subtitle = tr(
+                                        "Без VPN-интерфейса: SOCKS/HTTP на 127.0.0.1:${settings.proxyPort}",
+                                        "No TUN interface: local SOCKS/HTTP on 127.0.0.1:${settings.proxyPort}",
+                                    ),
+                                    checked = settings.proxyOnly,
+                                    onCheckedChange = { state.saveSettings(settings.copy(proxyOnly = it)) },
+                                    icon = AppIcons.Server,
+                                )
+                            },
                         ) + listOfNotNull<@Composable () -> Unit>(
+                            if (settings.proxyOnly) {
+                                @Composable {
+                                    PortInput(
+                                        value = settings.proxyPort,
+                                        label = tr("Порт локального прокси", "Local proxy port"),
+                                        onCommit = { state.saveSettings(state.settings.copy(proxyPort = it)) },
+                                    )
+                                }
+                            } else null,
                             state.openNotificationSettings?.takeUnless { state.isTv }?.let { openSettings ->
                                 @Composable {
                                     SegmentAction(
@@ -226,6 +263,15 @@ internal fun SettingsScreen(
                                     checked = settings.fragment,
                                     onCheckedChange = { state.saveSettings(settings.copy(fragment = it)) },
                                     icon = AppIcons.ShieldCheck,
+                                )
+                            },
+                            {
+                                SegmentSwitch(
+                                    title = tr("Keep-Alive (Hysteria2)", "Keep-Alive (Hysteria2)"),
+                                    subtitle = tr("Поддерживает QUIC-соединение при простое (15 с)", "Keeps QUIC connections alive while idle (15s)"),
+                                    checked = settings.keepalive,
+                                    onCheckedChange = { state.saveSettings(settings.copy(keepalive = it)) },
+                                    icon = AppIcons.Bolt,
                                 )
                             },
                         ),
@@ -369,8 +415,8 @@ internal fun SettingsScreen(
                     SettingsGroup(
                         title = tr("Сеть туннеля", "Tunnel network"),
                         icon = AppIcons.Tuning,
-                        rows = listOf(
-                            {
+                        rows = buildList<@Composable () -> Unit> {
+                            add {
                                 SegmentSwitch(
                                     title = "IPv6",
                                     subtitle = if (settings.ipv6) {
@@ -382,8 +428,35 @@ internal fun SettingsScreen(
                                     onCheckedChange = { state.saveSettings(state.settings.copy(ipv6 = it)) },
                                     icon = AppIcons.Global,
                                 )
-                            },
-                            {
+                            }
+                            add {
+                                SegmentSwitch(
+                                    title = "FakeDNS",
+                                    subtitle = tr(
+                                        "Мгновенный DNS без задержек и утечек (198.18.0.0/15)",
+                                        "Instant DNS with zero leaks (198.18.0.0/15)",
+                                    ),
+                                    checked = settings.fakeDns,
+                                    onCheckedChange = { state.saveSettings(state.settings.copy(fakeDns = it)) },
+                                    icon = AppIcons.Bolt,
+                                )
+                            }
+                            add {
+                                SegmentChoice(
+                                    title = tr("TCP-стек TUN", "TUN TCP stack"),
+                                    subtitle = tr("Пользовательский (smoltcp) или системный стек", "Userspace (smoltcp) or system stack"),
+                                    options = listOf(
+                                        TcpStack.USER to tr("User", "User"),
+                                        TcpStack.SYSTEM to tr("System", "System"),
+                                    ).map { (stack, label) ->
+                                        SegmentOption(label, settings.tcpStack == stack) {
+                                            state.saveSettings(state.settings.copy(tcpStack = stack))
+                                        }
+                                    },
+                                    icon = AppIcons.Layers,
+                                )
+                            }
+                            add {
                                 SegmentChoice(
                                     title = "MTU",
                                     subtitle = tr("Размер пакета в туннеле", "Packet size in the tunnel"),
@@ -394,15 +467,58 @@ internal fun SettingsScreen(
                                     },
                                     icon = AppIcons.Tuning,
                                 )
-                            },
-                            {
+                            }
+                            add {
+                                SegmentChoice(
+                                    title = tr("DNS для адреса сервера", "Bootstrap server DNS"),
+                                    subtitle = tr("Через что резолвить домен самого VPN-сервера", "Resolver used for the VPN server hostname"),
+                                    options = listOf(
+                                        ServerDnsMode.AUTO to tr("Авто", "Auto"),
+                                        ServerDnsMode.SYSTEM to tr("Система", "System"),
+                                        ServerDnsMode.CLOUDFLARE to "CF",
+                                        ServerDnsMode.GOOGLE to "Google",
+                                        ServerDnsMode.CUSTOM to tr("Свой", "Custom"),
+                                    ).map { (mode, label) ->
+                                        SegmentOption(label, settings.serverDns == mode) {
+                                            state.saveSettings(state.settings.copy(serverDns = mode))
+                                        }
+                                    },
+                                    icon = AppIcons.Server,
+                                )
+                            }
+                            if (settings.serverDns == ServerDnsMode.CUSTOM) {
+                                add {
+                                    TextSettingInput(
+                                        stored = settings.customServerDns,
+                                        label = tr("Bootstrap DNS (IP, tls:// или https://)", "Bootstrap DNS (IP, tls:// or https://)"),
+                                        onCommit = { state.saveSettings(state.settings.copy(customServerDns = it)) },
+                                    )
+                                }
+                            }
+                            add {
                                 ListInput(
                                     values = settings.dns,
                                     label = tr("DNS, если свой DNS в «Маршруте» выключен", "DNS when custom DNS in Routing is off"),
                                     onCommit = { state.saveSettings(state.settings.copy(dns = it)) },
                                 )
-                            },
-                        ),
+                            }
+                            add {
+                                SegmentSwitch(
+                                    title = tr("Фоновые пробы балансировщика", "Background balancer probes"),
+                                    subtitle = tr("Периодически перепроверять узлы групп в фоне", "Periodically re-probe group members in the background"),
+                                    checked = settings.balancerBackgroundProbes,
+                                    onCheckedChange = { state.saveSettings(state.settings.copy(balancerBackgroundProbes = it)) },
+                                    icon = AppIcons.AutoRefresh,
+                                )
+                            }
+                            add {
+                                OptionalListInput(
+                                    values = settings.proxyHosts,
+                                    label = tr("Всегда через прокси (домены через запятую)", "Always proxy hosts (comma-separated)"),
+                                    onCommit = { state.saveSettings(state.settings.copy(proxyHosts = it)) },
+                                )
+                            }
+                        },
                     )
                     PingSettings(state)
                 }
@@ -456,24 +572,83 @@ internal fun SettingsScreen(
                     SettingsGroup(
                         title = tr("Диагностика", "Diagnostics"),
                         icon = AppIcons.Note,
-                        rows = listOf(
-                            {
+                        rows = buildList<@Composable () -> Unit> {
+                            add {
                                 SegmentAction(
                                     title = tr("Проверить соединение", "Test connection"),
                                     subtitle = tr("Проверить выбранный узел", "Test the selected server"),
                                     onClick = { state.checkConnection() },
                                     icon = AppIcons.ShieldCheck,
                                 )
-                            },
-                            {
+                            }
+                            if (state.coreAvailable) {
+                                add {
+                                    SegmentAction(
+                                        title = tr("Тест скорости", "Speedtest"),
+                                        subtitle = state.selected?.let { state.displayName(it) } ?: tr("Выберите узел", "Select a server"),
+                                        onClick = {
+                                            state.selected?.let(state.tools::startSpeedtest)
+                                                ?: state.showBulletin(tr("Сначала выберите узел", "Select a server first"), BulletinKind.INFO)
+                                        },
+                                        icon = AppIcons.Stopwatch,
+                                    )
+                                }
+                                add {
+                                    SegmentAction(
+                                        title = tr("Доступность сервисов", "Service availability"),
+                                        subtitle = tr("ChatGPT · Claude · Gemini через выбранный узел", "ChatGPT · Claude · Gemini via selected server"),
+                                        onClick = {
+                                            state.selected?.let(state.tools::checkServices)
+                                                ?: state.showBulletin(tr("Сначала выберите узел", "Select a server first"), BulletinKind.INFO)
+                                        },
+                                        icon = AppIcons.Global,
+                                    )
+                                }
+                                add {
+                                    SegmentAction(
+                                        title = tr("Определить страны серверов", "Detect server countries"),
+                                        subtitle = if (state.tools.countriesBusy) {
+                                            tr("Проверяем…", "Detecting…")
+                                        } else if (state.tools.detectedCountries.isNotEmpty()) {
+                                            tr("Определено: ${state.tools.detectedCountries.size}", "Detected: ${state.tools.detectedCountries.size}")
+                                        } else {
+                                            tr("Узнать реальную страну выхода через ядро", "Check actual exit country via core")
+                                        },
+                                        onClick = { state.tools.detectCountries(state.visibleServers) },
+                                        icon = AppIcons.Search,
+                                    )
+                                }
+                                add {
+                                    SegmentAction(
+                                        title = tr("Маршрутизация ядра", "Inspect core routing"),
+                                        subtitle = tr("Итоговые правила и DNS, собранные ядром", "Effective rules and DNS built by the core"),
+                                        onClick = {
+                                            state.selected?.let(state.tools::inspectRouting)
+                                                ?: state.showBulletin(tr("Сначала выберите узел", "Select a server first"), BulletinKind.INFO)
+                                        },
+                                        icon = AppIcons.Routing,
+                                    )
+                                }
+                                if (status.isConnected) {
+                                    add {
+                                        SegmentAction(
+                                            title = tr("DNS через туннель", "Tunnel DNS lookup"),
+                                            subtitle = tr("Разрешить домен через активный движок", "Resolve a hostname through the active core"),
+                                            onClick = { state.tools.openResolveDialog() },
+                                            icon = AppIcons.Server,
+                                        )
+                                    }
+                                }
+                            }
+                            add {
                                 SegmentAction(
                                     title = tr("Логи приложения и ядра", "App and core logs"),
                                     subtitle = tr("Туннель: ${status.phase.label}", "Tunnel: ${status.phase.label}"),
                                     onClick = onOpenLogs,
                                     icon = AppIcons.Note,
                                 )
-                            },
-                            {
+                            }
+                            add {
                                 SegmentAction(
                                     title = tr("Поделиться диагностикой", "Share diagnostics"),
                                     subtitle = tr("Без адресов, ссылок, ключей и логов", "No addresses, links, keys or logs"),
@@ -482,8 +657,8 @@ internal fun SettingsScreen(
                                     },
                                     icon = AppIcons.Document,
                                 )
-                            },
-                            {
+                            }
+                            add {
                                 SegmentChoice(
                                     title = tr("Уровень лога", "Log level"),
                                     subtitle = tr("Подробность диагностики ядра", "Core diagnostics verbosity"),
@@ -499,8 +674,8 @@ internal fun SettingsScreen(
                                     },
                                     icon = AppIcons.Filter,
                                 )
-                            },
-                        ),
+                            }
+                        },
                     )
                 }
                 SettingsPage.ABOUT -> {
@@ -537,6 +712,39 @@ internal fun SettingsScreen(
             selectedLanguage = settings.language,
             onSelect = { state.saveSettings(state.settings.copy(language = it)) },
             onDismiss = { choosingLanguage = false },
+        )
+    }
+
+    if (choosingChain) {
+        AlertDialog(
+            onDismissRequest = { choosingChain = false },
+            title = { Text(tr("Входной сервер цепочки", "Chain entry server"), fontWeight = FontWeight.Black) },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    TextButton(onClick = {
+                        state.saveSettings(state.settings.copy(chainServerId = null))
+                        choosingChain = false
+                    }) {
+                        val mark = if (settings.chainServerId == null) "✓ " else ""
+                        Text(mark + tr("Выключена (напрямую)", "Off (direct)"))
+                    }
+                    state.visibleServers.filter { it.isUsable && !it.isPlaceholder }.forEach { srv ->
+                        TextButton(onClick = {
+                            state.saveSettings(state.settings.copy(chainServerId = srv.id))
+                            choosingChain = false
+                        }) {
+                            val mark = if (settings.chainServerId == srv.id) "✓ " else ""
+                            Text("$mark${state.displayName(srv)} (${srv.proto.wire.uppercase()})")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { choosingChain = false }) { Text(tr("Закрыть", "Close")) }
+            },
         )
     }
 
@@ -607,6 +815,46 @@ private fun ListInput(values: List<String>, label: String, onCommit: (List<Strin
             val parsed = raw.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }
 
             if (parsed.isNotEmpty()) onCommit(parsed)
+        },
+        label = label,
+    )
+}
+
+@Composable
+private fun OptionalListInput(values: List<String>, label: String, onCommit: (List<String>) -> Unit) {
+    var text by remember { mutableStateOf(values.joinToString(", ")) }
+    SegmentInput(
+        value = text,
+        onValueChange = { raw ->
+            text = raw
+            val parsed = raw.split(',', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+            onCommit(parsed)
+        },
+        label = label,
+    )
+}
+
+@Composable
+private fun TextSettingInput(stored: String, label: String, onCommit: (String) -> Unit) {
+    var text by remember { mutableStateOf(stored) }
+    SegmentInput(
+        value = text,
+        onValueChange = { raw ->
+            text = raw
+            onCommit(raw.trim())
+        },
+        label = label,
+    )
+}
+
+@Composable
+private fun PortInput(value: Int, label: String, onCommit: (Int) -> Unit) {
+    var text by remember { mutableStateOf(value.toString()) }
+    SegmentInput(
+        value = text,
+        onValueChange = { raw ->
+            text = raw.filter { it.isDigit() }.take(5)
+            text.toIntOrNull()?.takeIf { it in 1024..65535 }?.let(onCommit)
         },
         label = label,
     )

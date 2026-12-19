@@ -117,6 +117,7 @@ object NodeRepresentation {
                 blank(server.peerPublicKey) -> "У узла нет публичного ключа пира." to "This node has no peer public key."
                 else -> null
             }
+            ProxyProtocol.SOCKS, ProxyProtocol.HTTP -> null
         }
     }
 }

@@ -2,6 +2,10 @@
 -keepclassmembers class dev.local.veil.platform.NativePingSink {
     public void result(java.lang.String, int, java.lang.String);
 }
+-keepclassmembers class dev.local.veil.platform.NativeSpeedtestSink {
+    public void progress(int, double, double);
+    public void server(java.lang.String);
+}
 -keepclassmembers class dev.local.veil.platform.VeilVpnService {
     public boolean protect(int);
     public java.lang.String ownerPackage(boolean, java.lang.String, int, java.lang.String, int);

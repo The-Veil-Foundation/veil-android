@@ -11,12 +11,25 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import dev.local.veil.core.coreInput
+import dev.local.veil.core.ImportedCoreRules
 import dev.local.veil.core.PingMode
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.ProxyPingRequest
+import dev.local.veil.core.RoutingRule
+import dev.local.veil.core.ServiceAccess
+import dev.local.veil.core.SpeedtestPhase
+import dev.local.veil.core.SpeedtestProgress
+import dev.local.veil.core.SpeedtestReport
+import dev.local.veil.core.SpeedtestServer
 import dev.local.veil.core.Subscription
 import dev.local.veil.core.TunnelOptions
+import dev.local.veil.core.buildCoreTuneJson
+import dev.local.veil.core.collectBootstrapHostnames
+import dev.local.veil.core.coreInput
+import dev.local.veil.core.parseCoreRulesText
+import dev.local.veil.core.parseSmartRulesJson
+import dev.local.veil.core.parseSpeedtestReport
+import dev.local.veil.core.parseSpeedtestServer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,11 +90,13 @@ class AndroidVpnController(
             override fun onStart(owner: LifecycleOwner) {
 
                 _foreground.value = true
+                VeilCore.setQuiet(false)
                 if (_status.value.isConnected) startPolling()
             }
 
             override fun onStop(owner: LifecycleOwner) {
                 _foreground.value = false
+                VeilCore.setQuiet(true)
                 stopPolling()
             }
         })
@@ -96,12 +111,16 @@ class AndroidVpnController(
     override suspend fun connect(server: ProxyConfig, options: TunnelOptions): Result<Unit> =
         runCatching {
             val config = tunnelConfig.build(server, options)
-            if (!ensurePermission()) error("Разрешение на VPN не выдано")
+            if (!options.proxyOnly && !ensurePermission()) error("Разрешение на VPN не выдано")
+            val bootstrap = withContext(Dispatchers.IO) {
+                VeilCore.bootstrapHosts(collectBootstrapHostnames(server, options), options.serverDns)
+            }
 
             val settings = settingsStore.load()
             VeilVpnService.start(
                 context = activity.applicationContext,
                 configJson = config,
+                serverId = server.id,
                 serverName = server.name,
                 subscriptionUrls = options.subscriptionUrlsFor(server),
                 options = options,
@@ -109,6 +128,7 @@ class AndroidVpnController(
                 splitMode = settings.splitMode,
                 splitPackages = settings.splitPackages,
                 liveNotification = settings.liveNotification,
+                bootstrapHostsJson = bootstrap,
             )
         }
 
@@ -129,6 +149,122 @@ class AndroidVpnController(
         if (Native.available) Native.pingCancel()
     }
 
+    override fun setCoreEnglish(english: Boolean) {
+        VeilCore.setEnglish(english)
+    }
+
+    override suspend fun runSpeedtest(
+        server: ProxyConfig,
+        options: TunnelOptions,
+        onProgress: (SpeedtestProgress) -> Unit,
+    ): Result<SpeedtestReport> = withContext(Dispatchers.IO) {
+        runCatching {
+            check(Native.available) { "veil-core unavailable" }
+            VeilCore.initialize()
+            Native.speedtestReset()
+            val input = server.coreInput()
+            val configStr = if (input is JsonPrimitive) input.content else input.toString()
+            val tune = buildCoreTuneJson(options.forProbe(), excludeServerId = server.id, includeFragment = true).toString()
+            var chosenServer: SpeedtestServer? = null
+            var chosenVia = ""
+            val sink = NativeSpeedtestSink(
+                onProgress = { phase, value, fraction ->
+                    onProgress(SpeedtestProgress(SpeedtestPhase.fromCode(phase), value, fraction, chosenServer, chosenVia))
+                },
+                onServer = { raw ->
+                    runCatching {
+                        val obj = Json.parseToJsonElement(raw).jsonObject
+                        chosenServer = parseSpeedtestServer(obj["server"] as? JsonObject)
+                        chosenVia = obj["via"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        onProgress(SpeedtestProgress(SpeedtestPhase.PING, 0.0, 0.0, chosenServer, chosenVia))
+                    }
+                },
+            )
+            val rawReport = Native.speedtest(VeilCore.activeService(), configStr, server.id, tune, sink)
+            parseSpeedtestReport(Json.parseToJsonElement(rawReport).jsonObject)
+        }
+    }
+
+    override fun cancelSpeedtest() {
+        if (Native.available) Native.speedtestCancel()
+    }
+
+    override suspend fun detectCountries(
+        servers: List<ProxyConfig>,
+        options: TunnelOptions,
+        timeoutMs: Int,
+    ): Map<String, String> = withContext(Dispatchers.IO) {
+        if (servers.isEmpty() || !Native.available) return@withContext emptyMap()
+        VeilCore.initialize()
+        val effective = options.forProbe()
+        val valid = mutableListOf<ProxyConfig>()
+        val profiles = buildJsonArray {
+            for (server in servers) {
+                val input = runCatching { server.coreInput() }.getOrNull() ?: continue
+                add(input)
+                valid += server
+            }
+        }
+        if (valid.isEmpty()) return@withContext emptyMap()
+        val names = buildJsonArray { valid.forEach { add(it.id) } }
+        val tune = buildCoreTuneJson(effective, includeFragment = true).toString()
+        runCatching {
+            val raw = Native.countries(
+                VeilCore.activeService(),
+                profiles.toString(),
+                names.toString(),
+                8,
+                timeoutMs,
+                tune,
+            )
+            val obj = Json.parseToJsonElement(raw).jsonObject
+            obj.mapValues { (_, v) -> v.jsonPrimitive.contentOrNull.orEmpty() }.filterValues { it.isNotEmpty() }
+        }.getOrDefault(emptyMap())
+    }
+
+    override suspend fun checkServices(
+        server: ProxyConfig,
+        options: TunnelOptions,
+        timeoutMs: Int,
+    ): Map<String, ServiceAccess> = withContext(Dispatchers.IO) {
+        if (!Native.available) return@withContext emptyMap()
+        VeilCore.initialize()
+        val input = runCatching { server.coreInput() }.getOrNull() ?: return@withContext emptyMap()
+        val configStr = if (input is JsonPrimitive) input.content else input.toString()
+        val tune = buildCoreTuneJson(options.forProbe(), excludeServerId = server.id, includeFragment = true).toString()
+        runCatching {
+            val raw = Native.services(VeilCore.activeService(), configStr, server.id, timeoutMs, tune)
+            Json.parseToJsonElement(raw).jsonObject.mapValues { (_, v) ->
+                ServiceAccess.fromWire(v.jsonPrimitive.contentOrNull)
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    override suspend fun resolveHost(name: String): String? = withContext(Dispatchers.IO) {
+        VeilCore.resolveHost(name.trim())
+    }
+
+    override suspend fun inspectRouting(server: ProxyConfig, options: TunnelOptions): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            check(Native.available) { "veil-core unavailable" }
+            VeilCore.initialize()
+            val config = tunnelConfig.build(server, options)
+            val opts = buildJsonObject {
+                put("geoDir", geoDirectory)
+                put("ipv4Only", !options.ipv6)
+                val chain = options.chainServer?.takeIf { it.id != server.id }
+                if (chain != null) {
+                    val input = chain.coreInput()
+                    put("chain", buildJsonObject {
+                        put("config", if (input is JsonPrimitive) input.content else input.toString())
+                        put("profile", chain.id)
+                    })
+                }
+            }.toString()
+            Native.routing(config, server.id, opts)
+        }
+    }
+
     override suspend fun pingBatch(
         servers: List<ProxyConfig>,
         mode: PingMode,
@@ -147,9 +283,7 @@ class AndroidVpnController(
         val profiles = buildJsonArray {
             for (server in servers) {
                 val config = try {
-                    if (effective.fragment && server.rawConfigJson == null) {
-                        Json.parseToJsonElement(tunnelConfig.build(server, effective))
-                    } else server.coreInput()
+                    server.coreInput()
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -175,6 +309,7 @@ class AndroidVpnController(
             val sink = NativePingSink { id, ms ->
                 if (reported.add(id)) report(id, ms)
             }
+            val tune = buildCoreTuneJson(effective, includeFragment = true).toString()
             runCatching {
                 Native.ping(
                     VeilCore.activeService(),
@@ -185,7 +320,7 @@ class AndroidVpnController(
                     timeoutMs,
                     sink,
                     url,
-                    "{}",
+                    tune,
                 )
             }
         }
@@ -207,23 +342,30 @@ class AndroidVpnController(
     override suspend fun reconnect(server: ProxyConfig, options: TunnelOptions): Result<Unit> =
         runCatching {
             val config = tunnelConfig.build(server, options)
+            val bootstrap = withContext(Dispatchers.IO) {
+                VeilCore.bootstrapHosts(collectBootstrapHostnames(server, options), options.serverDns)
+            }
 
             if (_status.value.let { it.isConnected || it.isPaused }) {
                 val settings = settingsStore.load()
                 VeilVpnService.reload(
-                    activity.applicationContext,
-                    config,
-                    server.name,
+                    context = activity.applicationContext,
+                    configJson = config,
+                    serverId = server.id,
+                    serverName = server.name,
                     subscriptionUrls = options.subscriptionUrlsFor(server),
+                    options = options,
                     splitMode = settings.splitMode,
                     splitPackages = settings.splitPackages,
+                    bootstrapHostsJson = bootstrap,
                 )
             } else {
-                if (!ensurePermission()) error("Разрешение на VPN не выдано")
+                if (!options.proxyOnly && !ensurePermission()) error("Разрешение на VPN не выдано")
                 val settings = settingsStore.load()
                 VeilVpnService.start(
                     context = activity.applicationContext,
                     configJson = config,
+                    serverId = server.id,
                     serverName = server.name,
                     subscriptionUrls = options.subscriptionUrlsFor(server),
                     options = options,
@@ -231,6 +373,7 @@ class AndroidVpnController(
                     splitMode = settings.splitMode,
                     splitPackages = settings.splitPackages,
                     liveNotification = settings.liveNotification,
+                    bootstrapHostsJson = bootstrap,
                 )
             }
         }
@@ -351,6 +494,19 @@ internal class NativePingSink(private val onResult: (id: String, ms: Int?) -> Un
     }
 }
 
+internal class NativeSpeedtestSink(
+    private val onProgress: (phase: Int, value: Double, fraction: Double) -> Unit,
+    private val onServer: (json: String) -> Unit,
+) {
+    fun progress(phase: Int, value: Double, fraction: Double) {
+        onProgress(phase, value, fraction)
+    }
+
+    fun server(json: String) {
+        onServer(json)
+    }
+}
+
 class AndroidLogProvider(private val file: java.io.File) : LogProvider {
     override val path: String get() = file.absolutePath
 
@@ -448,6 +604,47 @@ class AndroidContainer(activity: ComponentActivity) : AppContainer {
             VeilCore.initialize()
             val input = node.coreInput()
             Native.validate(if (input is JsonPrimitive) input.content else input.toString(), geoDir)
+        }
+    }
+
+    override suspend fun importCoreRules(text: String): Result<ImportedCoreRules>? {
+        if (!Native.available) return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                VeilCore.initialize()
+                val raw = Native.importRules(text)
+                val obj = Json.parseToJsonElement(raw).jsonObject
+                val rulesText = obj["rules"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val skipped = (obj["skipped"] as? JsonArray)
+                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                    .orEmpty()
+                ImportedCoreRules(
+                    rules = parseCoreRulesText(rulesText, prefixName = "Happ"),
+                    skipped = skipped,
+                    rawText = rulesText,
+                )
+            }
+        }
+    }
+
+    override suspend fun smartCoreRules(): Result<List<RoutingRule>>? {
+        if (!Native.available) return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                VeilCore.initialize()
+                val obj = Json.parseToJsonElement(Native.smartRules()).jsonObject
+                parseSmartRulesJson(obj)
+            }
+        }
+    }
+
+    override suspend fun describeProfile(text: String): Result<String>? {
+        if (!Native.available) return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                VeilCore.initialize()
+                Native.describe(text)
+            }
         }
     }
     override val logs: LogProvider = AndroidLogProvider(java.io.File(logPath))

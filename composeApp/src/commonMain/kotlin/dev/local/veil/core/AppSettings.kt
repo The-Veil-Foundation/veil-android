@@ -110,6 +110,17 @@ data class AppSettings(
 
     val fragment: Boolean = false,
 
+    val fakeDns: Boolean = false,
+    val tcpStack: TcpStack = TcpStack.USER,
+    val serverDns: ServerDnsMode = ServerDnsMode.AUTO,
+    val customServerDns: String = "",
+    val chainServerId: String? = null,
+    val proxyOnly: Boolean = false,
+    val proxyPort: Int = 10808,
+    val keepalive: Boolean = false,
+    val balancerBackgroundProbes: Boolean = false,
+    val proxyHosts: List<String> = emptyList(),
+
     val bypassRu: Boolean = false,
 
     val language: AppLanguage = AppLanguage.SYSTEM,
@@ -169,6 +180,14 @@ data class AppSettings(
     val effectiveUserAgent: String
         get() = effectiveUserAgent(userAgent)
 
+    val effectiveServerDns: String
+        get() = if (serverDns == ServerDnsMode.CUSTOM) {
+            val clean = customServerDns.trim()
+            if (clean.isNotEmpty()) "custom:$clean" else ServerDnsMode.AUTO.wire
+        } else {
+            serverDns.wire
+        }
+
     fun migrated(): AppSettings {
 
         if (userAgent in LEGACY_DEFAULT_USER_AGENTS) return copy(userAgent = "").migrated()
@@ -210,6 +229,20 @@ data class AppSettings(
             communityLists = communityLists,
             communityListTarget = communityListTarget,
             dns = dnsSettings,
+            fragment = fragment,
+            fakeDns = fakeDns,
+            tcpStack = tcpStack,
+            serverDns = effectiveServerDns,
+            chainServerId = chainServerId,
+            proxyOnly = proxyOnly,
+            proxyPort = proxyPort,
+            keepalive = keepalive,
+            balancerBackgroundProbes = balancerBackgroundProbes,
+            proxyHosts = proxyHosts,
+            ipv6 = ipv6,
+            mtu = mtu,
+            dnsServers = dns,
+            logLevel = logLevel,
         )
 
     fun toTunnelOptions(
@@ -220,6 +253,7 @@ data class AppSettings(
         geoAvailable: Boolean = false,
     ): TunnelOptions {
         val members = group?.members(servers).orEmpty()
+        val chainServer = chainServerId?.let { id -> servers.firstOrNull { it.id == id && it.isUsable } }
         return TunnelOptions(
             mtu = mtu,
             ipv6 = ipv6,
@@ -227,6 +261,15 @@ data class AppSettings(
             logFile = logFile,
             dnsServers = dns,
             fragment = fragment,
+            fakeDns = fakeDns,
+            tcpStack = tcpStack,
+            serverDns = effectiveServerDns,
+            chainServer = chainServer,
+            proxyOnly = proxyOnly,
+            proxyPort = proxyPort.coerceIn(1024, 65535),
+            keepalive = keepalive,
+            balancerBackgroundProbes = balancerBackgroundProbes,
+            proxyHosts = proxyHosts,
 
             rules = withTunnelExcludes(effectiveRoutingRules(communityRules)),
             dnsSettings = dnsSettings,
@@ -265,6 +308,20 @@ data class RoutingFingerprint(
     val communityLists: List<String>,
     val communityListTarget: RuleTarget,
     val dns: DnsSettings,
+    val fragment: Boolean = false,
+    val fakeDns: Boolean = false,
+    val tcpStack: TcpStack = TcpStack.USER,
+    val serverDns: String = ServerDnsMode.AUTO.wire,
+    val chainServerId: String? = null,
+    val proxyOnly: Boolean = false,
+    val proxyPort: Int = 10808,
+    val keepalive: Boolean = false,
+    val balancerBackgroundProbes: Boolean = false,
+    val proxyHosts: List<String> = emptyList(),
+    val ipv6: Boolean = true,
+    val mtu: Int = 1500,
+    val dnsServers: List<String> = listOf("1.1.1.1", "1.0.0.1"),
+    val logLevel: String = "warning",
 )
 
 @Serializable

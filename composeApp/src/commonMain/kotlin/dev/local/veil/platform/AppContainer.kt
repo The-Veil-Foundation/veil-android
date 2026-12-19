@@ -2,9 +2,14 @@ package dev.local.veil.platform
 
 import dev.local.veil.core.AppSettings
 import dev.local.veil.core.GeoAssetSource
+import dev.local.veil.core.ImportedCoreRules
 import dev.local.veil.core.PingMode
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.ProxyPingRequest
+import dev.local.veil.core.RoutingRule
+import dev.local.veil.core.ServiceAccess
+import dev.local.veil.core.SpeedtestProgress
+import dev.local.veil.core.SpeedtestReport
 import dev.local.veil.core.Subscription
 import dev.local.veil.core.TunnelOptions
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +28,8 @@ data class VpnStatus(
     val downlinkSpeed: Long = 0,
     val connectedSince: Long = 0,
     val profileSubscriptionUrls: Set<String> = emptySet(),
+    val serverFailing: Boolean = false,
+    val proxyEndpoint: String? = null,
 ) {
     val isConnected: Boolean get() = phase == VpnPhase.CONNECTED
     val isPaused: Boolean get() = phase == VpnPhase.PAUSED
@@ -59,6 +66,33 @@ interface VpnController {
     }
 
     fun cancelPing() {}
+
+    fun setCoreEnglish(english: Boolean) {}
+
+    suspend fun runSpeedtest(
+        server: ProxyConfig,
+        options: TunnelOptions,
+        onProgress: (SpeedtestProgress) -> Unit = {},
+    ): Result<SpeedtestReport> = Result.failure(UnsupportedOperationException("Speedtest requires veil-core"))
+
+    fun cancelSpeedtest() {}
+
+    suspend fun detectCountries(
+        servers: List<ProxyConfig>,
+        options: TunnelOptions,
+        timeoutMs: Int = 6000,
+    ): Map<String, String> = emptyMap()
+
+    suspend fun checkServices(
+        server: ProxyConfig,
+        options: TunnelOptions,
+        timeoutMs: Int = 10_000,
+    ): Map<String, ServiceAccess> = emptyMap()
+
+    suspend fun resolveHost(name: String): String? = null
+
+    suspend fun inspectRouting(server: ProxyConfig, options: TunnelOptions): Result<String> =
+        Result.failure(UnsupportedOperationException("Routing inspection requires veil-core"))
 
     suspend fun connect(server: ProxyConfig, options: TunnelOptions): Result<Unit>
     suspend fun disconnect()
@@ -173,4 +207,10 @@ interface AppContainer {
     val transfer: TransferService get() = NoTransferService
 
     suspend fun checkNodeConfig(node: ProxyConfig): Result<Unit>? = null
+
+    suspend fun importCoreRules(text: String): Result<ImportedCoreRules>? = null
+
+    suspend fun smartCoreRules(): Result<List<RoutingRule>>? = null
+
+    suspend fun describeProfile(text: String): Result<String>? = null
 }

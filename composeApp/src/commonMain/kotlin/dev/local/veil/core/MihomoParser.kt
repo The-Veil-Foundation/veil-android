@@ -107,6 +107,11 @@ object MihomoParser {
             "vmess" -> ProxyProtocol.VMESS
             "trojan" -> ProxyProtocol.TROJAN
             "ss", "shadowsocks" -> ProxyProtocol.SHADOWSOCKS
+            "hysteria2", "hy2" -> ProxyProtocol.HYSTERIA2
+            "tuic" -> ProxyProtocol.TUIC
+            "anytls" -> ProxyProtocol.ANYTLS
+            "socks5", "socks" -> ProxyProtocol.SOCKS
+            "http" -> ProxyProtocol.HTTP
             else -> return null
         }
 
@@ -118,11 +123,13 @@ object MihomoParser {
             "grpc" -> TransportNetwork.GRPC
             "http", "h2" -> TransportNetwork.HTTP
             "xhttp" -> TransportNetwork.XHTTP
+            "httpupgrade" -> TransportNetwork.HTTPUPGRADE
             else -> TransportNetwork.TCP
         }
 
         val reality = raw.keys.any { it.startsWith("reality-opts.") }
-        val tls = raw["tls"]?.equals("true", ignoreCase = true) == true || reality
+        val tls = raw["tls"]?.equals("true", ignoreCase = true) == true || reality ||
+            proto in setOf(ProxyProtocol.HYSTERIA2, ProxyProtocol.TUIC, ProxyProtocol.ANYTLS)
         val security = when {
             reality -> StreamSecurity.REALITY
             tls -> StreamSecurity.TLS
@@ -139,8 +146,10 @@ object MihomoParser {
             address = server,
             port = port,
             uuid = raw["uuid"] ?: raw["password"].takeIf { proto == ProxyProtocol.VMESS },
+            username = raw["username"],
             password = when (proto) {
-                ProxyProtocol.TROJAN, ProxyProtocol.SHADOWSOCKS -> raw["password"]
+                ProxyProtocol.TROJAN, ProxyProtocol.SHADOWSOCKS, ProxyProtocol.HYSTERIA2,
+                ProxyProtocol.TUIC, ProxyProtocol.ANYTLS, ProxyProtocol.SOCKS, ProxyProtocol.HTTP -> raw["password"]
                 else -> null
             },
             method = raw["cipher"],

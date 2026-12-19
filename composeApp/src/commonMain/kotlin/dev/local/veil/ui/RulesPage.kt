@@ -32,6 +32,7 @@ internal fun RulesPage(state: VeilState, modifier: Modifier, onBack: () -> Unit)
     var editing by remember { mutableStateOf<RoutingRule?>(null) }
     var creating by remember { mutableStateOf<RoutingRule?>(null) }
     var templates by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
 
     fun save(rules: List<RoutingRule>) = state.saveRouting(settings.routingPreset, rules, settings.blockAds)
 
@@ -98,7 +99,35 @@ internal fun RulesPage(state: VeilState, modifier: Modifier, onBack: () -> Unit)
         Spacer(Modifier.height(8.dp))
         AddButton(text = tr("Добавить правило", "Add rule")) { creating = RoutingRule() }
         AddButton(text = tr("Из шаблона", "From template")) { templates = true }
+        if (state.coreAvailable) {
+            AddButton(text = tr("Импорт из Happ / JSON", "Import from Happ / JSON")) { importing = true }
+        }
         Spacer(Modifier.height(20.dp))
+    }
+
+    if (importing) {
+        var input by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { importing = false },
+            title = { Text(tr("Импорт правил", "Import rules"), fontWeight = FontWeight.SemiBold) },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    label = { Text(tr("Ссылка happ://routing/... или JSON", "happ://routing/... link or JSON")) },
+                    minLines = 3,
+                    maxLines = 6,
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = input.isNotBlank(), onClick = {
+                    state.tools.importHappRules(input) { importing = false }
+                }) { Text(tr("Импортировать", "Import")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { importing = false }) { Text(tr("Отмена", "Cancel")) }
+            },
+        )
     }
 
     if (templates) {
@@ -112,6 +141,12 @@ internal fun RulesPage(state: VeilState, modifier: Modifier, onBack: () -> Unit)
                             templates = false
                             creating = template.rule()
                         }) { Text(template.title()) }
+                    }
+                    if (state.coreAvailable) {
+                        TextButton(onClick = {
+                            templates = false
+                            state.tools.importSmartRules()
+                        }) { Text(tr("Умные правила ядра (RU)", "Core smart rules (RU)")) }
                     }
                 }
             },

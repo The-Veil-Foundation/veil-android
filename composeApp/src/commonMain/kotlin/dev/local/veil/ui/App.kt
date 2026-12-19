@@ -118,6 +118,14 @@ fun App(container: AppContainer) {
     LaunchedEffect(incoming) {
         dev.local.veil.core.IncomingLinks.take()?.let { state.addInput(it) }
     }
+    LaunchedEffect(status.serverFailing) {
+        if (status.serverFailing) {
+            state.showBulletin(
+                tr("Сервер не отвечает — попробуйте переключить узел", "Server is failing — try switching nodes"),
+                BulletinKind.ERROR,
+            )
+        }
+    }
     var showSplit by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
 
@@ -493,6 +501,7 @@ fun App(container: AppContainer) {
                 ) { addSheet() }
             }
         }
+        CoreToolsDialogs(state)
         }
     }
     }

@@ -59,9 +59,15 @@ class VeilState(
     internal val community = CommunityState(container, scope, notify, { settings }, ::saveSettings, ::applyRouting)
     internal val ping = PingState(container, scope, notify, { settings }, ::saveSettings, { servers }, { tunnelOptions() })
     internal val updates = UpdateState(container, scope, notify)
+    internal val tools = CoreToolsState(container, scope, notify, { settings }, ::saveSettings, { tunnelOptions() })
+
+    private fun syncCoreLanguage(language: dev.local.veil.core.AppLanguage) {
+        val effective = if (language == dev.local.veil.core.AppLanguage.SYSTEM) systemLanguage() else language
+        container.vpn.setCoreEnglish(effective != dev.local.veil.core.AppLanguage.RU)
+    }
 
     init {
-
+        syncCoreLanguage(settings.language)
         container.subscriptions.userAgent = settings.userAgent
         scope.launch(Dispatchers.IO) {
 
@@ -231,9 +237,11 @@ class VeilState(
     fun saveSettings(next: AppSettings) {
         dev.local.veil.core.AppLog.event("Settings saved")
         val routingChanged = settings.routingFingerprint != next.routingFingerprint
+        val languageChanged = settings.language != next.language
         settings = next
         container.settings.save(next)
         container.subscriptions.userAgent = next.userAgent
+        if (languageChanged) syncCoreLanguage(next.language)
         ensureGeo()
         if (routingChanged) applyRouting()
     }
