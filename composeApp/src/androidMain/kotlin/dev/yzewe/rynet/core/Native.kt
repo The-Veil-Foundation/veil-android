@@ -18,5 +18,5 @@ internal object Native {
     @JvmStatic external fun flushLog()
     @JvmStatic external fun total(uplink: Boolean): Long
     @JvmStatic external fun sharing(handle: Long, fd: Int, address: String, port: Int, password: String)
-    @JvmStatic external fun outbound(json: String, tag: String): String
+    @JvmStatic external fun details(text: String, remarks: String): String
 }

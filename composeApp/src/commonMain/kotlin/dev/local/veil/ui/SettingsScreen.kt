@@ -125,7 +125,7 @@ private fun SettingsIndex(state: VeilState, status: VpnStatus, onPage: (Settings
     SegmentedGroup(rows = listOf(
         entry(SettingsPage.DEVICE, tr("ID устройства", "Device ID")),
         entry(SettingsPage.DIAGNOSTICS, tr("Туннель: ${status.phase.label}", "Tunnel: ${status.phase.label}")),
-        entry(SettingsPage.ABOUT, "Veil ${state.appVersion}"),
+        entry(SettingsPage.ABOUT, "Veil ${state.updates.appVersion}"),
     ))
 }
 
@@ -478,7 +478,7 @@ internal fun SettingsScreen(
                                     title = tr("Поделиться диагностикой", "Share diagnostics"),
                                     subtitle = tr("Без адресов, ссылок, ключей и логов", "No addresses, links, keys or logs"),
                                     onClick = {
-                                        state.share("Veil ${state.appVersion}\n" + dev.local.veil.core.diagnosticSummary(state.servers, state.subscriptions.size))
+                                        state.share("Veil ${state.updates.appVersion}\n" + dev.local.veil.core.diagnosticSummary(state.servers, state.subscriptions.size))
                                     },
                                     icon = AppIcons.Document,
                                 )
@@ -511,8 +511,8 @@ internal fun SettingsScreen(
                             {
                                 SegmentAction(
                                     title = tr("Проверить обновления", "Check for updates"),
-                                    subtitle = tr("Версия ${state.appVersion} · GitHub Releases", "Version ${state.appVersion} · GitHub Releases"),
-                                    onClick = { state.checkUpdates() },
+                                    subtitle = tr("Версия ${state.updates.appVersion} · GitHub Releases", "Version ${state.updates.appVersion} · GitHub Releases"),
+                                    onClick = { state.updates.checkUpdates() },
                                     icon = AppIcons.Update,
                                 )
                             },
@@ -576,7 +576,7 @@ internal fun SettingsScreen(
             title = { Text("Veil", fontWeight = FontWeight.Black) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(tr("Версия ${state.appVersion}", "Version ${state.appVersion}"), style = MaterialTheme.typography.bodyMedium)
+                    Text(tr("Версия ${state.updates.appVersion}", "Version ${state.updates.appVersion}"), style = MaterialTheme.typography.bodyMedium)
                     Text(
                         tr("Узлов: ${state.servers.size} · подписок: ${state.subscriptions.size}", "Servers: ${state.servers.size} · subscriptions: ${state.subscriptions.size}"),
                         style = MaterialTheme.typography.bodyMedium,
@@ -591,7 +591,7 @@ internal fun SettingsScreen(
                 TextButton(onClick = { showAbout = false }) { Text(tr("Закрыть", "Close")) }
             },
             dismissButton = {
-                TextButton(onClick = { state.openSource() }) { Text(tr("Исходный код", "Source code")) }
+                TextButton(onClick = { state.updates.openSource() }) { Text(tr("Исходный код", "Source code")) }
             },
         )
     }

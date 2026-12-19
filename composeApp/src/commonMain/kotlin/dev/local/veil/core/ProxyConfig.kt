@@ -16,9 +16,6 @@ enum class ProxyProtocol(val wire: String) {
     @SerialName("anytls") ANYTLS("anytls"),
     ;
 
-    val xraySupported: Boolean
-        get() = this != HYSTERIA2 && this != TUIC && this != ANYTLS
-
     companion object {
         fun fromWire(value: String): ProxyProtocol? = entries.firstOrNull { it.wire == value.lowercase() }
     }
@@ -125,7 +122,8 @@ data class ProxyConfig(
         get() = allowedIPs.isNullOrEmpty() ||
             (allowedIPs.any { it.trim() == "0.0.0.0/0" } && allowedIPs.any { it.trim() == "::/0" })
 
-    val isUsable: Boolean get() = xrayCompatible || singboxCompatible
+    val isUsable: Boolean get() = network != TransportNetwork.XHTTP ||
+        proto !in setOf(ProxyProtocol.HYSTERIA2, ProxyProtocol.TUIC, ProxyProtocol.ANYTLS)
 
     val isPlaceholder: Boolean
         get() = address.trim().lowercase() in PLACEHOLDER_HOSTS || port <= 0

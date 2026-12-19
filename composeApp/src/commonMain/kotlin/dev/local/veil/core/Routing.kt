@@ -33,12 +33,6 @@ data class RuleTarget(
         TargetKind.GROUP -> ProfileTags.group(id.orEmpty())
     }
 
-    fun xrayTag(): String = when (kind) {
-        TargetKind.DIRECT -> "direct"
-        TargetKind.BLOCK -> "block"
-        else -> "proxy"
-    }
-
     val needsProfile: Boolean
         get() = (kind == TargetKind.SERVER || kind == TargetKind.GROUP) && !id.isNullOrBlank()
 
@@ -107,39 +101,20 @@ data class RoutingRule(
 
     internal val hasUnsupportedVeilMatcher: Boolean
         get() = invert || ruleSets.isNotEmpty() || clashMode.isNotBlank() ||
-            (direction == RuleDirection.SOURCE && (ips.isNotEmpty() || port.isNotBlank()))
+            (direction == RuleDirection.SOURCE && ips.isNotEmpty())
 
     internal fun veilRule(tag: String, balancer: Boolean): JsonObject? {
         if (!enabled || !hasMatcher) return null
         require(!hasUnsupportedVeilMatcher) {
-            "veil-core: проверьте правило «$name» (адрес или порт источника, инверсия, rule-set, Clash mode)"
+            "veil-core: проверьте правило «$name» (адрес источника, инверсия, rule-set, Clash mode)"
         }
-        val fields = copy(processNames = emptyList(), protocols = emptyList()).xrayRule(tag, balancer)
-        require(port.isBlank() || fields != null) { "veil-core: недопустимый порт в правиле «$name»" }
+        val portRange = MatcherSyntax.corePorts(port)
+        require(port.isBlank() || portRange != null) { "veil-core: недопустимый порт в правиле «$name»" }
         return buildJsonObject {
             put("type", "field")
             put(if (balancer) "balancerTag" else "outboundTag", tag)
-            fields?.forEach { (key, value) -> put(key, value) }
             if (processNames.isNotEmpty()) putJsonArray("processName") { processNames.forEach { add(it) } }
             if (protocols.isNotEmpty()) putJsonArray("protocol") { protocols.forEach { add(it) } }
-        }
-    }
-
-    fun xrayRule(
-        outboundTag: String = target.xrayTag(),
-        balancer: Boolean = false,
-    ): JsonObject? {
-        if (!enabled || needsProcessMatching || invert) return null
-        val xrayPort = port.takeIf { it.isNotBlank() }?.let { MatcherSyntax.xrayPorts(it) }
-        if (port.isNotBlank() && xrayPort == null) return null
-        val matchesSomething = domains.isNotEmpty() || ips.isNotEmpty() ||
-            xrayPort != null || network.isNotBlank()
-        if (!matchesSomething) return null
-
-        if (protocols.isNotEmpty() || ruleSets.isNotEmpty() || clashMode.isNotBlank()) return null
-        return buildJsonObject {
-            put("type", "field")
-            put(if (balancer) "balancerTag" else "outboundTag", outboundTag)
             if (domains.isNotEmpty()) {
                 putJsonArray("domain") { domains.forEach { add(it) } }
             }
@@ -148,8 +123,8 @@ data class RoutingRule(
                     ips.forEach { add(it) }
                 }
             }
-            if (xrayPort != null) {
-                put(if (direction == RuleDirection.SOURCE) "sourcePort" else "port", xrayPort)
+            if (portRange != null) {
+                put(if (direction == RuleDirection.SOURCE) "sourcePort" else "port", portRange)
             }
             if (network.isNotBlank()) put("network", network)
         }

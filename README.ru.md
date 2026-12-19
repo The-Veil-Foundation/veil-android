@@ -202,7 +202,7 @@ VPN-сервис передаёт дескриптор TUN в veil-core чере
 
 ## Сборка из исходников
 
-Для сборки нужны Linux x86-64, JDK 21, Android SDK 36, NDK 29.0.14206865 и Rust с целевыми платформами Android ARMv7, ARM64 и x86-64.
+Нужны JDK 21 и Android SDK 36.
 
 ```bash
 git clone https://github.com/The-Veil-Foundation/veil-android.git && cd veil-android
@@ -210,7 +210,7 @@ git clone https://github.com/The-Veil-Foundation/veil-android.git && cd veil-and
 ./gradlew :composeApp:assembleDebug    # APK
 ```
 
-Gradle собирает ядро из закреплённого архива исходников для трёх ABI. [Подробности сборки](CoreBridge/README.md).
+Gradle загружает [библиотеки veil-core](docs/veil-core.md) для трёх ABI и проверяет SHA-256.
 
 ```bash
 ./gradlew :composeApp:desktopTest
@@ -253,32 +253,13 @@ APK. Ядро есть под `armeabi-v7a`, `arm64-v8a` и `x86_64`.
 
 </details>
 
-## Что портировано
-
-| Слой | Источник (Swift) | Статус |
-| --- | --- | --- |
-| Модель сервера | `Models/ProxyConfig.swift` | ✅ портирована |
-| Разбор ссылок | `Core/LinkParser.swift` | ✅ портирован, покрыт тестами |
-| Подписки | `Core/SubscriptionPayload.swift` | ✅ ссылки, base64, массивы Xray, `X-Hwid` |
-| Сборка Xray-конфига | `Core/XrayConfigBuilder.swift` | ✅ портирована, покрыта тестами |
-| Ядро VPN | veil-core | JNI-библиотека на Rust |
-| TUN + ядро | `Tunnel/PacketTunnelProvider.swift` | ✅ на `VpnService` |
-| UI | `App/Views/*` | ✅ серверы, подписки, настройки, раздельный туннель, логи, перенос |
-| Share-ссылки | — | ✅ `ShareLink`, обратная операция к парсеру |
-| Группы `urltest`, селекторы | — | Реализованы в обоих генераторах; простые группы Mihomo импортируются |
-| Редактор правил маршрутизации, редактор DNS | — | Реализованы; паритет между ядрами проверяется |
-| Инспектор конфига, скрытие ключей | — | Реализованы; просмотр/копирование логов маскируются, исходные файлы остаются сырыми |
-| Таблицы локализации | — | 12 вариантов; перенесено 5 460 переводов macOS, пробелы Android пока на английском |
-
-Подробнее — в [`docs/porting.md`](docs/porting.md).
-
 ## Структура проекта
 
 ```
 composeApp/
 └── src/
     ├── commonMain/kotlin/dev/local/veil/
-    │   ├── core/      ProxyConfig, LinkParser, XrayConfig, SingboxConfig, AppSettings
+    │   ├── core/      ProxyConfig, LinkParser, TunnelProfile, AppSettings
     │   ├── platform/  AppContainer, VpnController, LogProvider, UpdateService, Device
     │   └── ui/        App, экраны, компоненты, тема, анимации
     ├── androidMain/kotlin/
@@ -286,9 +267,8 @@ composeApp/
     │   └── dev/local/veil/platform/  VeilVpnService, VeilCore, AndroidUpdateService
     ├── desktopMain/   заглушки для десктопа (ядра нет)
     └── commonTest/    тесты парсера и сборки конфига
-CoreBridge/        исходники veil-core и интеграция с Android
-Scripts/           скрипт сборки ядра
-docs/              заметки о порте, инструкция по релизам
+Scripts/           загрузка ядра и упаковка APK
+docs/              интеграция veil-core, инструкция по релизам
 ```
 
 ## Другие платформы
@@ -316,4 +296,4 @@ docs/              заметки о порте, инструкция по ре�
 
 Veil для Android — свободное ПО под **GNU Affero General Public License v3.0**, см.
 [LICENSE](LICENSE); лицензия унаследована от исходного проекта.
-Архив исходников veil-core содержит лицензию GPL-3.0-or-later и сведения об авторах.
+[Исходники veil-core, лицензия и сведения об авторах](https://github.com/The-Veil-Foundation/veil-core/tree/v0.2.4).

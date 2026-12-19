@@ -30,7 +30,6 @@ class VeilRoutingTest {
             rule.copy(ruleSets = listOf("external")),
             rule.copy(clashMode = "direct"),
             rule.copy(direction = RuleDirection.SOURCE, ips = listOf("192.168.1.0/24")),
-            rule.copy(direction = RuleDirection.SOURCE, port = "443"),
             rule.copy(port = "not-a-port"),
         )) {
             assertFailsWith<IllegalArgumentException> { invalid.veilRule("direct", balancer = false) }
@@ -39,16 +38,26 @@ class VeilRoutingTest {
     }
 
     @Test
-    fun usesNativeOutboundForAdditionalProtocols() {
-        for (proto in listOf(ProxyProtocol.HYSTERIA2, ProxyProtocol.TUIC, ProxyProtocol.ANYTLS)) {
-            val server = ProxyConfig(name = "test", proto = proto, address = "example.org", port = 443)
-            val config = XrayConfig.build(server) { node, tag ->
-                assertEquals(server, node)
-                buildJsonObject { put("tag", tag); put("protocol", node.proto.wire) }
+    fun supportsSourcePort() {
+        val rule = RoutingRule(direction = RuleDirection.SOURCE, port = "1000:2000")
+        val rendered = requireNotNull(rule.veilRule("direct", false))
+        assertEquals("1000-2000", rendered.getValue("sourcePort").jsonPrimitive.content)
+        assertNull(rendered["port"])
+    }
+
+    @Test
+    fun nativeOutboundIsRetaggedWithoutLosingSettings() {
+        val server = ProxyConfig(id = "stable", name = "test", proto = ProxyProtocol.ANYTLS,
+            address = "example.org", port = 443, password = "pw")
+        val profile = TunnelProfile { node ->
+            node.coreOutbound { link, id ->
+                assertEquals("stable", id)
+                assertEquals("pw", LinkParser.parse(link).password)
+                buildJsonObject { put("json", """{"protocol":"anytls","settings":{"password":"pw"}}""") }.toString()
             }
-            val first = config.getValue("outbounds").jsonArray.first().jsonObject
-            assertEquals("proxy", first.getValue("tag").jsonPrimitive.content)
-            assertEquals(proto.wire, first.getValue("protocol").jsonPrimitive.content)
-        }
+        }.build(server)
+        val first = profile.getValue("outbounds").jsonArray.first().jsonObject
+        assertEquals("proxy", first.getValue("tag").jsonPrimitive.content)
+        assertEquals("pw", first.getValue("settings").jsonObject.getValue("password").jsonPrimitive.content)
     }
 }

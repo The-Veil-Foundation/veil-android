@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import dev.local.veil.core.coreInput
 import dev.local.veil.core.PingMode
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.ProxyPingRequest
@@ -140,18 +141,23 @@ class AndroidVpnController(
             servers.forEach { report(it.id, null) }
             return@withContext
         }
+        VeilCore.initialize()
         val effective = options.forProbe()
         val reported = HashSet<String>(servers.size)
         val profiles = buildJsonArray {
             for (server in servers) {
-                val config = try { tunnelConfig.build(server, effective) }
-                catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) {
+                val config = try {
+                    if (effective.fragment && server.rawConfigJson == null) {
+                        Json.parseToJsonElement(tunnelConfig.build(server, effective))
+                    } else server.coreInput()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
                     reported += server.id
                     report(server.id, null)
                     continue
                 }
-                add(Json.parseToJsonElement(config))
+                add(config)
             }
         }
         if (profiles.isNotEmpty()) {
@@ -439,8 +445,9 @@ class AndroidContainer(activity: ComponentActivity) : AppContainer {
     override suspend fun checkNodeConfig(node: ProxyConfig): Result<Unit>? {
         if (!Native.available) return null
         return runCatching {
-            val config = AndroidTunnelConfig(geoDir, logPath).build(node, TunnelOptions())
-            Native.validate(config, geoDir)
+            VeilCore.initialize()
+            val input = node.coreInput()
+            Native.validate(if (input is JsonPrimitive) input.content else input.toString(), geoDir)
         }
     }
     override val logs: LogProvider = AndroidLogProvider(java.io.File(logPath))

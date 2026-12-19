@@ -358,8 +358,8 @@ internal fun RuleDialog(
             if (draft.hasUnsupportedVeilMatcher) {
                 RuleHint(
                     tr(
-                        "Для подключения через veil-core уберите условия по адресу и порту источника, rule-set, Clash mode и инверсию или отключите правило.",
-                        "To connect with veil-core, remove source IP and port conditions, rule sets, Clash mode and inversion, or disable this rule.",
+                        "Для подключения через veil-core уберите условия по адресу источника, rule-set, Clash mode и инверсию или отключите правило.",
+                        "To connect with veil-core, remove source IP conditions, rule sets, Clash mode and inversion, or disable this rule.",
                     ),
                 )
             }

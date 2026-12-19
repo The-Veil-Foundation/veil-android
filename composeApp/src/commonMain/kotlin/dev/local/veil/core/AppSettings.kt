@@ -76,33 +76,6 @@ enum class Appearance {
 }
 
 @Serializable
-enum class CoreEngine {
-
-    AUTO,
-    XRAY,
-    SING_BOX,
-    ;
-
-    fun resolve(server: ProxyConfig): CoreEngine = when (this) {
-        AUTO -> if (server.xrayCompatible) XRAY else SING_BOX
-        else -> this
-    }
-
-    val label: String
-        get() = when (this) {
-            AUTO -> "Авто"
-            XRAY -> "Xray"
-            SING_BOX -> "sing-box"
-        }
-}
-
-val ProxyConfig.xrayCompatible: Boolean
-    get() = proto.xraySupported
-
-val ProxyConfig.singboxCompatible: Boolean
-    get() = proto != ProxyProtocol.WIREGUARD && network != TransportNetwork.XHTTP
-
-@Serializable
 enum class SplitMode {
 
     OFF,
@@ -118,7 +91,6 @@ data class AppSettings(
     val settingsVersion: Int = 1,
     val pingMode: PingMode = PingMode.PROXY_GET,
     val pingUrl: String = "",
-    val coreEngine: CoreEngine = CoreEngine.AUTO,
     val mtu: Int = 1500,
     val ipv6: Boolean = true,
     val dns: List<String> = listOf("1.1.1.1", "1.0.0.1"),
@@ -166,8 +138,6 @@ data class AppSettings(
 
     val customGeoipUrl: String = "",
     val customGeositeUrl: String = "",
-
-    val ruleSets: List<RuleSetRef> = emptyList(),
 
     val communityLists: List<String> = emptyList(),
 
@@ -237,7 +207,6 @@ data class AppSettings(
             blockAds = blockAds,
             customRules = customRules,
             groups = groups,
-            ruleSets = ruleSets,
             communityLists = communityLists,
             communityListTarget = communityListTarget,
             dns = dnsSettings,
@@ -249,7 +218,6 @@ data class AppSettings(
         group: ServerGroup? = null,
         communityRules: List<RoutingRule> = emptyList(),
         geoAvailable: Boolean = false,
-        clashSecret: String = "",
     ): TunnelOptions {
         val members = group?.members(servers).orEmpty()
         return TunnelOptions(
@@ -260,15 +228,12 @@ data class AppSettings(
             dnsServers = dns,
             fragment = fragment,
 
-            coreEngine = CoreEngine.AUTO,
             rules = withTunnelExcludes(effectiveRoutingRules(communityRules)),
             dnsSettings = dnsSettings,
             balancerMembers = if (group?.kind == GroupKind.URLTEST) members else emptyList(),
             geoAvailable = geoAvailable,
             servers = servers,
             groups = groups,
-            ruleSets = ruleSets,
-            clashSecret = clashSecret,
         )
     }
 }
@@ -297,7 +262,6 @@ data class RoutingFingerprint(
     val blockAds: Boolean,
     val customRules: List<RoutingRule>,
     val groups: List<ServerGroup>,
-    val ruleSets: List<RuleSetRef>,
     val communityLists: List<String>,
     val communityListTarget: RuleTarget,
     val dns: DnsSettings,

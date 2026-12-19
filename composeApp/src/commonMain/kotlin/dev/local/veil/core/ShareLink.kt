@@ -1,7 +1,6 @@
 package dev.local.veil.core
 
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.*
 
 object ShareLink {
 
@@ -12,7 +11,35 @@ object ShareLink {
             ProxyProtocol.VMESS -> vmess(cfg)
             ProxyProtocol.TROJAN -> trojan(cfg)
             ProxyProtocol.SHADOWSOCKS -> shadowsocks(cfg)
-            else -> null
+            ProxyProtocol.WIREGUARD -> {
+                val key = cfg.privateKey ?: return null
+                val q = query(
+                    "public_key" to (cfg.peerPublicKey ?: return null),
+                    "pre_shared_key" to cfg.presharedKey,
+                    "address" to cfg.localAddresses?.joinToString(","),
+                    "allowed_ips" to cfg.allowedIPs?.joinToString(","),
+                    "reserved" to cfg.reserved?.joinToString(","),
+                    "mtu" to cfg.mtu?.toString(),
+                )
+                "wireguard://${pct(key)}@${hostPart(cfg.address)}:${cfg.port}?$q#${pct(cfg.name)}"
+            }
+            ProxyProtocol.HYSTERIA2, ProxyProtocol.TUIC, ProxyProtocol.ANYTLS -> {
+                val password = cfg.password ?: return null
+                val user = if (cfg.proto == ProxyProtocol.TUIC) "${cfg.uuid ?: return null}:$password" else password
+                val q = query(
+                    "sni" to cfg.sni,
+                    "alpn" to cfg.alpn?.joinToString(","),
+                    "fp" to cfg.fingerprint,
+                    "insecure" to if (cfg.allowInsecure) "1" else null,
+                    "obfs" to cfg.obfs,
+                    "obfs-password" to cfg.obfsPassword,
+                    "upmbps" to cfg.upMbps?.toString(),
+                    "downmbps" to cfg.downMbps?.toString(),
+                    "congestion_control" to cfg.congestionControl,
+                    "udp_relay_mode" to cfg.udpRelayMode,
+                )
+                "${cfg.proto.wire}://${pct(user)}@${hostPart(cfg.address)}:${cfg.port}?$q#${pct(cfg.name)}"
+            }
         }
     }
 
@@ -42,7 +69,12 @@ object ShareLink {
             put("id", id)
             put("aid", (cfg.alterId ?: 0).toString())
             put("net", cfg.network.wire)
-            put("type", "none")
+            put("type", cfg.xhttpMode ?: "none")
+            cfg.fingerprint?.let { put("fp", it) }
+            cfg.publicKey?.let { put("pbk", it) }
+            cfg.shortId?.let { put("sid", it) }
+            if (cfg.allowInsecure) put("allowInsecure", "1")
+            extra(cfg)?.let { put("extra", it) }
             put("host", cfg.host.orEmpty())
             put("path", cfg.path ?: cfg.serviceName ?: "")
             put(
@@ -66,6 +98,12 @@ object ShareLink {
         return "ss://$userInfo@${hostPart(cfg.address)}:${cfg.port}#${pct(cfg.name)}"
     }
 
+    private fun extra(cfg: ProxyConfig): String? {
+        val padding = cfg.xPaddingBytes ?: return cfg.xhttpExtra
+        val extra = cfg.xhttpExtra?.let { Json.parseToJsonElement(it).jsonObject }.orEmpty()
+        return JsonObject(mapOf("xPaddingBytes" to JsonPrimitive(padding)) + extra).toString()
+    }
+
     private fun streamParams(cfg: ProxyConfig): Array<Pair<String, String?>> = arrayOf(
         "type" to cfg.network.wire,
         "security" to cfg.security.wire,
@@ -80,7 +118,7 @@ object ShareLink {
         "host" to cfg.host,
         "serviceName" to cfg.serviceName,
         "mode" to cfg.xhttpMode,
-        "extra" to cfg.xhttpExtra,
+        "extra" to extra(cfg),
     )
 
     private fun query(vararg pairs: Pair<String, String?>): String =

@@ -438,7 +438,7 @@ fun ServerActionsSheet(
     LaunchedEffect(sheetGone, editingConfig) {
         if (sheetGone && !editingConfig) onDismiss()
     }
-    val ping = state.pings[server.id]
+    val ping = state.ping.pings[server.id]
     val endpoint = if (server.balanced > 1) {
         tr("авто из ${server.balanced} транспортов", "auto from ${server.balanced} transports")
     } else {

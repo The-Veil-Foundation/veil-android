@@ -198,7 +198,7 @@ The VPN service passes its TUN descriptor to veil-core through JNI. The core pro
 
 ## Build from source
 
-Requires Linux x86-64, JDK 21, Android SDK 36, NDK 29.0.14206865 and Rust with the ARMv7, ARM64 and x86-64 Android targets.
+Requires JDK 21 and Android SDK 36.
 
 ```bash
 git clone https://github.com/The-Veil-Foundation/veil-android.git && cd veil-android
@@ -206,7 +206,7 @@ git clone https://github.com/The-Veil-Foundation/veil-android.git && cd veil-and
 ./gradlew :composeApp:assembleDebug    # APK
 ```
 
-Gradle builds the pinned Rust source for all three ABIs. [Native build details](CoreBridge/README.md).
+Gradle downloads [veil-core libraries](docs/veil-core.md) for all three ABIs and verifies SHA-256.
 
 ```bash
 ./gradlew :composeApp:desktopTest
@@ -249,32 +249,13 @@ version, not raw logs, profiles, URLs or device IDs.
 
 </details>
 
-## Porting status
-
-| Layer | Source (Swift) | Status |
-| --- | --- | --- |
-| Server model | `Models/ProxyConfig.swift` | ✅ ported |
-| Link parsing | `Core/LinkParser.swift` | ✅ ported, tested |
-| Subscriptions | `Core/SubscriptionPayload.swift` | ✅ links, base64, Xray arrays, `X-Hwid` |
-| Xray config builder | `Core/XrayConfigBuilder.swift` | ✅ ported, tested |
-| VPN runtime | veil-core | Rust Android binding |
-| TUN + core | `Tunnel/PacketTunnelProvider.swift` | ✅ on `VpnService` |
-| UI | `App/Views/*` | ✅ servers, subscriptions, settings, split tunnel, logs, transfer |
-| Share links | — | ✅ `ShareLink`, inverse of the parser |
-| `urltest` groups, selectors | — | Implemented in both builders; simple Mihomo groups imported |
-| Routing rules editor, DNS editor | — | Implemented; cross-engine parity still under review |
-| Config inspector, hidden keys | — | Implemented; viewed/copied logs masked, original files remain raw |
-| Localization tables | — | 12 choices; 5,460 macOS translations imported, Android-specific gaps fall back to English |
-
-More in [`docs/porting.md`](docs/porting.md).
-
 ## Project layout
 
 ```
 composeApp/
 └── src/
     ├── commonMain/kotlin/dev/local/veil/
-    │   ├── core/      ProxyConfig, LinkParser, XrayConfig, SingboxConfig, AppSettings
+    │   ├── core/      ProxyConfig, LinkParser, TunnelProfile, AppSettings
     │   ├── platform/  AppContainer, VpnController, LogProvider, UpdateService, Device
     │   └── ui/        App, screens, components, theme, motion
     ├── androidMain/kotlin/
@@ -282,9 +263,8 @@ composeApp/
     │   └── dev/local/veil/platform/  VeilVpnService, VeilCore, AndroidUpdateService
     ├── desktopMain/   desktop stubs (no core)
     └── commonTest/    parser and config builder tests
-CoreBridge/        pinned Rust source and Android integration
-Scripts/           core build script
-docs/              porting notes, release guide
+Scripts/           core download and packaging
+docs/              veil-core integration, release guide
 ```
 
 ## Other platforms
@@ -312,4 +292,4 @@ docs/              porting notes, release guide
 
 Veil for Android is free software, licensed under the **GNU Affero General Public License
 v3.0** — see [LICENSE](LICENSE). It inherits the licence of the original project.
-The bundled veil-core source includes its GPL-3.0-or-later license and upstream attribution.
+See the [veil-core source and license](https://github.com/The-Veil-Foundation/veil-core/tree/v0.2.4) for upstream attribution.
