@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import dev.local.veil.core.PingMode
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.ProxyPingRequest
 import dev.local.veil.core.Subscription
@@ -118,31 +119,74 @@ class AndroidVpnController(
 
     override suspend fun realPing(server: ProxyConfig, options: TunnelOptions, request: ProxyPingRequest, timeoutMs: Int): Int? {
         var result: Int? = null
-        realPingBatch(listOf(server), options, request, timeoutMs) { _, ms -> result = ms }
+        val mode = if (request.method == ProxyPingMethod.GET) PingMode.PROXY_GET else PingMode.PROXY_HEAD
+        pingBatch(listOf(server), mode, options, request, timeoutMs) { _, ms -> result = ms }
         return result
     }
 
-    override suspend fun realPingBatch(
-        servers: List<ProxyConfig>, options: TunnelOptions, request: ProxyPingRequest, timeoutMs: Int,
-        report: suspend (id: String, ms: Int?) -> Unit,
+    override fun cancelPing() {
+        if (Native.available) Native.pingCancel()
+    }
+
+    override suspend fun pingBatch(
+        servers: List<ProxyConfig>,
+        mode: PingMode,
+        options: TunnelOptions,
+        request: ProxyPingRequest?,
+        timeoutMs: Int,
+        report: (id: String, ms: Int?) -> Unit,
     ) = withContext(Dispatchers.IO) {
+        if (servers.isEmpty() || !Native.available) {
+            servers.forEach { report(it.id, null) }
+            return@withContext
+        }
         val effective = options.forProbe()
-        for (chunk in servers.chunked(48)) {
-            val profiles = buildJsonArray {
-                for (server in chunk) {
-                    val config = try { tunnelConfig.build(server, effective) }
-                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (_: Exception) { continue }
-                    add(Json.parseToJsonElement(config))
+        val reported = HashSet<String>(servers.size)
+        val profiles = buildJsonArray {
+            for (server in servers) {
+                val config = try { tunnelConfig.build(server, effective) }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) {
+                    reported += server.id
+                    report(server.id, null)
+                    continue
                 }
+                add(Json.parseToJsonElement(config))
             }
-            val names = buildJsonArray { chunk.forEach { add(it.id) } }
-            val url = request.url.substringBefore('#') + if (request.method == ProxyPingMethod.GET) "#get=1" else ""
-            val results = if (profiles.isEmpty()) null else runCatching {
-                Json.parseToJsonElement(Native.ping(null, profiles.toString(), names.toString(), 1, 12,
-                    timeoutMs, null, url, "{}")).jsonObject
-            }.getOrNull()
-            chunk.forEach { node -> report(node.id, results?.get(node.id)?.jsonPrimitive?.intOrNull) }
+        }
+        if (profiles.isNotEmpty()) {
+            val names = buildJsonArray {
+                servers.forEach { if (it.id !in reported) add(it.id) }
+            }
+            val modeCode = when (mode) {
+                PingMode.TCP -> 0
+                PingMode.PROXY_HEAD, PingMode.PROXY_GET -> 1
+                PingMode.ICMP -> 2
+            }
+            val url = request?.let {
+                it.url.substringBefore('#') + if (it.method == ProxyPingMethod.GET) "#get=1" else ""
+            }.orEmpty()
+            val sink = NativePingSink { id, ms ->
+                if (reported.add(id)) report(id, ms)
+            }
+            runCatching {
+                Native.ping(
+                    VeilCore.activeService(),
+                    profiles.toString(),
+                    names.toString(),
+                    modeCode,
+                    12,
+                    timeoutMs,
+                    sink,
+                    url,
+                    "{}",
+                )
+            }
+        }
+        if (isActive) {
+            for (server in servers) {
+                if (reported.add(server.id)) report(server.id, null)
+            }
         }
     }
 
@@ -295,12 +339,21 @@ class AndroidServerStore(context: Context) : ServerStore {
     }
 }
 
+internal class NativePingSink(private val onResult: (id: String, ms: Int?) -> Unit) {
+    fun result(name: String, ms: Int, error: String?) {
+        onResult(name, ms.takeIf { it > 0 })
+    }
+}
+
 class AndroidLogProvider(private val file: java.io.File) : LogProvider {
     override val path: String get() = file.absolutePath
 
     private val checks = java.io.File(file.path + ".probe")
 
-    override suspend fun read(): String = tail(file)
+    override suspend fun read(): String {
+        if (Native.available) Native.flushLog()
+        return tail(file)
+    }
 
     override fun clear() {
         runCatching { file.writeText("") }

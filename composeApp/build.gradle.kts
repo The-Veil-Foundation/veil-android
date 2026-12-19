@@ -98,7 +98,6 @@ android {
     namespace = "dev.local.veil"
     buildFeatures { aidl = true }
     sourceSets["main"].aidl.srcDir("src/androidMain/aidl")
-    ndkVersion = "29.0.14206865"
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("generated/veilJniLibs"))
     compileSdk = 36
 
@@ -188,13 +187,11 @@ compose.desktop {
     }
 }
 
-val coreNdkDirectory = androidComponents.sdkComponents.sdkDirectory.get().dir("ndk/${android.ndkVersion}")
-val buildVeilCore by tasks.registering(Exec::class) {
-    val script = rootProject.file("Scripts/build-core-android.sh")
-    inputs.files(script, rootProject.fileTree("CoreBridge") { exclude("README.md") })
+val fetchVeilCore by tasks.registering(Exec::class) {
+    val script = rootProject.file("Scripts/fetch-veil-core.sh")
+    inputs.file(script)
     outputs.dir(layout.buildDirectory.dir("generated/veilJniLibs"))
-    environment("ANDROID_NDK_HOME", coreNdkDirectory.asFile.absolutePath)
     commandLine("bash", script.absolutePath)
 }
 
-tasks.named("preBuild") { dependsOn(buildVeilCore) }
+tasks.named("preBuild") { dependsOn(fetchVeilCore) }

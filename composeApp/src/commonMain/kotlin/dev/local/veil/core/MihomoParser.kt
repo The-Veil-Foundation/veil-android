@@ -58,7 +58,7 @@ object MihomoParser {
         if (nodes.isEmpty()) {
             return SubscriptionPayload.Body.Failure(
                 SubscriptionPayload.Format.MIHOMO,
-                "В Mihomo-профиле нет узлов, которые умеет Xray",
+                "В Mihomo-профиле нет узлов, которые поддерживает veil-core",
                 skipped = skipped,
             )
         }

@@ -279,8 +279,7 @@ composeApp/
     │   └── ui/        App, screens, components, theme, motion
     ├── androidMain/kotlin/
     │   ├── dev/local/veil/MainActivity.kt
-    │   ├── dev/local/veil/platform/  VeilVpnService, VeilCore, AndroidUpdateService
-    │   └── singbox/   Singbox (libbox bridge)
+    │   └── dev/local/veil/platform/  VeilVpnService, VeilCore, AndroidUpdateService
     ├── desktopMain/   desktop stubs (no core)
     └── commonTest/    parser and config builder tests
 CoreBridge/        pinned Rust source and Android integration

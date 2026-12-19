@@ -13,7 +13,11 @@ import java.security.KeyStore
 internal object VeilCore {
     val version: String by lazy { "veil-core ${Native.version()}" }
     private var handle = 0L
+    @Volatile
+    private var activeService: VeilVpnService? = null
     private var networkMonitor: NetworkMonitor? = null
+
+    fun activeService(): VeilVpnService? = activeService
 
     private fun LinkProperties?.dnsJson() = buildJsonArray {
         this@dnsJson?.dnsServers?.forEach { server -> server.hostAddress?.let { add(it) } }
@@ -70,6 +74,7 @@ internal object VeilCore {
         handle = Native.start(service, tun.fd, config, profileId,
             "{}", mtu, geoDir, options.toString())
         check(handle != 0L) { "veil-core failed to start" }
+        activeService = service
         if (connectivity != null) {
             val monitor = NetworkMonitor(connectivity, network, systemDns)
             monitor.register()
@@ -86,6 +91,7 @@ internal object VeilCore {
         if (!reconnecting) sharing = null
         if (handle != 0L) Native.stop(handle)
         handle = 0
+        activeService = null
     }
 
     @Synchronized

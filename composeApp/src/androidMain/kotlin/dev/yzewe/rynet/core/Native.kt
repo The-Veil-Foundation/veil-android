@@ -14,6 +14,8 @@ internal object Native {
     @JvmStatic external fun validate(config: String, geoDir: String)
     @JvmStatic external fun ping(service: Any?, config: String, remarks: String, mode: Int, parallel: Int,
                                  timeoutMs: Int, sink: Any?, url: String, tune: String): String
+    @JvmStatic external fun pingCancel()
+    @JvmStatic external fun flushLog()
     @JvmStatic external fun total(uplink: Boolean): Long
     @JvmStatic external fun sharing(handle: Long, fd: Int, address: String, port: Int, password: String)
     @JvmStatic external fun outbound(json: String, tag: String): String

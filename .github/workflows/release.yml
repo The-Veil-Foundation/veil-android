@@ -37,9 +37,6 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Rust Android targets
-        run: rustup target add armv7-linux-androideabi aarch64-linux-android x86_64-linux-android
-
       - name: Android SDK
         run: |
           set -euo pipefail
@@ -47,7 +44,7 @@ jobs:
           echo "SDK: $SDK"
           SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;29.0.14206865" > /dev/null
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools" > /dev/null
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
 
       - name: Check versions match

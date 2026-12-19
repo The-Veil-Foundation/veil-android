@@ -1,44 +1,38 @@
 # veil-core for Android
 
-The pinned source archive is from The Veil Foundation's veil-core commit
-`aa57fbe4efaa53e0884dbfc42b5f0d63ad500b3e`. It includes upstream attribution,
-the GPL-3.0-or-later license and Cargo.lock. Its SHA-256 digest is
-`8055fdd6c1887ebf724fd7e48cd42d3e2c1873c65a2252cffa1428d401cd9f6a`.
+Android now uses the upstream `The-Veil-Foundation/veil-core` release directly,
+with no local patch queue or vendored source archive.
 
-On Linux x86-64, install JDK 21, Android SDK 36, NDK 29.0.14206865 and Rust with the
-Android standard libraries. The Gradle Android build compiles rv-android for all
-three supported ABIs and packages librynet.so.
+`Scripts/fetch-veil-core.sh` downloads `veil-core-android-jniLibs.zip` for the
+pinned release (`v0.2.4`, SHA-256
+`e014f397da45a02eb0b0041f67ca18f8f0c0347b9f4bc736b7c49e92aa0b2b7e`), verifies
+the digest, and extracts `librynet.so` for `arm64-v8a`, `armeabi-v7a`, and
+`x86_64` into `composeApp/build/generated/veilJniLibs/<abi>/`.
+
+The Gradle `preBuild` task runs the script automatically:
 
 ```sh
-rustup target add armv7-linux-androideabi aarch64-linux-android x86_64-linux-android
 ./gradlew :composeApp:assembleDebug
 ```
 
-To build only the JNI libraries, run `bash Scripts/build-core-android.sh`. Set
-`ANDROID_NDK_HOME` if building outside Gradle with a custom NDK location.
-The generated files are in `composeApp/build/generated/veilJniLibs/<abi>/`.
+To build against a local `veil-core` checkout instead, set `VEIL_CORE_DIR`
+(requires Rust Android targets and Android NDK):
 
-The Android patch adds authenticated hotspot listeners and a Shizuku test TUN
-to the active engine, exposes traffic totals and outbound conversion to Kotlin,
-and reuses the upstream .dat reader. Android owns the original TUN descriptor
-and Rust owns a duplicate until the tunnel stops.
+```sh
+VEIL_CORE_DIR=../veil-core bash Scripts/fetch-veil-core.sh
+```
 
-The app passes its routing rules in the native profile. The adapter rejects
-source IP/port rules, inversion, external rule sets and Clash-mode predicates.
+The upstream release already includes Android hotspot proxy authentication,
+Shizuku test TUN sharing, traffic totals, outbound conversion, `.dat` geo
+loading, source-port routing, and the `v0.2.4` GET ping EOF fix.
 
 ## Verification
 
-Run the Kotlin tests and build a universal debug APK from the project root.
-The native build prepares the patched Cargo workspace used by the Rust tests.
-
 ```sh
-./gradlew :composeApp:assembleDebug :composeApp:testDebugUnitTest :composeApp:desktopTest
-cargo test --locked --lib --manifest-path build/veil-native/veil-core-main/Cargo.toml \
-    -p rv-config -p rv-stats -p rv-rules -p rv-tun
-cargo test --locked --lib --manifest-path build/veil-native/veil-core-main/Cargo.toml \
-    -p rv-android --features plugins
+./gradlew :composeApp:desktopTest :composeApp:assembleDebug
 unzip -l composeApp/build/outputs/apk/debug/*.apk | grep 'lib/.*\.so'
 ```
 
-On an Android device, check VPN permission, DNS, a server switch, pause/resume,
-a Wi-Fi to mobile handoff, traffic counters and hotspot sharing.
+On an Android device, check VPN permission, DNS, TCP/ICMP/HEAD/GET ping modes
+(including cancel mid-run), a server switch, pause/resume, a Wi-Fi to mobile
+handoff, traffic counters, and hotspot sharing.

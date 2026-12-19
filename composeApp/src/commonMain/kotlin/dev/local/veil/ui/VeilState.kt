@@ -575,6 +575,7 @@ class VeilState(
     fun cancelPing() {
         val job = pingJob
         pingJob = null
+        if (job != null) container.vpn.cancelPing()
         job?.cancel()
         pinging = false
         pingingIds = emptySet()
@@ -602,56 +603,58 @@ class VeilState(
 
         pingJob = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                when (mode) {
-                    PingMode.TCP, PingMode.ICMP -> {
-                        val semaphore = Semaphore(8)
-                        val results = targets.map { server ->
-                            async(Dispatchers.IO) {
-                                semaphore.withPermit {
-                                    if (mode == PingMode.TCP) container.pinger.ping(server, timeoutMs = 1500)
-                                    else container.pinger.icmp(server, timeoutMs = 2000)
-                                }
-                            }
-                        }.awaitAll()
-                        pings = pings + targets.mapIndexed { index, server -> server.id to results[index] }.toMap()
-                        pingProgress = targets.size to targets.size
+                if (container.vpn.coreAvailable) {
+                    val timeoutMs = when (mode) {
+                        PingMode.TCP -> 1500
+                        PingMode.ICMP -> 2000
+                        PingMode.PROXY_HEAD, PingMode.PROXY_GET -> 5000
                     }
-                    PingMode.PROXY_HEAD, PingMode.PROXY_GET -> {
-                        var done = 0
-                        val updates = Channel<Pair<String, Int?>>(Channel.UNLIMITED)
-                        kotlinx.coroutines.coroutineScope {
-                            launch {
-                                val batch = ArrayList<Pair<String, Int?>>()
+                    var done = 0
+                    val updates = Channel<Pair<String, Int?>>(Channel.UNLIMITED)
+                    kotlinx.coroutines.coroutineScope {
+                        launch {
+                            val batch = ArrayList<Pair<String, Int?>>()
+                            while (true) {
+                                val first = updates.receiveCatching().getOrNull() ?: break
+                                batch += first
                                 while (true) {
-                                    val first = updates.receiveCatching().getOrNull() ?: break
-                                    batch += first
-                                    while (true) {
-                                        val next = updates.tryReceive().getOrNull() ?: break
-                                        batch += next
-                                    }
-                                    done += batch.size
-                                    val nextPings = pings.toMutableMap()
-                                    val nextPending = pingingIds.toMutableSet()
-                                    for ((id, value) in batch) {
-                                        nextPings[id] = value
-                                        nextPending.remove(id)
-                                    }
-                                    batch.clear()
-                                    pings = nextPings
-                                    pingingIds = nextPending
-                                    pingProgress = done to targets.size
-                                    kotlinx.coroutines.delay(80)
+                                    val next = updates.tryReceive().getOrNull() ?: break
+                                    batch += next
                                 }
-                            }
-                            try {
-                                container.vpn.realPingBatch(targets, options, checkNotNull(request), timeoutMs = 5000) { id, value ->
-                                    updates.trySend(id to value)
+                                done += batch.size
+                                val nextPings = pings.toMutableMap()
+                                val nextPending = pingingIds.toMutableSet()
+                                for ((id, value) in batch) {
+                                    nextPings[id] = value
+                                    nextPending.remove(id)
                                 }
-                            } finally {
-                                updates.close()
+                                batch.clear()
+                                pings = nextPings
+                                pingingIds = nextPending
+                                pingProgress = done to targets.size
+                                kotlinx.coroutines.delay(80)
                             }
                         }
+                        try {
+                            container.vpn.pingBatch(targets, mode, options, request, timeoutMs) { id, value ->
+                                updates.trySend(id to value)
+                            }
+                        } finally {
+                            updates.close()
+                        }
                     }
+                } else {
+                    val semaphore = Semaphore(8)
+                    val results = targets.map { server ->
+                        async(Dispatchers.IO) {
+                            semaphore.withPermit {
+                                if (mode == PingMode.TCP) container.pinger.ping(server, timeoutMs = 1500)
+                                else container.pinger.icmp(server, timeoutMs = 2000)
+                            }
+                        }
+                    }.awaitAll()
+                    pings = pings + targets.mapIndexed { index, server -> server.id to results[index] }.toMap()
+                    pingProgress = targets.size to targets.size
                 }
             } finally {
                 if (pingJob === coroutineContext[Job]) {
@@ -1129,11 +1132,15 @@ class VeilState(
             val tcp: Int?
             val real: Int?
             try {
-                tcp = withContext(Dispatchers.IO) { container.pinger.ping(server, timeoutMs = 4000) }
-                real = if (container.vpn.coreAvailable) {
-                    container.vpn.realPing(server, tunnelOptions(), request, timeoutMs = 6000)
+                val options = tunnelOptions()
+                if (container.vpn.coreAvailable) {
+                    var tcpResult: Int? = null
+                    container.vpn.pingBatch(listOf(server), PingMode.TCP, options, timeoutMs = 4000) { _, ms -> tcpResult = ms }
+                    tcp = tcpResult
+                    real = container.vpn.realPing(server, options, request, timeoutMs = 6000)
                 } else {
-                    null
+                    tcp = withContext(Dispatchers.IO) { container.pinger.ping(server, timeoutMs = 4000) }
+                    real = null
                 }
             } finally {
                 checking = false

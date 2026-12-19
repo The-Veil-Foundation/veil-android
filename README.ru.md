@@ -283,8 +283,7 @@ composeApp/
     │   └── ui/        App, экраны, компоненты, тема, анимации
     ├── androidMain/kotlin/
     │   ├── dev/local/veil/MainActivity.kt
-    │   ├── dev/local/veil/platform/  VeilVpnService, VeilCore, AndroidUpdateService
-    │   └── singbox/   Singbox (мост к libbox)
+    │   └── dev/local/veil/platform/  VeilVpnService, VeilCore, AndroidUpdateService
     ├── desktopMain/   заглушки для десктопа (ядра нет)
     └── commonTest/    тесты парсера и сборки конфига
 CoreBridge/        исходники veil-core и интеграция с Android
