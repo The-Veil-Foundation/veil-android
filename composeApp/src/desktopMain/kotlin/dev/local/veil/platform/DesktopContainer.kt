@@ -118,7 +118,7 @@ class DesktopPinger : Pinger {
 }
 
 class DesktopLogProvider : LogProvider {
-    private val file = java.io.File(System.getProperty("user.home"), ".veil/xray.log")
+    private val file = java.io.File(System.getProperty("user.home"), ".veil/core.log")
     override val path: String get() = file.absolutePath
     override suspend fun read(): String = runCatching {
         if (!file.exists()) "На десктопе ядро не запускалось — лога нет." else file.readText()

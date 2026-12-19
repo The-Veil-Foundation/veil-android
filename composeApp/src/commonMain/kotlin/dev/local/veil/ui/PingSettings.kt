@@ -22,14 +22,14 @@ internal fun PingSettings(state: VeilState) {
             SegmentChoice(
                 title = tr("Режим пинга", "Ping mode"),
                 options = PingMode.entries.map { option ->
-                    SegmentOption(option.label, option == mode) { state.choosePingMode(option) }
+                    SegmentOption(option.label, option == mode) { state.ping.choosePingMode(option) }
                 },
                 icon = AppIcons.Stopwatch,
             )
         }
         if (mode.usesProxy) {
             add {
-                PingUrlInput(state.settings.pingUrl, state::setPingUrl)
+                PingUrlInput(state.settings.pingUrl, state.ping::setPingUrl)
             }
         }
     }

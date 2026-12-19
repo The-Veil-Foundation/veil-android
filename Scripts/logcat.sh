@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Живой лог приложения: логи Kotlin/Compose + сообщения ядра Xray.
+# Живой лог приложения: логи Kotlin/Compose + сообщения ядра veil-core.
 #
 #   ./Scripts/logcat.sh            # фильтр по процессу приложения
 #   ./Scripts/logcat.sh all        # вообще всё (шумно)
 #   ./Scripts/logcat.sh crash      # только падения
-#   ./Scripts/logcat.sh core       # только строки Go/Xray
+#   ./Scripts/logcat.sh core       # только строки veil-core
 set -uo pipefail
 ADB="$HOME/Android/platform-tools/adb"
 PKG="org.veil.app"
@@ -17,7 +17,7 @@ case "${1:-app}" in
     "$ADB" logcat -v color -b crash '*:E'
     ;;
   core)
-    "$ADB" logcat -v color -s GoLog:* xray:* VeilXray:*
+    "$ADB" logcat -v color -s rynet:* VeilCore:*
     ;;
   *)
     PID=$("$ADB" shell pidof -s "$PKG" | tr -d '\r')

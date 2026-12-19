@@ -1,7 +1,6 @@
 package dev.local.veil.core
 
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.*
 
 object ShareLink {
 
@@ -12,7 +11,64 @@ object ShareLink {
             ProxyProtocol.VMESS -> vmess(cfg)
             ProxyProtocol.TROJAN -> trojan(cfg)
             ProxyProtocol.SHADOWSOCKS -> shadowsocks(cfg)
-            else -> null
+            ProxyProtocol.WIREGUARD -> {
+                val key = cfg.privateKey ?: return null
+                val q = query(
+                    "public_key" to (cfg.peerPublicKey ?: return null),
+                    "pre_shared_key" to cfg.presharedKey,
+                    "address" to cfg.localAddresses?.joinToString(","),
+                    "allowed_ips" to cfg.allowedIPs?.joinToString(","),
+                    "reserved" to cfg.reserved?.joinToString(","),
+                    "mtu" to cfg.mtu?.toString(),
+                )
+                "wireguard://${pct(key)}@${hostPart(cfg.address)}:${cfg.port}?$q#${pct(cfg.name)}"
+            }
+            ProxyProtocol.HYSTERIA2, ProxyProtocol.TUIC, ProxyProtocol.ANYTLS -> {
+                val password = cfg.password ?: return null
+                val user = if (cfg.proto == ProxyProtocol.TUIC) "${cfg.uuid ?: return null}:$password" else password
+                val q = query(
+                    "sni" to cfg.sni,
+                    "alpn" to cfg.alpn?.joinToString(","),
+                    "fp" to cfg.fingerprint,
+                    "insecure" to if (cfg.allowInsecure) "1" else null,
+                    "pcs" to cfg.pinnedCertSha256,
+                    "vcn" to cfg.verifyPeerCertByName,
+                    "obfs" to cfg.obfs,
+                    "obfs-password" to cfg.obfsPassword,
+                    "mport" to cfg.portHopping,
+                    "mportHopInt" to cfg.hopInterval,
+                    "fm" to cfg.finalmask,
+                    "upmbps" to cfg.upMbps?.toString(),
+                    "downmbps" to cfg.downMbps?.toString(),
+                    "congestion_control" to cfg.congestionControl,
+                    "udp_relay_mode" to cfg.udpRelayMode,
+                )
+                "${cfg.proto.wire}://${pct(user)}@${hostPart(cfg.address)}:${cfg.port}?$q#${pct(cfg.name)}"
+            }
+            ProxyProtocol.SOCKS -> {
+                val scheme = when (cfg.socksVersion) {
+                    "4" -> "socks4"
+                    "4a" -> "socks4a"
+                    else -> "socks5"
+                }
+                val auth = cfg.username?.let { u ->
+                    val p = cfg.password.orEmpty()
+                    if (p.isEmpty()) "${pct(u)}@" else "${pct(u)}:${pct(p)}@"
+                }.orEmpty()
+                val q = query(*streamParams(cfg))
+                val qs = if (q.isNotEmpty()) "?$q" else ""
+                "$scheme://$auth${hostPart(cfg.address)}:${cfg.port}$qs#${pct(cfg.name)}"
+            }
+            ProxyProtocol.HTTP -> {
+                val scheme = if (cfg.security == StreamSecurity.TLS) "https" else "http"
+                val auth = cfg.username?.let { u ->
+                    val p = cfg.password.orEmpty()
+                    if (p.isEmpty()) "${pct(u)}@" else "${pct(u)}:${pct(p)}@"
+                }.orEmpty()
+                val q = query(*streamParams(cfg))
+                val qs = if (q.isNotEmpty()) "?$q" else ""
+                "$scheme://$auth${hostPart(cfg.address)}:${cfg.port}$qs#${pct(cfg.name)}"
+            }
         }
     }
 
@@ -42,7 +98,17 @@ object ShareLink {
             put("id", id)
             put("aid", (cfg.alterId ?: 0).toString())
             put("net", cfg.network.wire)
-            put("type", "none")
+            put("type", cfg.headerType ?: cfg.xhttpMode ?: "none")
+            cfg.fingerprint?.let { put("fp", it) }
+            cfg.publicKey?.let { put("pbk", it) }
+            cfg.shortId?.let { put("sid", it) }
+            cfg.spiderX?.let { put("spx", it) }
+            cfg.mldsa65Verify?.let { put("pqv", it) }
+            cfg.pinnedCertSha256?.let { put("pcs", it) }
+            cfg.verifyPeerCertByName?.let { put("vcn", it) }
+            cfg.finalmask?.let { put("fm", it) }
+            if (cfg.allowInsecure) put("allowInsecure", "1")
+            extra(cfg)?.let { put("extra", it) }
             put("host", cfg.host.orEmpty())
             put("path", cfg.path ?: cfg.serviceName ?: "")
             put(
@@ -63,7 +129,15 @@ object ShareLink {
         val method = cfg.method ?: return null
         val password = cfg.password ?: return null
         val userInfo = base64Encode("$method:$password".encodeToByteArray(), urlSafe = true, pad = false)
-        return "ss://$userInfo@${hostPart(cfg.address)}:${cfg.port}#${pct(cfg.name)}"
+        val q = query("plugin" to cfg.plugin)
+        val qs = if (q.isNotEmpty()) "?$q" else ""
+        return "ss://$userInfo@${hostPart(cfg.address)}:${cfg.port}$qs#${pct(cfg.name)}"
+    }
+
+    private fun extra(cfg: ProxyConfig): String? {
+        val padding = cfg.xPaddingBytes ?: return cfg.xhttpExtra
+        val extra = cfg.xhttpExtra?.let { Json.parseToJsonElement(it).jsonObject }.orEmpty()
+        return JsonObject(mapOf("xPaddingBytes" to JsonPrimitive(padding)) + extra).toString()
     }
 
     private fun streamParams(cfg: ProxyConfig): Array<Pair<String, String?>> = arrayOf(
@@ -73,14 +147,20 @@ object ShareLink {
         "fp" to cfg.fingerprint,
         "alpn" to cfg.alpn?.joinToString(","),
         "pbk" to cfg.publicKey,
+        "pqv" to cfg.mldsa65Verify,
         "sid" to cfg.shortId,
         "spx" to cfg.spiderX,
+        "pcs" to cfg.pinnedCertSha256,
+        "vcn" to cfg.verifyPeerCertByName,
         "allowInsecure" to if (cfg.allowInsecure) "1" else null,
         "path" to cfg.path,
         "host" to cfg.host,
+        "headerType" to cfg.headerType,
+        "ed" to cfg.wsEarlyData?.toString(),
         "serviceName" to cfg.serviceName,
         "mode" to cfg.xhttpMode,
-        "extra" to cfg.xhttpExtra,
+        "extra" to extra(cfg),
+        "fm" to cfg.finalmask,
     )
 
     private fun query(vararg pairs: Pair<String, String?>): String =

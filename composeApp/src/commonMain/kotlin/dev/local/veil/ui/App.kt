@@ -118,6 +118,14 @@ fun App(container: AppContainer) {
     LaunchedEffect(incoming) {
         dev.local.veil.core.IncomingLinks.take()?.let { state.addInput(it) }
     }
+    LaunchedEffect(status.serverFailing) {
+        if (status.serverFailing) {
+            state.showBulletin(
+                tr("Сервер не отвечает — попробуйте переключить узел", "Server is failing — try switching nodes"),
+                BulletinKind.ERROR,
+            )
+        }
+    }
     var showSplit by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
 
@@ -173,12 +181,12 @@ fun App(container: AppContainer) {
 
         LaunchedEffect(Unit) {
             state.ensureGeo()
-            state.checkUpdates(silent = true)
+            state.updates.checkUpdates(silent = true)
         }
 
         if (!state.isTv) {
             LaunchedEffect(Unit) {
-                state.refreshCommunityDue()
+                state.community.refreshCommunityDue()
             }
 
             LaunchedEffect(state.subscriptionsLoaded) {
@@ -493,6 +501,7 @@ fun App(container: AppContainer) {
                 ) { addSheet() }
             }
         }
+        CoreToolsDialogs(state)
         }
     }
     }
@@ -501,9 +510,9 @@ fun App(container: AppContainer) {
 
 @Composable
 private fun AppUpdateDialog(state: VeilState) {
-    state.update?.let { release ->
+    state.updates.update?.let { release ->
         AlertDialog(
-            onDismissRequest = { state.dismissUpdate() },
+            onDismissRequest = { state.updates.dismissUpdate() },
             title = { Text(tr("Доступно ${release.version}", "Available ${release.version}"), fontWeight = FontWeight.Black) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -513,10 +522,10 @@ private fun AppUpdateDialog(state: VeilState) {
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
-                    state.updateError?.let { message ->
+                    state.updates.updateError?.let { message ->
                         Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                     }
-                    val progress = state.updateProgress
+                    val progress = state.updates.updateProgress
                     if (progress != null) {
                         LinearProgressIndicator(
                             progress = { progress },
@@ -531,14 +540,14 @@ private fun AppUpdateDialog(state: VeilState) {
             },
             confirmButton = {
                 TextButton(
-                    onClick = { state.downloadUpdate() },
-                    enabled = !state.installingUpdate,
+                    onClick = { state.updates.downloadUpdate() },
+                    enabled = !state.updates.installingUpdate,
                 ) {
-                    Text(if (state.updateDownloaded) tr("Установить", "Install") else tr("Скачать и установить", "Download and install"))
+                    Text(if (state.updates.updateDownloaded) tr("Установить", "Install") else tr("Скачать и установить", "Download and install"))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { state.dismissUpdate() }, enabled = !state.installingUpdate) {
+                TextButton(onClick = { state.updates.dismissUpdate() }, enabled = !state.updates.installingUpdate) {
                     Text(tr("Позже", "Later"))
                 }
             },

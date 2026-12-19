@@ -3,17 +3,50 @@ package dev.local.veil.platform
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
-import android.os.ParcelFileDescriptor
 import dev.local.veil.core.SharingConfig
+import dev.local.veil.core.hostNamesJsonArray
 import dev.yzewe.rynet.core.Native
-import kotlinx.serialization.json.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.io.File
 import java.security.KeyStore
+
+internal data class CoreLaunchOptions(
+    val mtu: Int = 1500,
+    val ipv6: Boolean = true,
+    val geoDir: String = "",
+    val fakeDns: Boolean = false,
+    val tcpStack: String = "user",
+    val serverDns: String = "auto",
+    val proxyOnly: Boolean = false,
+    val proxyPort: Int = 10808,
+    val keepalive: Boolean = false,
+    val background: Boolean = false,
+    val proxyHosts: List<String> = emptyList(),
+    val chainConfig: String? = null,
+    val chainProfile: String? = null,
+    val bootstrapHostsJson: String = "{}",
+)
 
 internal object VeilCore {
     val version: String by lazy { "veil-core ${Native.version()}" }
     private var handle = 0L
+    @Volatile
+    private var activeService: VeilVpnService? = null
     private var networkMonitor: NetworkMonitor? = null
+
+    val isRunning: Boolean
+        @Synchronized get() = handle != 0L
+
+    fun activeService(): VeilVpnService? = activeService
 
     private fun LinkProperties?.dnsJson() = buildJsonArray {
         this@dnsJson?.dnsServers?.forEach { server -> server.hostAddress?.let { add(it) } }
@@ -49,27 +82,96 @@ internal object VeilCore {
 
     fun initialize() { roots }
 
+    fun setQuiet(quiet: Boolean) {
+        if (Native.available) runCatching { Native.setQuiet(quiet) }
+    }
+
+    fun setEnglish(english: Boolean) {
+        if (Native.available) runCatching { Native.setEnglish(english) }
+    }
+
+    fun bootstrapHosts(hostnames: List<String>, mode: String): String {
+        if (!Native.available || hostnames.isEmpty() || mode == "system") return "{}"
+        return runCatching {
+            initialize()
+            val resolved = Native.bootstrapHosts(activeService, hostNamesJsonArray(hostnames), mode)
+            if (resolved.isNotBlank() && resolved != "{}") {
+                Native.addHosts(resolved)
+                resolved
+            } else {
+                "{}"
+            }
+        }.getOrDefault("{}")
+    }
+
+    fun resolveHost(name: String): String? {
+        if (!Native.available || name.isBlank()) return null
+        val resolverHandle = synchronized(this) {
+            if (handle == 0L) 0L else Native.resolver(handle)
+        }
+        if (resolverHandle == 0L) return null
+        return try {
+            Native.resolve(resolverHandle, name)
+        } finally {
+            Native.freeResolver(resolverHandle)
+        }
+    }
+
+    fun plugins(op: String, argJson: String = "{}", bytes: ByteArray? = null): String {
+        initialize()
+        return Native.plugins(op, argJson, bytes)
+    }
+
+    private fun buildOptionsJson(
+        service: VeilVpnService,
+        json: JsonObject,
+        systemDns: JsonArray,
+        launch: CoreLaunchOptions,
+    ): String = buildJsonObject {
+        put("ipv4Only", !launch.ipv6)
+        put("systemDns", systemDns)
+        put("statsPath", File(service.cacheDir, "veil-stats").path)
+        val level = json["log"]?.jsonObject?.get("loglevel")?.jsonPrimitive?.content ?: "warning"
+        put("debugLog", level == "debug")
+        put("logLevel", level)
+        put("logDir", AndroidTunnelConfig.logFile(service).parent)
+        put("serverDns", launch.serverDns)
+        put("tcpStack", launch.tcpStack)
+        put("fakeDns", launch.fakeDns)
+        if (launch.fakeDns) {
+            put("fakeDnsPath", File(service.filesDir, "fakedns.bin").path)
+        }
+        if (launch.proxyOnly) {
+            put("proxyPort", launch.proxyPort)
+        }
+        if (launch.keepalive) put("keepalive", true)
+        if (launch.background) put("background", true)
+        if (launch.proxyHosts.isNotEmpty()) {
+            put("proxyHosts", buildJsonArray { launch.proxyHosts.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+        }
+        if (!launch.chainConfig.isNullOrBlank() && !launch.chainProfile.isNullOrBlank()) {
+            put("chain", buildJsonObject {
+                put("config", launch.chainConfig)
+                put("profile", launch.chainProfile)
+            })
+        }
+    }.toString()
+
     @Synchronized
-    fun start(service: VeilVpnService, tun: ParcelFileDescriptor, config: String, mtu: Int, ipv6: Boolean, geoDir: String): String {
+    fun start(service: VeilVpnService, tunFd: Int, config: String, launch: CoreLaunchOptions): String {
         initialize()
         check(handle == 0L) { "veil-core already running" }
         val json = Json.parseToJsonElement(config).jsonObject
         val connectivity = service.getSystemService(ConnectivityManager::class.java)
         val network = connectivity?.activeNetwork
         val systemDns = connectivity?.getLinkProperties(network).dnsJson()
-        val options = buildJsonObject {
-            put("ipv4Only", !ipv6)
-            put("systemDns", systemDns)
-            put("statsPath", File(service.cacheDir, "veil-stats").path)
-            val level = json["log"]?.jsonObject?.get("loglevel")?.jsonPrimitive?.content ?: "warning"
-            put("debugLog", level == "debug")
-            put("logLevel", level)
-            put("logDir", AndroidTunnelConfig.logFile(service).parent)
-        }
+        val optionsJson = buildOptionsJson(service, json, systemDns, launch)
         val profileId = AndroidTunnelConfig.profileId(json)
-        handle = Native.start(service, tun.fd, config, profileId,
-            "{}", mtu, geoDir, options.toString())
+        val hosts = launch.bootstrapHostsJson.ifBlank { "{}" }
+        if (hosts != "{}") runCatching { Native.addHosts(hosts) }
+        handle = Native.start(service, tunFd, config, profileId, hosts, launch.mtu, launch.geoDir, optionsJson)
         check(handle != 0L) { "veil-core failed to start" }
+        activeService = service
         if (connectivity != null) {
             val monitor = NetworkMonitor(connectivity, network, systemDns)
             monitor.register()
@@ -80,12 +182,29 @@ internal object VeilCore {
     }
 
     @Synchronized
+    fun reconfigure(service: VeilVpnService, config: String, launch: CoreLaunchOptions): String {
+        initialize()
+        check(handle != 0L) { "veil-core is not running" }
+        val json = Json.parseToJsonElement(config).jsonObject
+        val connectivity = service.getSystemService(ConnectivityManager::class.java)
+        val network = connectivity?.activeNetwork
+        val systemDns = connectivity?.getLinkProperties(network).dnsJson()
+        val optionsJson = buildOptionsJson(service, json, systemDns, launch)
+        val profileId = AndroidTunnelConfig.profileId(json)
+        val hosts = launch.bootstrapHostsJson.ifBlank { "{}" }
+        if (hosts != "{}") runCatching { Native.addHosts(hosts) }
+        Native.reconfigure(service, handle, config, profileId, hosts, launch.geoDir, optionsJson)
+        return profileId
+    }
+
+    @Synchronized
     fun stop(reconnecting: Boolean = false) {
         networkMonitor?.let { runCatching { it.unregister() } }
         networkMonitor = null
         if (!reconnecting) sharing = null
         if (handle != 0L) Native.stop(handle)
         handle = 0
+        activeService = null
     }
 
     @Synchronized

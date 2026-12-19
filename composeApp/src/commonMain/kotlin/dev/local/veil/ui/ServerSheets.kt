@@ -438,7 +438,7 @@ fun ServerActionsSheet(
     LaunchedEffect(sheetGone, editingConfig) {
         if (sheetGone && !editingConfig) onDismiss()
     }
-    val ping = state.pings[server.id]
+    val ping = state.ping.pings[server.id]
     val endpoint = if (server.balanced > 1) {
         tr("авто из ${server.balanced} транспортов", "auto from ${server.balanced} transports")
     } else {
@@ -455,12 +455,37 @@ fun ServerActionsSheet(
         qrText = link,
         qrCaption = tr("Ссылка содержит ключи доступа — показывайте её только своим устройствам.", "The link contains access keys — only show it to your own devices."),
         onShareQr = link?.let { { state.share(it) } },
-        details = { reveal -> ServerDetails(server, reveal) },
+        details = { reveal -> ServerDetails(server, reveal, state.tools.detectedCountries[server.id]) },
         buildActions = { sheet ->
             buildList {
                 add(SheetAction(AppIcons.Eye, tr("Посмотреть", "View"), tr("Параметры узла", "Server details")) {
                     sheet.navigate(SheetPage.DETAILS)
                 })
+                if (state.coreAvailable) {
+                    add(SheetAction(AppIcons.Stopwatch, tr("Тест скорости", "Speedtest"), tr("Пинг, загрузка и отдача через этот узел", "Ping, download and upload via this server")) {
+                        sheet.close { state.tools.startSpeedtest(server) }
+                    })
+                    add(SheetAction(AppIcons.Global, tr("Проверить сервисы", "Check services"), "ChatGPT · Claude · Gemini") {
+                        sheet.close { state.tools.checkServices(server) }
+                    })
+                }
+                val isChainEntry = state.settings.chainServerId == server.id
+                add(
+                    SheetAction(
+                        icon = AppIcons.Routing,
+                        title = if (isChainEntry) tr("Убрать из входа цепочки", "Remove as chain entry") else tr("Вход для цепочки", "Use as chain entry"),
+                        subtitle = if (isChainEntry) {
+                            tr("Сейчас используется как первый хоп", "Currently used as the first hop")
+                        } else {
+                            tr("Направлять другие серверы через этот узел", "Route other servers through this node")
+                        },
+                        selected = if (isChainEntry) true else null,
+                    ) {
+                        sheet.close {
+                            state.saveSettings(state.settings.copy(chainServerId = if (isChainEntry) null else server.id))
+                        }
+                    },
+                )
 
                 add(
                     SheetAction(
@@ -520,23 +545,35 @@ fun ServerActionsSheet(
 }
 
 @Composable
-private fun ServerDetails(server: ProxyConfig, reveal: Boolean) {
+private fun ServerDetails(server: ProxyConfig, reveal: Boolean, detectedCountry: String? = null) {
     val rows = buildList {
         add(Triple(tr("Протокол", "Protocol"), server.proto.wire.uppercase(), false))
         add(Triple(tr("Адрес", "Address"), server.endpoint, false))
+        detectedCountry?.takeIf { it.isNotBlank() }?.let { add(Triple(tr("Страна выхода", "Exit country"), it, false)) }
         if (server.balanced > 1) add(Triple(tr("Транспортов", "Transports"), tr("${server.balanced} (балансировщик)", "${server.balanced} (balancer)"), false))
         add(Triple(tr("Транспорт", "Transport"), server.network.wire, false))
         add(Triple(tr("Защита", "Security"), server.security.wire, false))
+        server.socksVersion?.let { add(Triple("SOCKS", "v$it", false)) }
         server.sni?.let { add(Triple("SNI", it, false)) }
         server.fingerprint?.let { add(Triple("Fingerprint", it, false)) }
         server.alpn?.takeIf { it.isNotEmpty() }?.let { add(Triple("ALPN", it.joinToString(", "), false)) }
+        server.pinnedCertSha256?.let { add(Triple("Pinned SHA-256", it, false)) }
+        server.verifyPeerCertByName?.let { add(Triple("Cert name", it, false)) }
         server.flow?.let { add(Triple("Flow", it, false)) }
         server.path?.let { add(Triple("Path", it, false)) }
         server.host?.let { add(Triple("Host", it, false)) }
+        server.headerType?.let { add(Triple("Header type", it, false)) }
+        server.wsEarlyData?.let { add(Triple("WS Early Data", it.toString(), false)) }
         server.serviceName?.let { add(Triple("Service name", it, false)) }
         server.xhttpMode?.let { add(Triple("XHTTP mode", it, false)) }
+        server.portHopping?.let { add(Triple("Port hopping", it, false)) }
+        server.hopInterval?.let { add(Triple("Hop interval", it, false)) }
+        server.plugin?.let { add(Triple("Plugin", it, false)) }
+        server.finalmask?.let { add(Triple("Finalmask", it, false)) }
         server.publicKey?.let { add(Triple("Public key", it, false)) }
+        server.mldsa65Verify?.let { add(Triple("ML-DSA-65", it, false)) }
         server.shortId?.let { add(Triple("Short ID", it, false)) }
+        server.username?.let { add(Triple(tr("Логин", "Username"), it, false)) }
         server.uuid?.let { add(Triple("UUID", it, true)) }
         server.password?.let { add(Triple(tr("Пароль", "Password"), it, true)) }
         server.privateKey?.let { add(Triple(tr("Приватный ключ", "Private key"), it, true)) }
@@ -578,7 +615,7 @@ private fun ServerDetails(server: ProxyConfig, reveal: Boolean) {
                 color = MaterialTheme.colorScheme.surfaceContainer,
             ) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(tr("Конфиг Xray из подписки", "Xray config from subscription"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(tr("Конфиг из подписки", "Config from subscription"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Text(
                         text = if (reveal) prettyJson(raw) else tr("Скрыт: в нём ключи. Нажмите «Показать ключи».", "Hidden: it contains keys. Tap “Show keys”."),
                         style = MaterialTheme.typography.bodySmall,

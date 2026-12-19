@@ -122,6 +122,9 @@ object SubscriptionPayload {
             "wireguard" -> ProxyProtocol.WIREGUARD
             "hysteria", "hysteria2" -> ProxyProtocol.HYSTERIA2
             "tuic" -> ProxyProtocol.TUIC
+            "anytls" -> ProxyProtocol.ANYTLS
+            "socks" -> ProxyProtocol.SOCKS
+            "http" -> ProxyProtocol.HTTP
             else -> return null
         }
 

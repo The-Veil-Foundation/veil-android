@@ -70,7 +70,7 @@ class SubscriptionConfigArrayTest {
             RoutingRule(target = RuleTarget.Direct, domains = listOf("domain:example.org")),
             RoutingRule(target = RuleTarget.Proxy, domains = listOf("domain:example.net")),
         ))
-        val result = XrayConfig.build(node(), options)
+        val result = testProfile.build(node(), options)
         val routing = result["routing"]!!.jsonObject
         val rules = routing["rules"]!!.jsonArray
         assertEquals("domain:example.org", rules[0].jsonObject["domain"]!!.jsonArray[0].jsonPrimitive.content)
@@ -95,7 +95,7 @@ class SubscriptionConfigArrayTest {
 
     @Test
     fun `geo matchers are stripped because the app ships no geo database`() {
-        val text = XrayConfig.json(node(), TunnelOptions(geoAvailable = false))
+        val text = profileJson(node(), TunnelOptions(geoAvailable = false))
         assertFalse("geoip:" in text, "geoip: оставил бы ядро без запуска")
         assertFalse("geosite:" in text, "geosite: оставил бы ядро без запуска")
 
@@ -112,20 +112,20 @@ class SubscriptionConfigArrayTest {
 
     @Test
     fun `geo matchers are kept when the database is present`() {
-        val text = XrayConfig.json(node(), TunnelOptions(geoAvailable = true))
+        val text = profileJson(node(), TunnelOptions(geoAvailable = true))
         assertTrue("geoip:private" in text)
         assertTrue("geosite:category-ads-all" in text)
     }
 
     @Test
     fun `inbounds are replaced by the tunnel`() {
-        val text = XrayConfig.json(node(), TunnelOptions())
+        val text = profileJson(node(), TunnelOptions())
         assertTrue("\"protocol\":\"tun\"" in text)
     }
 
     @Test
     fun `provider balancer gets a fallback tag`() {
-        val config = Json.parseToJsonElement(XrayConfig.json(node(), TunnelOptions())).jsonObject
+        val config = Json.parseToJsonElement(profileJson(node(), TunnelOptions())).jsonObject
         val balancer = config["routing"]!!.jsonObject["balancers"]!!.jsonArray.single().jsonObject
 
         assertEquals("A-REALITY", balancer["fallbackTag"]?.jsonPrimitive?.content)
@@ -133,7 +133,7 @@ class SubscriptionConfigArrayTest {
 
     @Test
     fun `provider probes are slowed down for battery`() {
-        val config = Json.parseToJsonElement(XrayConfig.json(node(), TunnelOptions())).jsonObject
+        val config = Json.parseToJsonElement(profileJson(node(), TunnelOptions())).jsonObject
         val observatory = config["observatory"]!!.jsonObject
 
         assertEquals("3m", observatory["probeInterval"]!!.jsonPrimitive.content)
@@ -152,7 +152,7 @@ class SubscriptionConfigArrayTest {
         val parsed = SubscriptionPayload.classify(withBurst)
         assertIs<SubscriptionPayload.Body.Ok>(parsed)
         val config = Json.parseToJsonElement(
-            XrayConfig.json(parsed.nodes.single(), TunnelOptions()),
+            profileJson(parsed.nodes.single(), TunnelOptions()),
         ).jsonObject
         val ping = config["burstObservatory"]!!.jsonObject["pingConfig"]!!.jsonObject
 
@@ -161,7 +161,7 @@ class SubscriptionConfigArrayTest {
 
     @Test
     fun `provider tcp keepalive is relaxed for mobile networks`() {
-        val config = Json.parseToJsonElement(XrayConfig.json(node(), TunnelOptions())).jsonObject
+        val config = Json.parseToJsonElement(profileJson(node(), TunnelOptions())).jsonObject
         val outbounds = config["outbounds"]!!.jsonArray.map { it.jsonObject }
         val reality = outbounds.first { it["tag"]?.jsonPrimitive?.content == "A-REALITY" }
         val sockopt = reality["streamSettings"]!!.jsonObject["sockopt"]!!.jsonObject
@@ -183,7 +183,7 @@ class SubscriptionConfigArrayTest {
         val parsed = SubscriptionPayload.classify(withPolicy)
         assertIs<SubscriptionPayload.Body.Ok>(parsed)
         val config = Json.parseToJsonElement(
-            XrayConfig.json(parsed.nodes.single(), TunnelOptions()),
+            profileJson(parsed.nodes.single(), TunnelOptions()),
         ).jsonObject
         val policy = config["policy"]!!.jsonObject
         assertEquals(

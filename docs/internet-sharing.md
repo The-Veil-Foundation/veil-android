@@ -48,7 +48,7 @@ client that does. Proxy credentials are not persisted in settings or logs.
 
 ## Implementation and validation
 
-- `CoreBridge/sharing.rs` attaches the authenticated proxy or test TUN to the VPN engine.
+- Upstream `veil-core` (`rv-android/src/sharing.rs`) attaches the authenticated proxy or test TUN to the VPN engine.
 - `AndroidInternetSharing`: session ownership, readiness, permission and lifecycle.
 - `TetheringService`: shell/root process, hidden test-network and tethering APIs.
 - `SharingScreen`: Material 3 UI, dock entry and controls.

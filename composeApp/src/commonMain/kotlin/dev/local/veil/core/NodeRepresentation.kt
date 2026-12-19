@@ -1,6 +1,7 @@
 package dev.local.veil.core
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -21,20 +22,17 @@ object NodeRepresentation {
     class Failure(val ru: String, val en: String) : Exception(en)
 
     fun kinds(server: ProxyConfig): List<Kind> =
-        if (server.proto == ProxyProtocol.WIREGUARD) listOf(Kind.WIREGUARD, Kind.JSON, Kind.LINK)
+        if (server.rawConfigJson != null) listOf(Kind.JSON)
+        else if (server.proto == ProxyProtocol.WIREGUARD) listOf(Kind.WIREGUARD, Kind.JSON, Kind.LINK)
         else listOf(Kind.JSON, Kind.LINK)
 
     private val pretty = Json { prettyPrint = true }
 
-    fun text(kind: Kind, server: ProxyConfig, engine: CoreEngine = CoreEngine.AUTO): String = when (kind) {
+    fun text(kind: Kind, server: ProxyConfig): String = when (kind) {
         Kind.LINK -> ShareLink.encode(server).orEmpty()
         Kind.JSON -> {
-            val tag = server.name
-            val element: JsonElement = if (engine.resolve(server) == CoreEngine.XRAY) {
-                XrayConfig.outbound(server, tag)
-            } else {
-                SingboxConfig.outbound(server, tag)
-            }
+            val element = server.rawConfigJson?.let { Json.parseToJsonElement(it) }
+                ?: JsonObject(Json.encodeToJsonElement(ProxyConfig.serializer(), server).jsonObject - "source" - "id")
             pretty.encodeToString(JsonElement.serializer(), element)
         }
         Kind.WIREGUARD -> wireGuardConf(server)
@@ -77,6 +75,10 @@ object NodeRepresentation {
     private fun parseJson(text: String, name: String): ProxyConfig {
         val element = runCatching { Json.parseToJsonElement(text) }.getOrNull()
             ?: throw Failure("Это не JSON.", "This is not valid JSON.")
+        if (element is JsonObject && "proto" in element) {
+            return runCatching { Json.decodeFromJsonElement(ProxyConfig.serializer(), element) }
+                .getOrElse { throw notANode() }
+        }
         val config: JsonObject = when (element) {
             is JsonObject -> if ("outbounds" in element) element else wrap(JsonArray(listOf(element)), name)
             is JsonArray -> wrap(element, name)
@@ -88,8 +90,8 @@ object NodeRepresentation {
     }
 
     private fun notANode() = Failure(
-        "В этом JSON нет сервера, к которому можно подключиться. Читается только outbound Xray; узел sing-box правьте через ссылку.",
-        "This JSON does not describe a server Veil can connect to. Only Xray outbounds are read back; edit a sing-box node through its link.",
+        "В этом JSON нет сервера, к которому можно подключиться.",
+        "This JSON does not describe a server Veil can connect to.",
     )
 
     private fun wrap(outbounds: JsonArray, name: String): JsonObject = buildJsonObject {
@@ -98,6 +100,7 @@ object NodeRepresentation {
     }
 
     fun missingCredential(server: ProxyConfig): Pair<String, String>? {
+        if (server.rawConfigJson != null) return null
         fun blank(value: String?) = value.isNullOrBlank()
         return when (server.proto) {
             ProxyProtocol.VLESS, ProxyProtocol.VMESS ->
@@ -114,6 +117,7 @@ object NodeRepresentation {
                 blank(server.peerPublicKey) -> "У узла нет публичного ключа пира." to "This node has no peer public key."
                 else -> null
             }
+            ProxyProtocol.SOCKS, ProxyProtocol.HTTP -> null
         }
     }
 }

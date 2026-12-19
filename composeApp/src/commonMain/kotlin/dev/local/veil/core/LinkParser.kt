@@ -24,6 +24,9 @@ object LinkParser {
             "tuic" -> parseTuic(line)
             "anytls" -> parseAnyTls(line)
             "wireguard", "wg" -> parseWireGuard(line)
+            "socks", "socks5", "socks5h", "socks4", "socks4a" -> parseSocks(line)
+            "http", "https", "http-proxy", "https-proxy" -> parseHttpProxy(line)
+            "tg" -> parseTelegramSocks(line)
             "happ" -> parseHapp(line)
             "incy" -> parseIncy(line)
             else -> throw LinkParseException("Unsupported link scheme: $scheme")
@@ -68,6 +71,8 @@ object LinkParser {
             else -> StreamSecurity.NONE
         }
 
+        val typeField = str("type")?.takeIf { it.isNotBlank() && it != "none" }
+        val network = TransportNetwork.fromWire(str("net"))
         return ProxyConfig(
             name = str("ps") ?: host,
             proto = ProxyProtocol.VMESS,
@@ -75,12 +80,24 @@ object LinkParser {
             port = port,
             uuid = id,
             alterId = str("aid")?.toIntOrNull() ?: 0,
-            network = TransportNetwork.fromWire(str("net")),
+            network = network,
             path = str("path"),
             host = str("host"),
+            headerType = if (network == TransportNetwork.TCP) typeField else null,
+            xhttpMode = if (network == TransportNetwork.XHTTP) typeField else null,
+            xhttpExtra = str("extra")?.takeIf { it.isNotBlank() },
             serviceName = str("path"),
             security = security,
             sni = str("sni") ?: str("host"),
+            fingerprint = str("fp")?.takeIf { it.isNotBlank() },
+            publicKey = str("pbk")?.takeIf { it.isNotBlank() },
+            shortId = str("sid")?.takeIf { it.isNotBlank() },
+            spiderX = str("spx")?.takeIf { it.isNotBlank() },
+            mldsa65Verify = str("pqv")?.takeIf { it.isNotBlank() },
+            pinnedCertSha256 = (str("pcs") ?: str("pinSHA256"))?.takeIf { it.isNotBlank() },
+            verifyPeerCertByName = str("vcn")?.takeIf { it.isNotBlank() },
+            allowInsecure = str("allowInsecure") in setOf("1", "true") || str("insecure") in setOf("1", "true"),
+            finalmask = str("fm")?.takeIf { it.isNotBlank() },
             alpn = str("alpn")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() },
         )
     }
@@ -150,6 +167,15 @@ object LinkParser {
         val m = method ?: throw LinkParseException("Malformed link: $line")
         val pw = password ?: throw LinkParseException("Malformed link: $line")
 
+        val plugin = uri?.query?.get("plugin")?.takeIf { it.isNotBlank() } ?: run {
+            val noHash = line.removePrefix("ss://").substringBefore('#')
+            val qStr = noHash.substringAfter('?', "")
+            qStr.split('&').firstOrNull { it.startsWith("plugin=") }
+                ?.substringAfter("plugin=")
+                ?.let(::percentDecode)
+                ?.takeIf { it.isNotBlank() }
+        }
+
         return ProxyConfig(
             name = name ?: host,
             proto = ProxyProtocol.SHADOWSOCKS,
@@ -157,15 +183,18 @@ object LinkParser {
             port = port,
             method = m,
             password = pw,
+            plugin = plugin,
         )
     }
 
     private fun parseHysteria2(line: String): ProxyConfig {
-        val uri = parseRawUri(line)
+        val uri = parseRawUri(line, defaultPort = 443, allowPortRange = true)
         val q = uri.query
 
         val password = credential(uri.userInfo)
             ?: q["auth"] ?: q["auth_str"] ?: q["auth-str"] ?: q["password"]
+        val portHopping = q["mport"]?.takeIf { it.isNotBlank() }
+            ?: uri.portSpec.takeIf { ',' in it || '-' in it }
 
         return ProxyConfig(
             name = uri.fragment.ifBlank { uri.host },
@@ -175,10 +204,15 @@ object LinkParser {
             password = password,
             security = StreamSecurity.TLS,
             sni = q["sni"] ?: q["peer"],
-            allowInsecure = q["insecure"] == "1" || q["insecure"] == "true",
+            allowInsecure = q["insecure"] in setOf("1", "true") || q["allowInsecure"] in setOf("1", "true"),
+            pinnedCertSha256 = (q["pinSHA256"] ?: q["pcs"])?.takeIf { it.isNotBlank() },
+            verifyPeerCertByName = q["vcn"]?.takeIf { it.isNotBlank() },
             alpn = q["alpn"]?.let { percentDecode(it) }?.split(',')?.map { it.trim() },
             obfs = q["obfs"],
             obfsPassword = (q["obfs-password"] ?: q["obfs_password"])?.let { percentDecode(it) },
+            portHopping = portHopping,
+            hopInterval = (q["mportHopInt"] ?: q["hopInterval"] ?: q["hop_interval"])?.takeIf { it.isNotBlank() },
+            finalmask = q["fm"]?.takeIf { it.isNotBlank() },
             upMbps = (q["upmbps"] ?: q["up"])?.toIntOrNull(),
             downMbps = (q["downmbps"] ?: q["down"])?.toIntOrNull(),
             fingerprint = q["fp"],
@@ -200,7 +234,11 @@ object LinkParser {
             password = if (sep >= 0) userInfo.substring(sep + 1) else null,
             security = StreamSecurity.TLS,
             sni = q["sni"] ?: q["peer"],
-            allowInsecure = q["allow_insecure"] in setOf("1", "true") || q["insecure"] in setOf("1", "true"),
+            allowInsecure = q["allow_insecure"] in setOf("1", "true") || q["insecure"] in setOf("1", "true") ||
+                q["allowInsecure"] in setOf("1", "true"),
+            pinnedCertSha256 = (q["pcs"] ?: q["pinSHA256"])?.takeIf { it.isNotBlank() },
+            verifyPeerCertByName = q["vcn"]?.takeIf { it.isNotBlank() },
+            finalmask = q["fm"]?.takeIf { it.isNotBlank() },
             alpn = q["alpn"]?.let { percentDecode(it) }?.split(',')?.map { it.trim() },
             congestionControl = q["congestion_control"] ?: q["congestion"],
             udpRelayMode = q["udp_relay_mode"],
@@ -221,10 +259,98 @@ object LinkParser {
             security = StreamSecurity.TLS,
             sni = q["sni"] ?: q["peer"] ?: q["host"],
             allowInsecure = q["insecure"] in setOf("1", "true") ||
-                q["allowInsecure"] in setOf("1", "true"),
+                q["allowInsecure"] in setOf("1", "true") ||
+                q["allow_insecure"] in setOf("1", "true"),
+            pinnedCertSha256 = (q["pcs"] ?: q["pinSHA256"])?.takeIf { it.isNotBlank() },
+            verifyPeerCertByName = q["vcn"]?.takeIf { it.isNotBlank() },
+            finalmask = q["fm"]?.takeIf { it.isNotBlank() },
             alpn = q["alpn"]?.let { percentDecode(it) }?.split(',')?.map { it.trim() },
             fingerprint = q["fp"],
         )
+    }
+
+    private fun parseSocks(line: String): ProxyConfig {
+        val uri = parseRawUri(line, defaultPort = 1080)
+        val q = uri.query
+        val (user, pass) = parseUserPass(uri.userInfo, allowBase64 = true)
+        val version = when (uri.scheme) {
+            "socks4" -> "4"
+            "socks4a" -> "4a"
+            else -> "5"
+        }
+        return ProxyConfig(
+            name = uri.fragment.ifBlank { uri.host },
+            proto = ProxyProtocol.SOCKS,
+            address = uri.host,
+            port = uri.port,
+            username = user,
+            password = pass,
+            socksVersion = version,
+        ).let { applySecurity(applyTransport(it, q), q) }
+    }
+
+    private fun parseHttpProxy(line: String): ProxyConfig {
+        val scheme = line.substringBefore("://").lowercase()
+        val isTls = scheme == "https" || scheme == "https-proxy"
+        val uri = parseRawUri(line, defaultPort = if (isTls) 443 else 80)
+        val q = uri.query
+        val (user, pass) = parseUserPass(uri.userInfo, allowBase64 = false)
+        var cfg = ProxyConfig(
+            name = uri.fragment.ifBlank { uri.host },
+            proto = ProxyProtocol.HTTP,
+            address = uri.host,
+            port = uri.port,
+            username = user,
+            password = pass,
+        )
+        cfg = applyTransport(cfg, q)
+        if (isTls && q["security"] == null) cfg = cfg.copy(security = StreamSecurity.TLS)
+        return applySecurity(cfg, q)
+    }
+
+    private fun parseTelegramSocks(line: String): ProxyConfig {
+        val rest = line.substringAfter("://")
+        val hashIdx = rest.indexOf('#')
+        val fragment = if (hashIdx >= 0) percentDecode(rest.substring(hashIdx + 1)) else ""
+        val noHash = if (hashIdx >= 0) rest.substring(0, hashIdx) else rest
+        val hostPart = noHash.substringBefore('?').trimEnd('/').lowercase()
+        if (hostPart != "socks") throw LinkParseException("Unsupported Telegram proxy link: $line")
+        val qStr = noHash.substringAfter('?', "")
+        val q = LinkedHashMap<String, String>()
+        for (pair in qStr.split('&')) {
+            if (pair.isBlank()) continue
+            val eq = pair.indexOf('=')
+            if (eq < 0) q[percentDecode(pair)] = ""
+            else q[percentDecode(pair.substring(0, eq))] = percentDecode(pair.substring(eq + 1))
+        }
+        val host = q["server"]?.takeIf { it.isNotBlank() } ?: throw LinkParseException("Missing server in tg://socks link")
+        val port = q["port"]?.toIntOrNull()?.takeIf { it in 1..65535 } ?: throw LinkParseException("Missing port in tg://socks link")
+        val name = fragment.ifBlank { q["remarks"] ?: q["remark"] ?: host }
+        return ProxyConfig(
+            name = name,
+            proto = ProxyProtocol.SOCKS,
+            address = host,
+            port = port,
+            username = q["user"]?.takeIf { it.isNotEmpty() },
+            password = q["pass"]?.takeIf { it.isNotEmpty() },
+            socksVersion = "5",
+        )
+    }
+
+    private fun parseUserPass(rawUserInfo: String, allowBase64: Boolean): Pair<String?, String?> {
+        if (rawUserInfo.isEmpty()) return null to null
+        val normalized = if (allowBase64 && ':' !in rawUserInfo) {
+            runCatching { base64Decode(rawUserInfo) }.getOrNull()?.takeIf { ':' in it } ?: rawUserInfo
+        } else {
+            rawUserInfo
+        }
+        val sep = normalized.indexOf(':')
+        return if (sep >= 0) {
+            percentDecode(normalized.substring(0, sep)).ifEmpty { null } to
+                percentDecode(normalized.substring(sep + 1))
+        } else {
+            percentDecode(normalized).ifEmpty { null } to null
+        }
     }
 
     private fun parseWireGuard(line: String): ProxyConfig {
@@ -316,8 +442,11 @@ object LinkParser {
             },
             path = q["path"]?.let { percentDecode(it) } ?: q["path"] ?: cfg.path,
             host = q["host"]?.let { percentDecode(it) } ?: q["host"] ?: cfg.host,
+            headerType = q["headerType"]?.takeIf { it.isNotBlank() } ?: cfg.headerType,
+            wsEarlyData = q["ed"]?.toIntOrNull() ?: cfg.wsEarlyData,
             serviceName = q["serviceName"]?.let { percentDecode(it) } ?: q["serviceName"] ?: cfg.serviceName,
             xhttpMode = q["mode"] ?: cfg.xhttpMode,
+            finalmask = q["fm"]?.takeIf { it.isNotBlank() } ?: cfg.finalmask,
         )
 
         q["extra"]?.let { percentDecode(it) }?.takeIf { it.isNotEmpty() }?.let {
@@ -350,8 +479,13 @@ object LinkParser {
             sni = q["sni"] ?: q["peer"] ?: out.host ?: cfg.sni,
             fingerprint = q["fp"] ?: out.fingerprint,
             alpn = q["alpn"]?.let { percentDecode(it) }?.split(',')?.map { it.trim() } ?: out.alpn,
-            allowInsecure = q["allowInsecure"] in setOf("1", "true"),
+            allowInsecure = q["allowInsecure"] in setOf("1", "true") ||
+                q["insecure"] in setOf("1", "true") ||
+                q["allow_insecure"] in setOf("1", "true"),
+            pinnedCertSha256 = (q["pcs"] ?: q["pinSHA256"])?.takeIf { it.isNotBlank() } ?: out.pinnedCertSha256,
+            verifyPeerCertByName = q["vcn"]?.takeIf { it.isNotBlank() } ?: out.verifyPeerCertByName,
             publicKey = q["pbk"] ?: out.publicKey,
+            mldsa65Verify = q["pqv"]?.takeIf { it.isNotBlank() } ?: out.mldsa65Verify,
             shortId = q["sid"] ?: out.shortId,
             spiderX = q["spx"]?.let { percentDecode(it) } ?: out.spiderX,
         )
