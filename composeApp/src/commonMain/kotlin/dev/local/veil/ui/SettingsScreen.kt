@@ -520,6 +520,7 @@ internal fun SettingsScreen(
                             }
                         },
                     )
+<<<<<<< HEAD
                     PingSettings(state)
                 }
                 SettingsPage.DEVICE -> {
@@ -725,24 +726,26 @@ internal fun SettingsScreen(
                     SettingsGroup(
                         title = tr("Обновления и код", "Updates & source"),
                         icon = AppIcons.Update,
-                        rows = listOf(
-                            {
-                                SegmentAction(
-                                    title = tr("Проверить обновления", "Check for updates"),
-                                    subtitle = tr("Текущая версия ${state.updates.appVersion} · GitHub Releases", "Current version ${state.updates.appVersion} · GitHub Releases"),
-                                    onClick = { state.updates.checkUpdates() },
-                                    icon = AppIcons.Update,
-                                )
-                            },
-                            {
+                        rows = buildList<@Composable () -> Unit> {
+                            if (dev.local.veil.AppVersion.SELF_UPDATE_ENABLED) {
+                                add {
+                                    SegmentAction(
+                                        title = tr("Проверить обновления", "Check for updates"),
+                                        subtitle = tr("Текущая версия ${state.updates.appVersion} · GitHub Releases", "Current version ${state.updates.appVersion} · GitHub Releases"),
+                                        onClick = { state.updates.checkUpdates() },
+                                        icon = AppIcons.Update,
+                                    )
+                                }
+                            }
+                            add {
                                 SegmentAction(
                                     title = tr("Исходный код", "Source code"),
                                     subtitle = "The-Veil-Foundation/veil-android",
                                     onClick = { state.updates.openSource() },
                                     icon = AppIcons.Document,
                                 )
-                            },
-                        ),
+                            }
+                        },
                     )
                 }
             }

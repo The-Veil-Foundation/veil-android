@@ -21,10 +21,14 @@ plugins {
     alias(libs.plugins.kotlinSerialization)
 }
 
+val isFdroid: Boolean = providers.gradleProperty("fdroid").isPresent
+
 val generateAppVersion by tasks.registering {
     val out = layout.buildDirectory.dir("generated/appVersion/commonMain/kotlin")
     val version = appVersion
+    val selfUpdateEnabled = !isFdroid
     inputs.property("version", version)
+    inputs.property("selfUpdateEnabled", selfUpdateEnabled)
     outputs.dir(out)
     doLast {
         val file = out.get().file("dev/local/veil/AppVersion.kt").asFile
@@ -39,6 +43,9 @@ val generateAppVersion by tasks.registering {
             |
             |    /** User-Agent подписки по умолчанию. */
             |    const val USER_AGENT: String = "Veil/$version"
+            |
+            |    /** Отключается при сборке с -Pfdroid (без self-update и REQUEST_INSTALL_PACKAGES). */
+            |    const val SELF_UPDATE_ENABLED: Boolean = $selfUpdateEnabled
             |}
             |""".trimMargin(),
         )
@@ -111,6 +118,10 @@ android {
 
     sourceSets["main"].manifest.srcFile("src/androidMain/AndroidManifest.xml")
     sourceSets["main"].res.srcDirs("src/androidMain/res")
+    if (!isFdroid) {
+        sourceSets["debug"].manifest.srcFile("src/selfUpdate/AndroidManifest.xml")
+        sourceSets["release"].manifest.srcFile("src/selfUpdate/AndroidManifest.xml")
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21

@@ -181,7 +181,9 @@ fun App(container: AppContainer) {
 
         LaunchedEffect(Unit) {
             state.ensureGeo()
-            state.updates.checkUpdates(silent = true)
+            if (dev.local.veil.AppVersion.SELF_UPDATE_ENABLED) {
+                state.updates.checkUpdates(silent = true)
+            }
         }
 
         if (!state.isTv) {
