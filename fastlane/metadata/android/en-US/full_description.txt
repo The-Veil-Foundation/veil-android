@@ -1,0 +1,11 @@
+Veil is an open-source VPN client for Android and Android TV powered by veil-core.
+
+Features:
+- Modern proxy protocols: VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, AnyTLS, WireGuard, SOCKS, HTTP/HTTPS
+- Subscription management with automatic refresh, traffic usage and expiration info
+- Fast search, filtering, grouping (subscription, country, tag, protocol), favorites and latency testing
+- Flexible routing rules, DNS settings, GeoIP/GeoSite databases and split tunneling
+- Device-to-device configuration transfer via QR code or local network
+- Sharing over local proxy or Shizuku
+- Material 3 Expressive UI with light, dark and AMOLED themes
+- No ads, no tracking, AGPL-3.0 open source

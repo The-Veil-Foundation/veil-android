@@ -1,0 +1,4 @@
+- Automatic update checks on launch (GitHub builds only)
+- Default subscription refresh interval set to 6 hours
+- Deleting an active subscription cleanly disconnects the tunnel
+- Server search restored in the top bar with matches inside collapsed groups

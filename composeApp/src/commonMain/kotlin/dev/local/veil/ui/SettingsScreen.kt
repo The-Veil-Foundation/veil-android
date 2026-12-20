@@ -427,24 +427,26 @@ fun SettingsScreen(
         SettingsGroup(
             title = tr("О приложении", "About"),
             icon = AppIcons.Info,
-            rows = listOf(
-                {
-                    SegmentAction(
-                        title = tr("Проверить обновления", "Check for updates"),
-                        subtitle = tr("Версия ${state.appVersion} · GitHub Releases", "Version ${state.appVersion} · GitHub Releases"),
-                        onClick = { state.checkUpdates() },
-                        icon = AppIcons.Update,
-                    )
-                },
-                {
+            rows = buildList<@Composable () -> Unit> {
+                if (dev.local.veil.AppVersion.SELF_UPDATE_ENABLED) {
+                    add {
+                        SegmentAction(
+                            title = tr("Проверить обновления", "Check for updates"),
+                            subtitle = tr("Версия ${state.appVersion} · GitHub Releases", "Version ${state.appVersion} · GitHub Releases"),
+                            onClick = { state.checkUpdates() },
+                            icon = AppIcons.Update,
+                        )
+                    }
+                }
+                add {
                     SegmentAction(
                         title = "Veil",
                         subtitle = tr("Версия, ядро, исходники", "Version, core, sources"),
                         onClick = { showAbout = true },
                         icon = AppIcons.Info,
                     )
-                },
-            ),
+                }
+            },
         )
 
         Spacer(Modifier.height(20.dp))

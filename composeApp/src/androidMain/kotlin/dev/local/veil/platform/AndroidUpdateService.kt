@@ -37,6 +37,7 @@ class AndroidUpdateService(private val activity: ComponentActivity) : UpdateServ
     }
 
     override suspend fun latest(): Result<AppRelease?> = withContext(Dispatchers.IO) {
+        if (!dev.local.veil.AppVersion.SELF_UPDATE_ENABLED) return@withContext Result.success(null)
         runCatching {
             val body = httpGet("$API/latest")
                 ?: return@runCatching null
@@ -64,6 +65,9 @@ class AndroidUpdateService(private val activity: ComponentActivity) : UpdateServ
         release: AppRelease,
         onProgress: (Float) -> Unit,
     ): Result<String> = withContext(Dispatchers.IO) {
+        if (!dev.local.veil.AppVersion.SELF_UPDATE_ENABLED) {
+            return@withContext Result.failure(UnsupportedOperationException("Self-update disabled in this build"))
+        }
         runCatching {
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             val cacheKey = MessageDigest.getInstance("SHA-256")
@@ -113,6 +117,7 @@ class AndroidUpdateService(private val activity: ComponentActivity) : UpdateServ
     }
 
     override suspend fun install(path: String): Result<UpdateInstallResult> = runCatching {
+        check(dev.local.veil.AppVersion.SELF_UPDATE_ENABLED) { "Self-update disabled in this build" }
         val file = File(path)
         require(file.isFile) { "Файл обновления не найден" }
 
