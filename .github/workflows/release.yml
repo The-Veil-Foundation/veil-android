@@ -39,6 +39,9 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Android SDK
         run: |
           set -euo pipefail
@@ -64,6 +67,17 @@ jobs:
           fi
           echo "version=$FILE_VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Resolve veil-core submodule SHA
+        id: core
+        run: echo "sha=$(git -C veil-core rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache reproducible veil-core JNI libs
+        id: core_cache
+        uses: actions/cache@v4
+        with:
+          path: composeApp/build/generated/veilJniLibs
+          key: veil-core-repro-${{ steps.core.outputs.sha }}-${{ hashFiles('Scripts/build-veil-core-repro.sh') }}-rust-1.95.0-ndk-30.0.16248370
+
       - name: Extract the changelog section
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -73,7 +87,7 @@ jobs:
             found && /^## \[/ { exit }
             found { print }
           ' CHANGELOG.md > release-notes.md
-          if ! grep -q '[^[:space:]]' release-notes.md; then
+          if [ ! -s release-notes.md ]; then
             echo "::error::CHANGELOG.md has no section for $VERSION."
             exit 1
           fi
@@ -101,6 +115,7 @@ jobs:
           fi
 
       - name: Build veil-core from source (reproducible)
+        if: steps.core_cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           NDK="$ANDROID_HOME/ndk/30.0.16248370"
@@ -115,12 +130,12 @@ jobs:
       - name: Build release APKs
         run: |
           chmod +x gradlew
-          ./gradlew :composeApp:assembleRelease -PabiSplits -PskipFetchVeilCore --no-daemon
+          ./gradlew :composeApp:assembleRelease -PabiSplits -PskipFetchVeilCore
           mkdir -p out
           cp composeApp/build/outputs/apk/release/composeApp-*-release.apk out/
-          ./gradlew :composeApp:assembleRelease -PskipFetchVeilCore --no-daemon
+          ./gradlew :composeApp:assembleRelease -PskipFetchVeilCore
           cp composeApp/build/outputs/apk/release/composeApp-release.apk out/composeApp-universal-release.apk
-          ./gradlew :composeApp:assembleRelease -Pfdroid -PskipFetchVeilCore --no-daemon
+          ./gradlew :composeApp:assembleRelease -Pfdroid -PskipFetchVeilCore
 
       - name: Collect APKs
         run: |
