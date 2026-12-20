@@ -30,6 +30,8 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
 
       - name: JDK 21
         uses: actions/setup-java@v4
@@ -107,12 +109,8 @@ jobs:
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.95.0 --profile minimal
           export PATH="$HOME/.cargo/bin:$PATH"
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-          git init ../veil-core-src
-          git -C ../veil-core-src remote add origin https://github.com/The-Veil-Foundation/veil-core.git
-          git -C ../veil-core-src fetch --depth 1 origin 5d656f5c57356beae82ad52201991bda9551a6f9
-          git -C ../veil-core-src checkout --detach 5d656f5c57356beae82ad52201991bda9551a6f9
-          pushd ../veil-core-src && cargo fetch --locked && popd
-          ANDROID_NDK_HOME="$NDK" bash Scripts/build-veil-core-repro.sh ../veil-core-src composeApp/build/generated/veilJniLibs armeabi-v7a,arm64-v8a,x86_64
+          pushd veil-core && cargo fetch --locked && popd
+          ANDROID_NDK_HOME="$NDK" bash Scripts/build-veil-core-repro.sh veil-core composeApp/build/generated/veilJniLibs armeabi-v7a,arm64-v8a,x86_64
 
       - name: Build release APKs
         run: |

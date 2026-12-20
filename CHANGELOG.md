@@ -5,6 +5,16 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.4.3] — 2026-12-20
+
+### Русский
+
+- **F-Droid**: `veil-core` (`v0.2.4`) добавлен как git submodule, а `versionCode`/`versionName` вынесены литералами в `composeApp/build.gradle.kts` для автоматического обновления (`AutoUpdateMode` / `UpdateCheckMode`).
+
+### English
+
+- **F-Droid**: added `veil-core` (`v0.2.4`) as a git submodule and set literal `versionCode`/`versionName` in `composeApp/build.gradle.kts` so F-Droid autoupdate works automatically.
+
 ## [0.4.2] — 2026-12-20
 
 ### Русский

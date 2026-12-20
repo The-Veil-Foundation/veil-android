@@ -1,0 +1,1 @@
+- Added veil-core as a git submodule and enabled F-Droid autoupdate version parsing

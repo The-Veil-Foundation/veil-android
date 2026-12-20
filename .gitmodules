@@ -1,0 +1,3 @@
+[submodule "veil-core"]
+	path = veil-core
+	url = https://github.com/The-Veil-Foundation/veil-core.git

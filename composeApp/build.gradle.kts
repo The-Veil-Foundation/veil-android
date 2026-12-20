@@ -112,8 +112,8 @@ android {
         applicationId = "org.veil.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = appVersionCode
-        versionName = appVersion
+        versionCode = 40399
+        versionName = "0.4.3"
     }
 
     sourceSets["main"].manifest.srcFile("src/androidMain/AndroidManifest.xml")
