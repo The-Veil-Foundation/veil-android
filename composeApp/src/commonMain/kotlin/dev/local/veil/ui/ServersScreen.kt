@@ -99,6 +99,7 @@ fun ServersScreen(
 
     var sheetServer by remember { mutableStateOf<ProxyConfig?>(null) }
     var sheetGroup by remember { mutableStateOf<ServerListGroup?>(null) }
+    var showFiltersSheet by remember { mutableStateOf(false) }
     var selectingManual by remember { mutableStateOf(false) }
     var selectedForDelete by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmDeleteSelected by remember { mutableStateOf(false) }
@@ -373,26 +374,11 @@ fun ServersScreen(
                 showFavoritesToggle = hasFavorites || favoritesOnly,
                 onFavoritesOnly = { favoritesOnly = it },
                 grouping = grouping,
-                onGrouping = { next ->
-                    if (next != dev.local.veil.core.ListGrouping.SUBSCRIPTION) {
-                        selectingManual = false
-                        selectedForDelete = emptySet()
-                    }
-                    state.saveSettings(state.settings.copy(listGrouping = next))
-                },
                 countries = countries,
-                availableCountries = availableCountries,
                 onCountry = { code ->
                     selectedCountries = if (code in countries) countries - code else countries + code
                 },
                 tags = tags,
-                availableTags = availableTags,
-                onSort = {
-                    byPing = it
-                    if (it && matchingServers.none { server -> !server.isPlaceholder && server.id in state.ping.pings }) {
-                        state.ping.pingTargets(matchingServers)
-                    }
-                },
                 onAliveOnly = {
                     aliveOnly = it
                     if (it && matchingServers.none { server -> !server.isPlaceholder && server.id in state.ping.pings }) {
@@ -408,6 +394,7 @@ fun ServersScreen(
                     selectedTags = emptySet()
                     selectedCountries = emptySet()
                 },
+                onOpenFilters = { showFiltersSheet = true },
                 showSelectButton = allManualIds.isNotEmpty() && !selectingManual,
                 onStartSelect = {
                     if (state.settings.listGrouping != dev.local.veil.core.ListGrouping.SUBSCRIPTION) {
@@ -542,6 +529,51 @@ fun ServersScreen(
         }
     }
 
+    if (showFiltersSheet) {
+        FiltersSheet(
+            state = state,
+            byPing = byPing,
+            aliveOnly = aliveOnly,
+            grouping = grouping,
+            countries = countries,
+            availableCountries = availableCountries,
+            tags = tags,
+            availableTags = availableTags,
+            russian = russian,
+            onSort = {
+                byPing = it
+                if (it && matchingServers.none { server -> !server.isPlaceholder && server.id in state.ping.pings }) {
+                    state.ping.pingTargets(matchingServers)
+                }
+            },
+            onGrouping = { next ->
+                if (next != dev.local.veil.core.ListGrouping.SUBSCRIPTION) {
+                    selectingManual = false
+                    selectedForDelete = emptySet()
+                }
+                state.saveSettings(state.settings.copy(listGrouping = next))
+            },
+            onAliveOnly = {
+                aliveOnly = it
+                if (it && matchingServers.none { server -> !server.isPlaceholder && server.id in state.ping.pings }) {
+                    state.ping.pingTargets(matchingServers)
+                }
+            },
+            onCountry = { code ->
+                selectedCountries = if (code in countries) countries - code else countries + code
+            },
+            onTag = { tag ->
+                selectedTags = if (tag in tags) tags - tag else tags + tag
+            },
+            onClearFilters = {
+                favoritesOnly = false
+                aliveOnly = false
+                selectedTags = emptySet()
+                selectedCountries = emptySet()
+            },
+            onDismiss = { showFiltersSheet = false },
+        )
+    }
     sheetServer?.let { server ->
         ServerActionsSheet(
             state = state,

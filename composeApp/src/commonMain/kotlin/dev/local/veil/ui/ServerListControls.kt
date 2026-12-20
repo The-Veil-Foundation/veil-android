@@ -14,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -26,11 +25,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,20 +51,16 @@ internal fun ServerListControls(
     showFavoritesToggle: Boolean,
     onFavoritesOnly: (Boolean) -> Unit,
     grouping: ListGrouping,
-    onGrouping: (ListGrouping) -> Unit,
     countries: Set<String>,
-    availableCountries: List<String>,
     onCountry: (String) -> Unit,
     tags: Set<String>,
-    availableTags: List<String>,
     onTag: (String) -> Unit,
-    onSort: (Boolean) -> Unit,
     onAliveOnly: (Boolean) -> Unit,
     onClearFilters: () -> Unit,
+    onOpenFilters: () -> Unit,
     showSelectButton: Boolean = false,
     onStartSelect: () -> Unit = {},
 ) {
-    var showFilters by remember { mutableStateOf(false) }
     val narrowingCount = (if (aliveOnly) 1 else 0) + countries.size + tags.size
     val active = byPing || grouping != ListGrouping.SUBSCRIPTION || narrowingCount > 0
     val colors = MaterialTheme.colorScheme
@@ -102,7 +94,7 @@ internal fun ServerListControls(
                 }
             }
             Surface(
-                onClick = { showFilters = true },
+                onClick = onOpenFilters,
                 shape = CircleShape,
                 color = if (active) colors.secondaryContainer else colors.surfaceContainerHigh,
                 contentColor = if (active) colors.onSecondaryContainer else colors.onSurface,
@@ -155,27 +147,6 @@ internal fun ServerListControls(
                 onClear = onClearFilters,
             )
         }
-    }
-
-    if (showFilters) {
-        FiltersSheet(
-            state = state,
-            byPing = byPing,
-            aliveOnly = aliveOnly,
-            grouping = grouping,
-            countries = countries,
-            availableCountries = availableCountries,
-            tags = tags,
-            availableTags = availableTags,
-            russian = russian,
-            onSort = onSort,
-            onGrouping = onGrouping,
-            onAliveOnly = onAliveOnly,
-            onCountry = onCountry,
-            onTag = onTag,
-            onClearFilters = onClearFilters,
-            onDismiss = { showFilters = false },
-        )
     }
 }
 
@@ -234,7 +205,7 @@ private fun ActiveFiltersStrip(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun FiltersSheet(
+internal fun FiltersSheet(
     state: VeilState,
     byPing: Boolean,
     aliveOnly: Boolean,
@@ -268,16 +239,21 @@ private fun FiltersSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
         shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(bottom = 24.dp),
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                AccentIcon(AppIcons.Tuning, Accent.PRIMARY, 40.dp)
                 Text(
                     tr("Вид и фильтры", "View & filters"),
                     style = MaterialTheme.typography.headlineSmall,
@@ -297,14 +273,6 @@ private fun FiltersSheet(
                     AppIcon(AppIcons.Close, contentDescription = tr("Закрыть", "Close"), modifier = Modifier.size(20.dp))
                 }
             }
-
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SheetSectionLabel(tr("Сортировка", "Sort"))
@@ -423,7 +391,6 @@ private fun FiltersSheet(
             }
 
             Spacer(Modifier.height(4.dp))
-            }
         }
     }
 }

@@ -552,15 +552,17 @@ fun ServerActionsSheet(
                         })
                     }
                 }
-                add(
-                    SheetAction(
-                        icon = AppIcons.Trash,
-                        title = tr("Удалить", "Delete"),
-                        destructive = true,
-                        confirmText = tr("Удалить «${server.name}»? Это нельзя отменить.", "Delete “${server.name}”? This cannot be undone."),
-                        group = 3,
-                    ) { sheet.close { state.removeServer(server.id) } },
-                )
+                if (server.source == null) {
+                    add(
+                        SheetAction(
+                            icon = AppIcons.Trash,
+                            title = tr("Удалить", "Delete"),
+                            destructive = true,
+                            confirmText = tr("Удалить «${server.name}»? Это нельзя отменить.", "Delete “${server.name}”? This cannot be undone."),
+                            group = 3,
+                        ) { sheet.close { state.removeServer(server.id) } },
+                    )
+                }
             }
         },
         onDismiss = { sheetGone = true },
