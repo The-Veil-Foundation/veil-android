@@ -174,6 +174,12 @@ android {
         }
     }
 
+    dependenciesInfo {
+        // Required for F-Droid reproducible builds (omits Google-signed dependency metadata block).
+        includeInApk = false
+        includeInBundle = false
+    }
+
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
 
