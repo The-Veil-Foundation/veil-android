@@ -5,6 +5,20 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.4.1] — 2026-12-20
+
+### Русский
+
+- **F-Droid и Reproducible Builds**: отключён блок `dependenciesInfo` в APK/AAB и добавлена публикация подписанного `veil-0.4.1-fdroid-universal.apk` (`-Pfdroid`) в релизном workflow.
+- Добавлены чистые скриншоты в `fastlane/metadata/android/` (`en-US` и `ru-RU`).
+- Исправлено отображение заголовков `####` в диалоге обновления приложения.
+
+### English
+
+- **F-Droid & Reproducible Builds**: disabled `dependenciesInfo` in APKs/AABs and added signed `veil-0.4.1-fdroid-universal.apk` (`-Pfdroid`) publishing to the release workflow.
+- Added clean phone screenshots to `fastlane/metadata/android/` (`en-US` and `ru-RU`).
+- Fixed `####` heading rendering in the in-app update dialog.
+
 ## [0.4.0] — 2026-12-20
 
 ### Русский

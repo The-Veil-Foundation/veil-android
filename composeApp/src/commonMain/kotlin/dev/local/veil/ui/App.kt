@@ -578,6 +578,13 @@ private fun MarkdownNotes(raw: String) {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) return@forEach
             when {
+                trimmed.startsWith("#### ") -> Text(
+                    inlineMarkdown(trimmed.removePrefix("#### ")),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
                 trimmed.startsWith("### ") -> Text(
                     inlineMarkdown(trimmed.removePrefix("### ")),
                     style = MaterialTheme.typography.titleSmall,
