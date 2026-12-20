@@ -1,0 +1,5 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="52dp" android:height="52dp" android:viewportWidth="52" android:viewportHeight="52">
+    <path android:fillColor="@color/widget_power_active"
+        android:pathData="M49.6 23.3 Q53.0 26.0 49.6 28.7 Q46.3 31.4 47.8 35.5 Q49.4 39.5 45.1 40.2 Q40.8 40.8 40.2 45.1 Q39.5 49.4 35.5 47.8 Q31.4 46.3 28.7 49.6 Q26.0 53.0 23.3 49.6 Q20.6 46.3 16.5 47.8 Q12.5 49.4 11.8 45.1 Q11.2 40.8 6.9 40.2 Q2.6 39.5 4.2 35.5 Q5.7 31.4 2.4 28.7 Q-1.0 26.0 2.4 23.3 Q5.7 20.6 4.2 16.5 Q2.6 12.5 6.9 11.8 Q11.2 11.2 11.8 6.9 Q12.5 2.6 16.5 4.2 Q20.6 5.7 23.3 2.4 Q26.0 -1.0 28.7 2.4 Q31.4 5.7 35.5 4.2 Q39.5 2.6 40.2 6.9 Q40.8 11.2 45.1 11.8 Q49.4 12.5 47.8 16.5 Q46.3 20.6 49.6 23.3 Z" />
+</vector>

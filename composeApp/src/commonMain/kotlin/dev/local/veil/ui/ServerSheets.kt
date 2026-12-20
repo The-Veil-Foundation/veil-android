@@ -6,7 +6,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -28,7 +27,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -81,6 +79,7 @@ internal class SheetAction(
     val confirmText: String? = null,
     val enabled: Boolean = true,
     val selected: Boolean? = null,
+    val group: Int = 0,
     val onClick: () -> Unit,
 )
 
@@ -192,20 +191,25 @@ private fun ActionsSheet(
                             })
                             addAll(buildActions(controller))
                         }
+                        val grouped = actions.groupBy { it.group }.values.toList()
                         Column(
                             modifier = if (actions.any { it.selected != null }) Modifier.selectableGroup() else Modifier,
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            actions.forEachIndexed { index, action ->
-                                ActionTile(
-                                    action = action,
-                                    index = index,
-                                    last = actions.lastIndex,
-                                    seen = seen,
-                                    onClick = {
-                                        if (action.confirmText != null) confirming = action else action.onClick()
-                                    },
-                                )
+                            grouped.forEach { items ->
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    items.forEachIndexed { index, action ->
+                                        ActionTile(
+                                            action = action,
+                                            index = index,
+                                            last = items.lastIndex,
+                                            seen = seen,
+                                            onClick = {
+                                                if (action.confirmText != null) confirming = action else action.onClick()
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                         AnimatedVisibility(
@@ -301,7 +305,7 @@ private fun SheetHeader(icon: ImageVector, title: String, subtitle: String) {
             Text(
                 title,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -431,6 +435,7 @@ fun ServerActionsSheet(
     status: VpnStatus,
     server: ProxyConfig,
     onDismiss: () -> Unit,
+    onStartSelect: (() -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
     val link = remember(server) { state.linkFor(server) }
@@ -440,7 +445,7 @@ fun ServerActionsSheet(
     LaunchedEffect(sheetGone, editingConfig) {
         if (sheetGone && !editingConfig) onDismiss()
     }
-    val ping = state.pings[server.id]
+    val ping = state.ping.pings[server.id]
     val endpoint = if (server.balanced > 1) {
         tr("авто из ${server.balanced} транспортов", "auto from ${server.balanced} transports")
     } else {
@@ -450,59 +455,114 @@ fun ServerActionsSheet(
     if (!sheetGone) ActionsSheet(
         icon = AppIcons.Server,
         title = state.displayName(server),
-        subtitle = buildString {
+        subtitle = if (server.isPlaceholder) {
+            tr("Информационная запись", "Info entry")
+        } else buildString {
             append(server.proto.wire.uppercase()).append(" · ").append(endpoint)
             if (ping != null) append(" · ").append(ping).append(tr(" мс", " ms"))
         },
-        qrText = link,
+        qrText = if (server.isPlaceholder) null else link,
         qrCaption = tr("Ссылка содержит ключи доступа — показывайте её только своим устройствам.", "The link contains access keys — only show it to your own devices."),
-        onShareQr = link?.let { { state.share(it) } },
-        details = { reveal -> ServerDetails(server, reveal) },
+        onShareQr = if (server.isPlaceholder) null else link?.let { { state.share(it) } },
+        details = { reveal -> ServerDetails(server, reveal, state.tools.detectedCountries[server.id]) },
         buildActions = { sheet ->
+            val isFavorite = state.annotationFor(server.id).pinned
             buildList {
-                add(SheetAction(AppIcons.Eye, tr("Посмотреть", "View"), tr("Параметры узла", "Server details")) {
-                    sheet.navigate(SheetPage.DETAILS)
-                })
-
-                add(
-                    SheetAction(
-                        icon = AppIcons.Document,
-                        title = tr("Конфигурация", "Configuration"),
-                        subtitle = if (server.source == null) {
-                            tr("JSON или ссылка — изменить и проверить ядром", "JSON or link — edit and check with the core")
-                        } else {
-                            tr("JSON или ссылка, как её запустит ядро", "JSON or link, as the core will run it")
-                        },
-                    ) { sheet.close { editingConfig = true } },
-                )
-                if (server.source != null) {
+                if (!server.isPlaceholder) {
                     add(
                         SheetAction(
-                            icon = AppIcons.Edit,
-                            title = tr("Дублировать во «Вручную»", "Duplicate into Manual"),
-                            subtitle = tr("Копию можно менять, подписка не тронется", "The copy is yours to change; the subscription stays as is"),
-                        ) { sheet.close { state.duplicateToManual(server) } },
+                            icon = if (isFavorite) AppIcons.Favorite else AppIcons.NotFavorite,
+                            title = if (isFavorite) tr("Убрать из избранного", "Remove from favorites") else tr("В избранное", "Add to favorites"),
+                            selected = if (isFavorite) true else null,
+                            group = 0,
+                        ) {
+                            sheet.close { state.toggleFavorite(server.id) }
+                        },
                     )
                 }
-                if (link != null) {
-                    add(SheetAction(AppIcons.Qr, tr("QR-код", "QR code"), tr("Перенести на другое устройство", "Transfer to another device")) {
-                        sheet.navigate(SheetPage.QR)
-                    })
-                    add(SheetAction(AppIcons.Copy, tr("Копировать ссылку", "Copy link")) {
-                        sheet.close {
-                            clipboard.setText(AnnotatedString(link))
-                            state.showBulletin(tr("Ссылка скопирована", "Link copied"), BulletinKind.SUCCESS)
-                        }
-                    })
+                add(SheetAction(AppIcons.Eye, tr("Посмотреть", "View"), tr("Параметры узла", "Server details"), group = 0) {
+                    sheet.navigate(SheetPage.DETAILS)
+                })
+                if (server.source == null && onStartSelect != null) {
+                    add(
+                        SheetAction(
+                            icon = AppIcons.Check,
+                            title = tr("Выбрать несколько", "Select multiple"),
+                            subtitle = tr("Отметить серверы для удаления", "Pick servers to delete"),
+                            group = 0,
+                        ) {
+                            sheet.close { onStartSelect() }
+                        },
+                    )
                 }
-                add(
-                    SheetAction(
-                        icon = AppIcons.Trash,
-                        title = tr("Удалить", "Delete"),
-                        destructive = true,
-                        confirmText = tr("Удалить «${server.name}»? Это нельзя отменить.", "Delete “${server.name}”? This cannot be undone."),
-                    ) { sheet.close { state.removeServer(server.id) } },
-                )
+                if (!server.isPlaceholder) {
+                    if (state.coreAvailable) {
+                        add(SheetAction(AppIcons.Stopwatch, tr("Тест скорости", "Speedtest"), group = 1) {
+                            sheet.close { state.tools.startSpeedtest(server) }
+                        })
+                        add(SheetAction(AppIcons.Global, tr("Проверить сервисы", "Check services"), "ChatGPT · Claude · Gemini", group = 1) {
+                            sheet.close { state.tools.checkServices(server) }
+                        })
+                    }
+                    val isChainEntry = state.settings.chainServerId == server.id
+                    add(
+                        SheetAction(
+                            icon = AppIcons.Routing,
+                            title = if (isChainEntry) tr("Убрать из входа цепочки", "Remove as chain entry") else tr("Вход для цепочки", "Use as chain entry"),
+                            subtitle = if (isChainEntry) tr("Первый хоп", "First hop") else null,
+                            selected = if (isChainEntry) true else null,
+                            group = 1,
+                        ) {
+                            sheet.close {
+                                state.saveSettings(state.settings.copy(chainServerId = if (isChainEntry) null else server.id))
+                            }
+                        },
+                    )
+
+                    add(
+                        SheetAction(
+                            icon = AppIcons.Document,
+                            title = tr("Конфигурация", "Configuration"),
+                            subtitle = if (server.source == null) {
+                                tr("JSON или ссылка", "JSON or link")
+                            } else {
+                                tr("Только просмотр", "Read-only")
+                            },
+                            group = 2,
+                        ) { sheet.close { editingConfig = true } },
+                    )
+                    if (server.source != null) {
+                        add(
+                            SheetAction(
+                                icon = AppIcons.Edit,
+                                title = tr("Дублировать во «Вручную»", "Duplicate into Manual"),
+                                group = 2,
+                            ) { sheet.close { state.duplicateToManual(server) } },
+                        )
+                    }
+                    if (link != null) {
+                        add(SheetAction(AppIcons.Qr, tr("QR-код", "QR code"), group = 2) {
+                            sheet.navigate(SheetPage.QR)
+                        })
+                        add(SheetAction(AppIcons.Copy, tr("Копировать ссылку", "Copy link"), group = 2) {
+                            sheet.close {
+                                clipboard.setText(AnnotatedString(link))
+                                state.showBulletin(tr("Ссылка скопирована", "Link copied"), BulletinKind.SUCCESS)
+                            }
+                        })
+                    }
+                }
+                if (server.source == null) {
+                    add(
+                        SheetAction(
+                            icon = AppIcons.Trash,
+                            title = tr("Удалить", "Delete"),
+                            destructive = true,
+                            confirmText = tr("Удалить «${server.name}»? Это нельзя отменить.", "Delete “${server.name}”? This cannot be undone."),
+                            group = 3,
+                        ) { sheet.close { state.removeServer(server.id) } },
+                    )
+                }
             }
         },
         onDismiss = { sheetGone = true },
@@ -522,23 +582,35 @@ fun ServerActionsSheet(
 }
 
 @Composable
-private fun ServerDetails(server: ProxyConfig, reveal: Boolean) {
+private fun ServerDetails(server: ProxyConfig, reveal: Boolean, detectedCountry: String? = null) {
     val rows = buildList {
         add(Triple(tr("Протокол", "Protocol"), server.proto.wire.uppercase(), false))
         add(Triple(tr("Адрес", "Address"), server.endpoint, false))
+        detectedCountry?.takeIf { it.isNotBlank() }?.let { add(Triple(tr("Страна выхода", "Exit country"), it, false)) }
         if (server.balanced > 1) add(Triple(tr("Транспортов", "Transports"), tr("${server.balanced} (балансировщик)", "${server.balanced} (balancer)"), false))
         add(Triple(tr("Транспорт", "Transport"), server.network.wire, false))
         add(Triple(tr("Защита", "Security"), server.security.wire, false))
+        server.socksVersion?.let { add(Triple("SOCKS", "v$it", false)) }
         server.sni?.let { add(Triple("SNI", it, false)) }
         server.fingerprint?.let { add(Triple("Fingerprint", it, false)) }
         server.alpn?.takeIf { it.isNotEmpty() }?.let { add(Triple("ALPN", it.joinToString(", "), false)) }
+        server.pinnedCertSha256?.let { add(Triple("Pinned SHA-256", it, false)) }
+        server.verifyPeerCertByName?.let { add(Triple("Cert name", it, false)) }
         server.flow?.let { add(Triple("Flow", it, false)) }
         server.path?.let { add(Triple("Path", it, false)) }
         server.host?.let { add(Triple("Host", it, false)) }
+        server.headerType?.let { add(Triple("Header type", it, false)) }
+        server.wsEarlyData?.let { add(Triple("WS Early Data", it.toString(), false)) }
         server.serviceName?.let { add(Triple("Service name", it, false)) }
         server.xhttpMode?.let { add(Triple("XHTTP mode", it, false)) }
+        server.portHopping?.let { add(Triple("Port hopping", it, false)) }
+        server.hopInterval?.let { add(Triple("Hop interval", it, false)) }
+        server.plugin?.let { add(Triple("Plugin", it, false)) }
+        server.finalmask?.let { add(Triple("Finalmask", it, false)) }
         server.publicKey?.let { add(Triple("Public key", it, false)) }
+        server.mldsa65Verify?.let { add(Triple("ML-DSA-65", it, false)) }
         server.shortId?.let { add(Triple("Short ID", it, false)) }
+        server.username?.let { add(Triple(tr("Логин", "Username"), it, false)) }
         server.uuid?.let { add(Triple("UUID", it, true)) }
         server.password?.let { add(Triple(tr("Пароль", "Password"), it, true)) }
         server.privateKey?.let { add(Triple(tr("Приватный ключ", "Private key"), it, true)) }
@@ -580,7 +652,7 @@ private fun ServerDetails(server: ProxyConfig, reveal: Boolean) {
                 color = MaterialTheme.colorScheme.surfaceContainer,
             ) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(tr("Конфиг Xray из подписки", "Xray config from subscription"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(tr("Конфиг из подписки", "Config from subscription"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Text(
                         text = if (reveal) prettyJson(raw) else tr("Скрыт: в нём ключи. Нажмите «Показать ключи».", "Hidden: it contains keys. Tap “Show keys”."),
                         style = MaterialTheme.typography.bodySmall,
@@ -607,6 +679,7 @@ fun SubscriptionActionsSheet(
     collapsed: Boolean,
     onToggleCollapse: () -> Unit,
     onDismiss: () -> Unit,
+    onStartSelect: (() -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
 
@@ -621,6 +694,32 @@ fun SubscriptionActionsSheet(
         details = null,
         buildActions = { sheet ->
             buildList {
+                if (source == null && servers.isNotEmpty()) {
+                    if (onStartSelect != null) {
+                        add(
+                            SheetAction(
+                                icon = AppIcons.Check,
+                                title = tr("Выбрать несколько", "Select multiple"),
+                                subtitle = tr("Отметить нужные серверы для удаления", "Pick servers to delete"),
+                            ) {
+                                sheet.close { onStartSelect() }
+                            },
+                        )
+                    }
+                    add(
+                        SheetAction(
+                            icon = AppIcons.Trash,
+                            title = tr("Удалить все вручную", "Delete all manual"),
+                            subtitle = tr("Очистить все серверы, добавленные вручную", "Clear all manually added servers"),
+                            destructive = true,
+                            confirmText = tr("Удалить все серверы во «Вручную» (${servers.size})?", "Delete all ${servers.size} manual servers?"),
+                        ) {
+                            sheet.close {
+                                state.removeServers(servers.map { it.id }.toSet())
+                            }
+                        },
+                    )
+                }
 
                 if (source != null) {
                     add(SheetAction(AppIcons.Refresh, tr("Обновить подписку", "Refresh subscription")) {

@@ -1,13 +1,11 @@
 package dev.local.veil.ui
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -17,15 +15,11 @@ import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -46,9 +40,6 @@ import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.circle
 import kotlin.math.min
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 object Md3Shapes {
     val xs = 8.dp
@@ -133,6 +124,7 @@ fun rememberMorphShape(
     return CubicsShape(morph.asCubics(t.coerceIn(0f, 1f)), rotationDegrees = t * turn * 60f)
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveLoader(
     modifier: Modifier = Modifier,
@@ -140,71 +132,10 @@ fun ExpressiveLoader(
     color: Color = MaterialTheme.colorScheme.primary,
 ) {
     if (LocalTvMode.current || LocalReduceMotion.current) {
-        Canvas(modifier = modifier.progressSemantics().size(diameter)) {
-            drawCircle(color = color, radius = size.minDimension / 2f)
-        }
-        return
+        Canvas(modifier.progressSemantics().size(diameter)) { drawCircle(color) }
+    } else {
+        androidx.compose.material3.LoadingIndicator(modifier.size(diameter), color = color)
     }
-    val sequence = LoadingShapes.sequence
-
-    val morphs = remember(sequence) {
-        List(sequence.size) { i -> Morph(sequence[i], sequence[(i + 1) % sequence.size]) }
-    }
-
-    var index by remember { mutableIntStateOf(0) }
-    var turn by remember { mutableIntStateOf(0) }
-    val progress = remember { Animatable(0f) }
-    val rotation = remember { Animatable(0f) }
-
-    val path = remember { Path() }
-
-    LaunchedEffect(Unit) {
-        coroutineScope {
-            launch {
-                rotation.animateTo(360f, infiniteRepeatable(tween(4666, easing = LinearEasing)))
-            }
-            while (true) {
-                val morph = launch {
-                    progress.animateTo(1f, spring(dampingRatio = .6f, stiffness = 200f, visibilityThreshold = .1f))
-                    index = (index + 1) % sequence.size
-                    turn = (turn + 1) % 4
-                    progress.snapTo(0f)
-                }
-                delay(650)
-                morph.join()
-            }
-        }
-    }
-
-    Canvas(
-        modifier = modifier
-            .progressSemantics()
-            .size(diameter)
-            .drawWithCache {
-
-                val t = progress.value.coerceIn(0f, 1f)
-
-                path.reset()
-                writeCubics(path, morphs[index].asCubics(t))
-
-                val angle = 90f * (turn + progress.value) + rotation.value
-                val cx = this.size.width / 2f
-                val cy = this.size.height / 2f
-                val scale = min(this.size.width, this.size.height) * .72f
-                val bounds = path.getBounds()
-                path.translate(-bounds.center)
-
-                onDrawBehind {
-                    rotate(degrees = angle, pivot = Offset(cx, cy)) {
-                        translate(left = cx, top = cy) {
-                            scale(scale = scale, pivot = Offset.Zero) {
-                                drawPath(path, color)
-                            }
-                        }
-                    }
-                }
-            },
-    ) {}
 }
 
 @Composable

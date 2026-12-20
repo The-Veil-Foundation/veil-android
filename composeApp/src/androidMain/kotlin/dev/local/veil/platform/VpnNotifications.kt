@@ -40,7 +40,11 @@ internal object VpnNotifications {
         )
 
         val title = when (status.phase) {
-            VpnPhase.CONNECTED -> tr("VPN подключён", "VPN connected")
+            VpnPhase.CONNECTED -> when {
+                status.serverFailing -> tr("Проблема со связью VPN", "VPN server failing")
+                status.proxyEndpoint != null -> tr("Прокси запущен", "Proxy running")
+                else -> tr("VPN подключён", "VPN connected")
+            }
             VpnPhase.CONNECTING -> tr("Подключение VPN…", "Connecting VPN…")
             VpnPhase.PAUSED -> tr("VPN на паузе", "VPN paused")
             VpnPhase.ERROR -> tr("Ошибка VPN", "VPN error")
@@ -49,7 +53,11 @@ internal object VpnNotifications {
         val description = when (status.phase) {
             VpnPhase.PAUSED -> tr("Трафик идёт напрямую", "Traffic is not using the VPN")
             VpnPhase.ERROR -> status.message ?: tr("Не удалось подключиться", "Could not connect")
-            else -> status.serverName.ifBlank { tr("Защищённое соединение", "Secure connection") }
+            else -> buildString {
+                append(status.serverName.ifBlank { tr("Защищённое соединение", "Secure connection") })
+                status.proxyEndpoint?.let { append(" · ").append(it) }
+                if (status.serverFailing) append(" · ").append(tr("сервер не отвечает", "server failing"))
+            }
         }
         val active = status.phase == VpnPhase.CONNECTED
         val paused = status.phase == VpnPhase.PAUSED

@@ -10,10 +10,13 @@ object SecretRedactor {
     private val host = Regex("""(?i)\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}\b""")
     private val opaque = Regex("""(?<![\w])[a-zA-Z0-9_+/=-]{24,}(?![\w])""")
 
+    private val genericPatterns = listOf(url, uuid, ipv4, ipv6, host, opaque)
+
     fun redact(text: String): String {
+        if (text.isEmpty()) return text
         var result = authorization.replace(text) { "${it.groupValues[1]}[REDACTED]" }
         result = field.replace(result) { "${it.groupValues[1]}\"[REDACTED]\"" }
-        for (pattern in listOf(url, uuid, ipv4, ipv6, host, opaque)) result = pattern.replace(result, "[REDACTED]")
+        for (pattern in genericPatterns) result = pattern.replace(result, "[REDACTED]")
         return result
     }
 }

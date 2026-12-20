@@ -34,19 +34,23 @@ internal fun BulletinHost(
     }
 
     SnackbarHost(hostState = hostState, modifier = modifier.widthIn(max = 560.dp)) { data ->
-        if (bulletin?.subscriptionRefresh == true) {
-            val colors = MaterialTheme.colorScheme
-            val error = bulletin.kind == BulletinKind.ERROR
-            val content = if (error) colors.onErrorContainer else colors.onSurface
-            Snackbar(
-                snackbarData = data,
-                shape = MaterialTheme.shapes.large,
-                containerColor = if (error) colors.errorContainer else colors.surfaceContainerHigh,
-                contentColor = content,
-                dismissActionContentColor = content,
-            )
-        } else {
-            Snackbar(snackbarData = data)
+        val colors = MaterialTheme.colorScheme
+        val container = when (bulletin?.kind) {
+            BulletinKind.ERROR -> colors.errorContainer
+            BulletinKind.SUCCESS -> colors.secondaryContainer
+            else -> colors.surfaceContainerHigh
         }
+        val content = when (bulletin?.kind) {
+            BulletinKind.ERROR -> colors.onErrorContainer
+            BulletinKind.SUCCESS -> colors.onSecondaryContainer
+            else -> colors.onSurface
+        }
+        Snackbar(
+            snackbarData = data,
+            shape = MaterialTheme.shapes.large,
+            containerColor = container,
+            contentColor = content,
+            dismissActionContentColor = content,
+        )
     }
 }

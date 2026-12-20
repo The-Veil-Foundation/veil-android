@@ -126,7 +126,7 @@ All notable changes to Veil for Android are recorded here. Versions follow
   установлены, но интерактивная проверка жестов ещё не завершена.
 - Now Bar / ColorOS Live Alerts не гарантируются: решение о показе принимает
   прошивка. Отдельная закрытая OEM-интеграция не реализована.
-- Полный функциональный паритет с macOS не заявляется; см. [карту переноса](docs/macos-parity.md).
+- Полный функциональный паритет с macOS не заявляется.
 
 ### English summary
 

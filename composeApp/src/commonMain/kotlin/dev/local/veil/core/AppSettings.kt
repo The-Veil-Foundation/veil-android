@@ -58,6 +58,9 @@ enum class AppLanguage {
 }
 
 @Serializable
+enum class BackgroundMode { COUNTRY, VEIL, PHOTO }
+
+@Serializable
 enum class Appearance {
     SYSTEM,
     LIGHT,
@@ -73,33 +76,6 @@ enum class Appearance {
 }
 
 @Serializable
-enum class CoreEngine {
-
-    AUTO,
-    XRAY,
-    SING_BOX,
-    ;
-
-    fun resolve(server: ProxyConfig): CoreEngine = when (this) {
-        AUTO -> if (server.xrayCompatible) XRAY else SING_BOX
-        else -> this
-    }
-
-    val label: String
-        get() = when (this) {
-            AUTO -> "Авто"
-            XRAY -> "Xray"
-            SING_BOX -> "sing-box"
-        }
-}
-
-val ProxyConfig.xrayCompatible: Boolean
-    get() = proto.xraySupported
-
-val ProxyConfig.singboxCompatible: Boolean
-    get() = proto != ProxyProtocol.WIREGUARD && network != TransportNetwork.XHTTP
-
-@Serializable
 enum class SplitMode {
 
     OFF,
@@ -110,12 +86,20 @@ enum class SplitMode {
 }
 
 @Serializable
+enum class ListGrouping {
+    SUBSCRIPTION,
+    TAG,
+    COUNTRY,
+    PROTOCOL,
+    NONE,
+}
+
+@Serializable
 data class AppSettings(
 
     val settingsVersion: Int = 1,
     val pingMode: PingMode = PingMode.PROXY_GET,
     val pingUrl: String = "",
-    val coreEngine: CoreEngine = CoreEngine.AUTO,
     val mtu: Int = 1500,
     val ipv6: Boolean = true,
     val dns: List<String> = listOf("1.1.1.1", "1.0.0.1"),
@@ -135,15 +119,29 @@ data class AppSettings(
 
     val fragment: Boolean = false,
 
+    val fakeDns: Boolean = false,
+    val tcpStack: TcpStack = TcpStack.USER,
+    val serverDns: ServerDnsMode = ServerDnsMode.AUTO,
+    val customServerDns: String = "",
+    val chainServerId: String? = null,
+    val proxyOnly: Boolean = false,
+    val proxyPort: Int = 10808,
+    val keepalive: Boolean = false,
+    val balancerBackgroundProbes: Boolean = false,
+    val proxyHosts: List<String> = emptyList(),
+
     val bypassRu: Boolean = false,
 
     val language: AppLanguage = AppLanguage.SYSTEM,
 
     val appearance: Appearance = Appearance.SYSTEM,
+    val backgroundMode: BackgroundMode = BackgroundMode.COUNTRY,
+    val backgroundPhotoVersion: Long = 0L,
 
     val dockActiveLabelOnly: Boolean = true,
     val swipeTabs: Boolean = true,
     val animateTabTransitions: Boolean = true,
+    val listGrouping: ListGrouping = ListGrouping.SUBSCRIPTION,
 
     val pitchBlack: Boolean = false,
 
@@ -161,8 +159,6 @@ data class AppSettings(
 
     val customGeoipUrl: String = "",
     val customGeositeUrl: String = "",
-
-    val ruleSets: List<RuleSetRef> = emptyList(),
 
     val communityLists: List<String> = emptyList(),
 
@@ -193,6 +189,14 @@ data class AppSettings(
 
     val effectiveUserAgent: String
         get() = effectiveUserAgent(userAgent)
+
+    val effectiveServerDns: String
+        get() = if (serverDns == ServerDnsMode.CUSTOM) {
+            val clean = customServerDns.trim()
+            if (clean.isNotEmpty()) "custom:$clean" else ServerDnsMode.AUTO.wire
+        } else {
+            serverDns.wire
+        }
 
     fun migrated(): AppSettings {
 
@@ -232,10 +236,23 @@ data class AppSettings(
             blockAds = blockAds,
             customRules = customRules,
             groups = groups,
-            ruleSets = ruleSets,
             communityLists = communityLists,
             communityListTarget = communityListTarget,
             dns = dnsSettings,
+            fragment = fragment,
+            fakeDns = fakeDns,
+            tcpStack = tcpStack,
+            serverDns = effectiveServerDns,
+            chainServerId = chainServerId,
+            proxyOnly = proxyOnly,
+            proxyPort = proxyPort,
+            keepalive = keepalive,
+            balancerBackgroundProbes = balancerBackgroundProbes,
+            proxyHosts = proxyHosts,
+            ipv6 = ipv6,
+            mtu = mtu,
+            dnsServers = dns,
+            logLevel = logLevel,
         )
 
     fun toTunnelOptions(
@@ -244,9 +261,9 @@ data class AppSettings(
         group: ServerGroup? = null,
         communityRules: List<RoutingRule> = emptyList(),
         geoAvailable: Boolean = false,
-        clashSecret: String = "",
     ): TunnelOptions {
         val members = group?.members(servers).orEmpty()
+        val chainServer = chainServerId?.let { id -> servers.firstOrNull { it.id == id && it.isUsable } }
         return TunnelOptions(
             mtu = mtu,
             ipv6 = ipv6,
@@ -254,16 +271,22 @@ data class AppSettings(
             logFile = logFile,
             dnsServers = dns,
             fragment = fragment,
+            fakeDns = fakeDns,
+            tcpStack = tcpStack,
+            serverDns = effectiveServerDns,
+            chainServer = chainServer,
+            proxyOnly = proxyOnly,
+            proxyPort = proxyPort.coerceIn(1024, 65535),
+            keepalive = keepalive,
+            balancerBackgroundProbes = balancerBackgroundProbes,
+            proxyHosts = proxyHosts,
 
-            coreEngine = CoreEngine.AUTO,
             rules = withTunnelExcludes(effectiveRoutingRules(communityRules)),
             dnsSettings = dnsSettings,
             balancerMembers = if (group?.kind == GroupKind.URLTEST) members else emptyList(),
             geoAvailable = geoAvailable,
             servers = servers,
             groups = groups,
-            ruleSets = ruleSets,
-            clashSecret = clashSecret,
         )
     }
 }
@@ -292,10 +315,23 @@ data class RoutingFingerprint(
     val blockAds: Boolean,
     val customRules: List<RoutingRule>,
     val groups: List<ServerGroup>,
-    val ruleSets: List<RuleSetRef>,
     val communityLists: List<String>,
     val communityListTarget: RuleTarget,
     val dns: DnsSettings,
+    val fragment: Boolean = false,
+    val fakeDns: Boolean = false,
+    val tcpStack: TcpStack = TcpStack.USER,
+    val serverDns: String = ServerDnsMode.AUTO.wire,
+    val chainServerId: String? = null,
+    val proxyOnly: Boolean = false,
+    val proxyPort: Int = 10808,
+    val keepalive: Boolean = false,
+    val balancerBackgroundProbes: Boolean = false,
+    val proxyHosts: List<String> = emptyList(),
+    val ipv6: Boolean = true,
+    val mtu: Int = 1500,
+    val dnsServers: List<String> = listOf("1.1.1.1", "1.0.0.1"),
+    val logLevel: String = "warning",
 )
 
 @Serializable

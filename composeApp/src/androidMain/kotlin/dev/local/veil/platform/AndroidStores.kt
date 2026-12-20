@@ -1,6 +1,7 @@
 package dev.local.veil.platform
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
@@ -21,14 +22,27 @@ class AndroidSettingsStore(context: Context) : SettingsStore {
     private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("veil", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    @Volatile
+    private var cached: AppSettings? = null
 
-    override fun load(): AppSettings = runCatching {
-        prefs.getString(KEY, null)?.let { json.decodeFromString(AppSettings.serializer(), it) }
-    }.getOrNull() ?: AppSettings()
+    override fun load(): AppSettings {
+        cached?.let { return it }
+        val loaded = runCatching {
+            prefs.getString(KEY, null)?.let { json.decodeFromString(AppSettings.serializer(), it) }
+        }.getOrNull() ?: AppSettings()
+        cached = loaded
+        return loaded
+    }
 
     override fun save(settings: AppSettings) {
-        val notificationChanged = load().liveNotification != settings.liveNotification
+        val previous = cached ?: load()
+        cached = settings
+        val notificationChanged = previous.liveNotification != settings.liveNotification
         prefs.edit().putString(KEY, json.encodeToString(AppSettings.serializer(), settings)).apply()
+        if (previous.annotations != settings.annotations || previous.groups != settings.groups ||
+            previous.backgroundMode != settings.backgroundMode || previous.backgroundPhotoVersion != settings.backgroundPhotoVersion ||
+            previous.appearance != settings.appearance || previous.pitchBlack != settings.pitchBlack
+        ) dev.local.veil.controls.VeilVpnWidget.refresh(appContext)
         if (notificationChanged) VeilVpnService.updateNotification(appContext, settings.liveNotification)
     }
 
@@ -42,6 +56,11 @@ class AndroidPackageLister(context: Context) : PackageLister {
     private val selfPackage = context.packageName
 
     override suspend fun installedApps(): List<AppEntry> = withContext(Dispatchers.IO) {
+        val launchable = HashSet<String>()
+        collectPackages(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), launchable)
+        collectPackages(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_INFO), launchable)
+        collectPackages(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), launchable)
+
         val apps: List<ApplicationInfo> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             packageManager.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
         } else {
@@ -50,12 +69,7 @@ class AndroidPackageLister(context: Context) : PackageLister {
         }
 
         apps.asSequence()
-
-            .filter {
-                packageManager.getLaunchIntentForPackage(it.packageName) != null ||
-                    packageManager.getLeanbackLaunchIntentForPackage(it.packageName) != null
-            }
-            .filter { it.packageName != selfPackage }
+            .filter { it.packageName != selfPackage && it.packageName in launchable }
             .map {
                 AppEntry(
                     packageName = it.packageName,
@@ -65,6 +79,18 @@ class AndroidPackageLister(context: Context) : PackageLister {
             }
             .sortedBy { it.label.lowercase() }
             .toList()
+    }
+
+    private fun collectPackages(intent: Intent, out: MutableSet<String>) {
+        val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.queryIntentActivities(intent, 0)
+        }
+        for (info in resolved) {
+            info.activityInfo?.packageName?.let { out.add(it) }
+        }
     }
 
     override suspend fun icon(packageName: String): ImageBitmap? = withContext(Dispatchers.IO) {

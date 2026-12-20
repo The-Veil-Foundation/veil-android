@@ -9,6 +9,13 @@
     <string name="vpn_controls_add_server">Сначала добавьте сервер в Veil</string>
     <string name="vpn_controls_unsupported">Выбранный сервер не поддерживается</string>
     <string name="vpn_controls_select_apps">Выберите приложения для раздельного туннелирования в Veil</string>
-    <string name="vpn_widget_description">Управление VPN и состояние подключения</string>
-    <string name="vpn_widget_status">Veil VPN: %1$s</string>
+    <string name="vpn_widget_description">Подключение, таймер и переключение избранных серверов</string>
+    <string name="vpn_widget_open">Открыть Veil</string>
+    <string name="vpn_widget_next">Следующий избранный сервер</string>
+    <string name="vpn_widget_prev">Предыдущий избранный сервер</string>
+    <string name="vpn_widget_empty">Добавить в избранное</string>
+    <string name="vpn_widget_favorite">Избранное</string>
+    <string name="vpn_widget_toggle_on">Подключить VPN</string>
+    <string name="vpn_widget_toggle_off">Отключить VPN</string>
+    <string name="vpn_widget_switch_error">Не удалось сменить сервер</string>
 </resources>

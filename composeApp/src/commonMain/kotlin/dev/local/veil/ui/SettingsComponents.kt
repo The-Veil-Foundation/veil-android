@@ -1,15 +1,11 @@
 package dev.local.veil.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -48,28 +43,12 @@ internal fun SettingsGroup(
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            Modifier.padding(start = 2.dp, top = 10.dp),
+            Modifier.padding(start = 12.dp, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                AppIcon(
-                    icon,
-                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Text(
-                title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            AppIcon(icon, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         }
 
         SegmentedGroup(rows = rows)
@@ -81,10 +60,10 @@ internal fun SegmentedGroup(
     modifier: Modifier = Modifier,
     rows: List<@Composable () -> Unit>,
 ) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         rows.forEachIndexed { index, row ->
-            val top = if (index == 0) Md3Shapes.lg else Md3Shapes.xs
-            val bottom = if (index == rows.lastIndex) Md3Shapes.lg else Md3Shapes.xs
+            val top = if (index == 0) 30.dp else 5.dp
+            val bottom = if (index == rows.lastIndex) 30.dp else 5.dp
             Surface(
                 shape = RoundedCornerShape(
                     topStart = top,
@@ -92,7 +71,7 @@ internal fun SegmentedGroup(
                     bottomStart = bottom,
                     bottomEnd = bottom,
                 ),
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 row()
@@ -109,16 +88,15 @@ internal fun SegmentSwitch(
     onCheckedChange: (Boolean) -> Unit,
     icon: ImageVector? = null,
 ) {
-    val source = remember { MutableInteractionSource() }
-    SegmentRow(onClick = { onCheckedChange(!checked) }, interactionSource = source) {
+    SegmentRow(onClick = { onCheckedChange(!checked) }, checked = checked) {
         icon?.let { SegmentIcon(it) }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             subtitle?.let { SegmentCaption(it) }
         }
         Switch(
             checked = checked,
-            onCheckedChange = if (LocalTvMode.current) null else onCheckedChange,
+            onCheckedChange = null,
             thumbContent = {
                 AppIcon(if (checked) AppIcons.Check else AppIcons.Close, modifier = Modifier.size(16.dp))
             },
@@ -137,7 +115,7 @@ internal fun SegmentAction(
     SegmentRow(onClick = if (enabled) onClick else null) {
         icon?.let { SegmentIcon(it) }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             subtitle?.let { SegmentCaption(it) }
         }
         AppIcon(
@@ -163,23 +141,26 @@ internal fun SegmentChoice(
         ) {
             icon?.let { SegmentIcon(it) }
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 subtitle?.let { SegmentCaption(it) }
             }
         }
-        FlowRow(
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 10.dp, start = if (icon != null) 50.dp else 0.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            options.forEach { option ->
-                ChipSmall(
-                    text = option.label,
-                    selected = option.selected,
-                    onClick = option.onClick,
-                )
+        if (options.size in 2..4 && options.all { it.label.length <= 8 }) {
+            ConnectedChoices(
+                count = options.size,
+                selected = options.indexOfFirst { it.selected },
+                onSelect = { options[it].onClick() },
+                modifier = Modifier.padding(top = 12.dp),
+            ) { index ->
+                Text(options[index].label, style = MaterialTheme.typography.labelLarge,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        } else {
+            FlowRow(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                options.forEach { option -> ChipSmall(option.label, option.selected, option.onClick) }
             }
         }
     }
@@ -246,11 +227,14 @@ internal class SegmentOption(
 @Composable
 private fun SegmentRow(
     onClick: (() -> Unit)?,
-    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    checked: Boolean? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     val scale = pressScale(interactionSource, pressed = 0.985f)
-    val clickable = if (onClick != null) {
+    val clickable = if (checked != null && onClick != null) {
+        Modifier.toggleable(checked, role = Role.Switch, interactionSource = interactionSource) { onClick() }
+    } else if (onClick != null) {
         Modifier.clickable(interactionSource = interactionSource, onClick = onClick)
     } else {
         Modifier
@@ -258,7 +242,7 @@ private fun SegmentRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
+            .heightIn(min = 72.dp)
             .then(clickable)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -270,21 +254,12 @@ private fun SegmentRow(
 
 @Composable
 private fun SegmentIcon(icon: ImageVector) {
-    Box(
-        Modifier
-            .size(40.dp)
-            .background(
-                MaterialTheme.colorScheme.secondaryContainer,
-                RoundedCornerShape(Md3Shapes.sm),
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        AppIcon(
-            icon,
-            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.size(22.dp),
-        )
+    val accent = when (icon) {
+        AppIcons.Power, AppIcons.Shield, AppIcons.ShieldCheck, AppIcons.Layers, AppIcons.Bell -> Accent.PRIMARY
+        AppIcons.Note, AppIcons.Block, AppIcons.Update, AppIcons.Cloud, AppIcons.Filter -> Accent.TERTIARY
+        else -> Accent.SECONDARY
     }
+    AccentIcon(icon, accent)
 }
 
 @Composable
@@ -299,51 +274,22 @@ private fun SegmentCaption(text: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChipSmall(text: String, selected: Boolean, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val reduceMotion = LocalReduceMotion.current || LocalTvMode.current
-    val color by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 1600f),
-        label = "chip-bg",
-    )
-    val content by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 1f, stiffness = 1600f),
-        label = "chip-fg",
-    )
-    val corner by animateDpAsState(
-        if (pressed) 10.dp else if (selected) 16.dp else 24.dp,
-        if (reduceMotion) snap() else spring(dampingRatio = .75f, stiffness = 700f),
-        label = "chip-r",
-    )
-    val scale = pressScale(source, 0.92f)
-    Surface(
+    FilterChip(
+        selected = selected,
         onClick = onClick,
-        interactionSource = source,
-        shape = RoundedCornerShape(corner),
-        color = color,
-        contentColor = content,
-        modifier = Modifier.heightIn(min = 48.dp)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .semantics { this.selected = selected },
-    ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (selected) AppIcon(AppIcons.Check, modifier = Modifier.size(18.dp))
-            Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-        }
-    }
+        shape = RoundedCornerShape(14.dp),
+        label = { Text(text) },
+        leadingIcon = if (selected) {
+            { AppIcon(AppIcons.Check, modifier = Modifier.size(16.dp)) }
+        } else null,
+    )
 }
 
 @Composable
 internal fun veilFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
     unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
     disabledBorderColor = androidx.compose.ui.graphics.Color.Transparent,
 )

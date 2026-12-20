@@ -38,6 +38,8 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
@@ -118,6 +120,8 @@ object AppIcons {
     val Pause = Icons.Rounded.Pause
     val Play = Icons.Rounded.PlayArrow
     val Global = Icons.Rounded.Public
+    val Favorite = Icons.Rounded.Star
+    val NotFavorite = Icons.Rounded.StarBorder
     val Pin = Icons.Rounded.PushPin
     val More = Icons.Rounded.MoreVert
     val MoreHorizontal = Icons.Rounded.MoreHoriz

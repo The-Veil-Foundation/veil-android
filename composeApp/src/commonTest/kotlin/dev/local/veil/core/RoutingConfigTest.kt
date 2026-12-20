@@ -21,17 +21,14 @@ class RoutingConfigTest {
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
-    private fun JsonObject.outbounds(): JsonArray =
-        this["outbounds"]!! as JsonArray
-
     @Test
-    fun xrayRendersUserRuleBeforeCatchAll() {
+    fun profileRendersUserRuleBeforeCatchAll() {
         val rule = RoutingRule(
             name = "direct example",
             target = RuleTarget(TargetKind.DIRECT),
             domains = listOf("domain:example.com"),
         )
-        val config = json(XrayConfig.json(node, TunnelOptions(rules = listOf(rule))))
+        val config = json(profileJson(node, TunnelOptions(rules = listOf(rule))))
         val rules = (config["routing"]!!.jsonObject["rules"]!! as JsonArray)
             .map { it.jsonObject }
 
@@ -44,11 +41,11 @@ class RoutingConfigTest {
     }
 
     @Test
-    fun xrayBuildsBalancerForFastestGroup() {
+    fun profileBuildsBalancerForFastestGroup() {
         val member = node.copy(id = "m1", name = "m1")
         val member2 = node.copy(id = "m2", name = "m2", port = 8443)
         val config = json(
-            XrayConfig.json(
+            profileJson(
                 node,
                 TunnelOptions(balancerMembers = listOf(member, member2)),
             ),
@@ -69,8 +66,8 @@ class RoutingConfigTest {
     }
 
     @Test
-    fun xrayUsesBatteryFriendlyKeepAlive() {
-        val config = json(XrayConfig.json(node, TunnelOptions()))
+    fun profileUsesBatteryFriendlyKeepAlive() {
+        val config = json(profileJson(node, TunnelOptions()))
         val proxy = (config["outbounds"] as JsonArray).map { it.jsonObject }
             .first { it["tag"]?.jsonPrimitive?.content == "proxy" }
         val sockopt = proxy["streamSettings"]!!.jsonObject["sockopt"]!!.jsonObject
@@ -79,72 +76,13 @@ class RoutingConfigTest {
     }
 
     @Test
-    fun xrayProbesLargeBalancerLessOften() {
+    fun profileProbesLargeBalancerLessOften() {
 
         val members = (1..21).map { node.copy(id = "m$it", name = "m$it") }
-        val config = json(XrayConfig.json(node, TunnelOptions(balancerMembers = members)))
+        val config = json(profileJson(node, TunnelOptions(balancerMembers = members)))
         assertEquals(
             "5m",
             config["observatory"]!!.jsonObject["probeInterval"]!!.jsonPrimitive.content,
         )
-    }
-
-    @Test
-    fun singboxFragmentsTlsWhenEnabled() {
-
-        val reality = node.copy(security = StreamSecurity.REALITY, sni = "example.com", publicKey = "pk")
-        fun proxyTls(fragment: Boolean): JsonObject {
-            val config = json(SingboxConfig.build(reality, TunnelOptions(fragment = fragment)).toString())
-            return config.outbounds().map { it.jsonObject }
-                .first { it["tag"]?.jsonPrimitive?.content == "proxy" }["tls"]!!.jsonObject
-        }
-        assertEquals("true", proxyTls(fragment = true)["fragment"]!!.jsonPrimitive.content)
-        assertTrue("fragment" !in proxyTls(fragment = false))
-
-        val plain = json(SingboxConfig.build(node, TunnelOptions(fragment = true)).toString())
-        val proxy = plain.outbounds().map { it.jsonObject }.first { it["tag"]?.jsonPrimitive?.content == "proxy" }
-        assertTrue(proxy["tls"]?.jsonObject?.get("fragment") == null)
-    }
-
-    @Test
-    fun singboxRendersRuleAndDns() {
-        val rule = RoutingRule(
-            target = RuleTarget(TargetKind.BLOCK),
-            domains = listOf("domain:ads.example"),
-        )
-        val dns = DnsSettings(
-            servers = listOf(
-                DnsServerEntry(tag = "dns-remote", kind = DnsServerKind.HTTPS, server = "1.1.1.1"),
-                DnsServerEntry(tag = "dns-bootstrap", kind = DnsServerKind.UDP, server = "1.1.1.1"),
-            ),
-        )
-        val config = json(
-            SingboxConfig.build(
-                node,
-                TunnelOptions(rules = listOf(rule), dnsSettings = dns),
-            ).toString(),
-        )
-        val routeRules = (config["route"]!!.jsonObject["rules"] as JsonArray).map { it.jsonObject }
-        assertTrue(routeRules.any { it["outbound"]?.jsonPrimitive?.content == "block" })
-        val servers = (config["dns"]!!.jsonObject["servers"] as JsonArray).map { it.jsonObject }
-        assertTrue(servers.any { it["type"]?.jsonPrimitive?.content == "https" })
-    }
-
-    @Test
-    fun singboxProbesLargeBalancerLessOften() {
-        val members = (1..21).map { node.copy(id = "m$it", name = "m$it") }
-        val config = json(
-            SingboxConfig.build(node, TunnelOptions(balancerMembers = members)).toString(),
-        )
-        val proxy = (config["outbounds"] as JsonArray).map { it.jsonObject }
-            .first { it["tag"]?.jsonPrimitive?.content == "proxy" }
-        assertEquals("5m", proxy["interval"]!!.jsonPrimitive.content)
-    }
-
-    @Test
-    fun presetRulesAreIncluded() {
-        val settings = AppSettings(routingPreset = RoutingPreset.BYPASS_RU)
-        val options = settings.toTunnelOptions()
-        assertTrue(options.rules.any { "domain:ru" in it.domains })
     }
 }

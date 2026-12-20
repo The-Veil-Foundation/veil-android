@@ -33,8 +33,6 @@ import dev.local.veil.core.RuleDirection
 import dev.local.veil.core.RuleTarget
 import dev.local.veil.core.ServerGroup
 import dev.local.veil.core.TargetKind
-import dev.local.veil.core.singboxCompatible
-import dev.local.veil.core.xrayCompatible
 
 internal fun ruleTargetLabel(target: RuleTarget, servers: List<ProxyConfig>, groups: List<ServerGroup>): String =
     when (target.kind) {
@@ -112,10 +110,6 @@ private fun ServerPickerDialog(
                 )
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
                     items(filtered, key = { it.id }) { server ->
-                        val engines = buildList {
-                            if (server.xrayCompatible) add("Xray")
-                            if (server.singboxCompatible) add("sing-box")
-                        }.joinToString(" · ")
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth(),
@@ -123,7 +117,7 @@ private fun ServerPickerDialog(
                             Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                                 Text(server.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Text(
-                                    "${server.proto.wire} · $engines",
+                                    server.proto.wire,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -286,15 +280,6 @@ internal fun RuleDialog(
             groups = groups,
             onChange = { target = it },
         )
-        if (target.needsProfile) {
-            RuleHint(
-                tr(
-                    "Узел или группа должны уметь работать на ядре активного узла. Иначе правило пойдёт через основной прокси.",
-                    "The server or group must run on the active server's core. Otherwise the rule sends its traffic through the default proxy.",
-                ),
-            )
-        }
-
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(tr("Приложения", "Apps"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             androidx.compose.foundation.layout.FlowRow(
@@ -310,8 +295,8 @@ internal fun RuleDialog(
             if (apps.isNotEmpty()) {
                 RuleHint(
                     tr(
-                        "Правила по приложениям выполняет ядро sing-box. Xray такие правила пропускает, а не расширяет.",
-                        "Application matching is enforced by the sing-box core. The Xray path skips these rules rather than widening them.",
+                        "Для правил по приложениям нужен Android 10 или новее.",
+                        "Application rules require Android 10 or later.",
                     ),
                 )
             }
@@ -370,11 +355,11 @@ internal fun RuleDialog(
                 title = tr("Инвертировать", "Invert"),
                 options = listOf(tr("Нет", "No") to !invert, tr("Да", "Yes") to invert),
             ) { index -> invert = index == 1 }
-            if (protocols.isNotEmpty() || splitLines(ruleSets).isNotEmpty() || clashMode.isNotBlank() || invert) {
+            if (draft.hasUnsupportedVeilMatcher) {
                 RuleHint(
                     tr(
-                        "Протоколы, rule-set и инверсию понимает только sing-box. На Xray правило пропускается.",
-                        "Protocols, rule-sets and invert are sing-box only. The Xray path skips the rule.",
+                        "Для подключения через veil-core уберите условия по адресу источника, rule-set, Clash mode и инверсию или отключите правило.",
+                        "To connect with veil-core, remove source IP conditions, rule sets, Clash mode and inversion, or disable this rule.",
                     ),
                 )
             }

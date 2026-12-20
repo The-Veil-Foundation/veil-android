@@ -1,26 +1,36 @@
 package dev.local.veil.platform
 
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import android.content.Context
+import android.content.SharedPreferences
+import dev.local.veil.controls.VeilVpnWidget
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
 import android.content.res.Configuration
 import android.net.VpnService
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import dev.local.veil.core.CoreEngine
+import dev.local.veil.core.ImportedCoreRules
+import dev.local.veil.core.PingMode
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.ProxyPingRequest
-import dev.local.veil.core.SingboxConfig
+import dev.local.veil.core.RoutingRule
+import dev.local.veil.core.ServiceAccess
+import dev.local.veil.core.SpeedtestPhase
+import dev.local.veil.core.SpeedtestProgress
+import dev.local.veil.core.SpeedtestReport
+import dev.local.veil.core.SpeedtestServer
 import dev.local.veil.core.Subscription
 import dev.local.veil.core.TunnelOptions
-import dev.local.veil.core.XrayInbound
-import dev.local.veil.core.XrayConfig
+import dev.local.veil.core.buildCoreTuneJson
+import dev.local.veil.core.collectBootstrapHostnames
+import dev.local.veil.core.coreInput
+import dev.local.veil.core.parseCoreRulesText
+import dev.local.veil.core.parseSmartRulesJson
+import dev.local.veil.core.parseSpeedtestReport
+import dev.local.veil.core.parseSpeedtestServer
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,7 +44,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
+import dev.local.veil.core.ProxyPingMethod
+import dev.yzewe.rynet.core.Native
+import kotlinx.serialization.json.*
 import java.io.File
 
 class AndroidVpnController(
@@ -58,14 +70,8 @@ class AndroidVpnController(
     private val _foreground = MutableStateFlow(false)
     override val foreground: StateFlow<Boolean> = _foreground.asStateFlow()
 
-    override val coreAvailable: Boolean get() = XrayBridge.available || SingboxBridge.available
-    override val coreVersion: String?
-        get() {
-            val singbox = SingboxBridge.version()?.let { "sing-box $it" }
-            val xray = XrayBridge.version()?.let { "Xray $it" }
-
-            return if (VeilVpnService.activeEngine == CoreEngine.SING_BOX) singbox ?: xray else xray ?: singbox
-        }
+    override val coreAvailable get() = Native.available
+    override val coreVersion get() = if (coreAvailable) VeilCore.version else null
 
     private var pollJob: Job? = null
     private var pendingPermission: CompletableDeferred<Boolean>? = null
@@ -80,16 +86,17 @@ class AndroidVpnController(
 
     init {
 
-        runCatching { singbox.Singbox.install(activity.applicationContext) }
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
 
                 _foreground.value = true
+                VeilCore.setQuiet(false)
                 if (_status.value.isConnected) startPolling()
             }
 
             override fun onStop(owner: LifecycleOwner) {
                 _foreground.value = false
+                VeilCore.setQuiet(true)
                 stopPolling()
             }
         })
@@ -103,15 +110,17 @@ class AndroidVpnController(
 
     override suspend fun connect(server: ProxyConfig, options: TunnelOptions): Result<Unit> =
         runCatching {
-            val engine = engineFor(server, options)
-            val config = tunnelConfig.build(server, options, engine)
-            if (!ensurePermission()) error("Разрешение на VPN не выдано")
-            tunnelConfig.prepareLog(engine)
+            val config = tunnelConfig.build(server, options)
+            if (!options.proxyOnly && !ensurePermission()) error("Разрешение на VPN не выдано")
+            val bootstrap = withContext(Dispatchers.IO) {
+                VeilCore.bootstrapHosts(collectBootstrapHostnames(server, options), options.serverDns)
+            }
 
             val settings = settingsStore.load()
             VeilVpnService.start(
                 context = activity.applicationContext,
                 configJson = config,
+                serverId = server.id,
                 serverName = server.name,
                 subscriptionUrls = options.subscriptionUrlsFor(server),
                 options = options,
@@ -119,246 +128,220 @@ class AndroidVpnController(
                 splitMode = settings.splitMode,
                 splitPackages = settings.splitPackages,
                 liveNotification = settings.liveNotification,
-                engine = engine,
+                bootstrapHostsJson = bootstrap,
             )
         }
 
-    private fun engineFor(server: ProxyConfig, options: TunnelOptions): CoreEngine =
-        options.coreEngine.resolve(server)
-
-    private fun upTotal(): Long =
-        if (VeilVpnService.activeEngine == CoreEngine.SING_BOX) SingboxBridge.uplinkTotal() else XrayBridge.uplinkTotal()
-
-    private fun downTotal(): Long =
-        if (VeilVpnService.activeEngine == CoreEngine.SING_BOX) SingboxBridge.downlinkTotal() else XrayBridge.downlinkTotal()
-
-    private val probeMutex = Mutex()
-
-    private suspend fun <T> withProbeCore(
-        server: ProxyConfig,
-        options: TunnelOptions,
-        block: (port: Int) -> T,
-    ): T? = probeMutex.withLock {
-        withContext(Dispatchers.IO) {
-            if (!coreAvailable) return@withContext null
-
-            val probeLog = logFile.takeIf { it.isNotEmpty() }?.let { "$it.probe" }
-            val effective = options.forProbe().copy(
-                logFile = probeLog,
-
-                logLevel = "warning",
-                geoAvailable = tunnelConfig.hasGeoAssets,
-            )
-            val engine = engineFor(server, effective)
-            if (engine == CoreEngine.SING_BOX && !SingboxBridge.available) return@withContext null
-            val port = 21000 + (System.nanoTime() % 500).toInt()
-
-            val rnd = java.security.SecureRandom()
-            val user = "p" + java.math.BigInteger(64, rnd).toString(16)
-            val pass = java.math.BigInteger(128, rnd).toString(16)
-            val config = when (engine) {
-                CoreEngine.SING_BOX -> SingboxConfig.build(
-                    server,
-                    effective,
-                    SingboxConfig.Inbound.LocalProxy(socks = port, user = user, pass = pass),
-                ).toString()
-                else -> tunnelConfig.resolveEndpoints(
-                    XrayConfig.json(
-                        server,
-                        effective,
-                        XrayInbound.LocalProxy(socks = port, http = port + 1, user = user, pass = pass),
-                    ),
-                    dump = false,
-                )
-            }
-            try {
-                val started = if (engine == CoreEngine.SING_BOX) {
-                    SingboxBridge.startProbe(config, geoDirectory)
-                } else {
-                    XrayBridge.startProbe(config, geoDirectory)
-                }
-                started
-                    .onFailure { android.util.Log.w("VeilXray", "пробное ядро не поднялось: ${it.message}") }
-                    .getOrElse { return@withContext null }
-                java.net.Authenticator.setDefault(object : java.net.Authenticator() {
-                    override fun getPasswordAuthentication() =
-                        java.net.PasswordAuthentication(user, pass.toCharArray())
-                })
-                block(port)
-            } finally {
-                java.net.Authenticator.setDefault(null)
-                if (engine == CoreEngine.SING_BOX) {
-                    runCatching { SingboxBridge.stopProbe() }
-                } else {
-                    runCatching { XrayBridge.stopProbe() }
-                }
-            }
-        }
-    }
+    private fun upTotal(): Long = Native.total(true)
+    private fun downTotal(): Long = Native.total(false)
 
     override suspend fun probe(server: ProxyConfig, options: TunnelOptions): Boolean =
+        realPing(server, options, ProxyPingRequest.DEFAULT, 5000) != null
 
-        withProbeCore(server, options) { port ->
-            requestThroughSocks(port, 5000, ProxyPingRequest.DEFAULT) != null || requestThroughSocks(port, 5000, ProxyPingRequest.DEFAULT) != null
-        } ?: false
+    override suspend fun realPing(server: ProxyConfig, options: TunnelOptions, request: ProxyPingRequest, timeoutMs: Int): Int? {
+        var result: Int? = null
+        val mode = if (request.method == ProxyPingMethod.GET) PingMode.PROXY_GET else PingMode.PROXY_HEAD
+        pingBatch(listOf(server), mode, options, request, timeoutMs) { _, ms -> result = ms }
+        return result
+    }
 
-    override suspend fun realPing(
+    override fun cancelPing() {
+        if (Native.available) Native.pingCancel()
+    }
+
+    override fun setCoreEnglish(english: Boolean) {
+        VeilCore.setEnglish(english)
+    }
+
+    override suspend fun runSpeedtest(
         server: ProxyConfig,
         options: TunnelOptions,
-        request: ProxyPingRequest,
-        timeoutMs: Int,
-    ): Int? =
-        withProbeCore(server, options) { port ->
-            requestThroughSocks(port, timeoutMs, request)
+        onProgress: (SpeedtestProgress) -> Unit,
+    ): Result<SpeedtestReport> = withContext(Dispatchers.IO) {
+        runCatching {
+            check(Native.available) { "veil-core unavailable" }
+            VeilCore.initialize()
+            Native.speedtestReset()
+            val input = server.coreInput()
+            val configStr = if (input is JsonPrimitive) input.content else input.toString()
+            val tune = buildCoreTuneJson(options.forProbe(), excludeServerId = server.id, includeFragment = true).toString()
+            var chosenServer: SpeedtestServer? = null
+            var chosenVia = ""
+            val sink = NativeSpeedtestSink(
+                onProgress = { phase, value, fraction ->
+                    onProgress(SpeedtestProgress(SpeedtestPhase.fromCode(phase), value, fraction, chosenServer, chosenVia))
+                },
+                onServer = { raw ->
+                    runCatching {
+                        val obj = Json.parseToJsonElement(raw).jsonObject
+                        chosenServer = parseSpeedtestServer(obj["server"] as? JsonObject)
+                        chosenVia = obj["via"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        onProgress(SpeedtestProgress(SpeedtestPhase.PING, 0.0, 0.0, chosenServer, chosenVia))
+                    }
+                },
+            )
+            val rawReport = Native.speedtest(VeilCore.activeService(), configStr, server.id, tune, sink)
+            parseSpeedtestReport(Json.parseToJsonElement(rawReport).jsonObject)
         }
+    }
 
-    override suspend fun realPingBatch(
+    override fun cancelSpeedtest() {
+        if (Native.available) Native.speedtestCancel()
+    }
+
+    override suspend fun detectCountries(
         servers: List<ProxyConfig>,
         options: TunnelOptions,
-        request: ProxyPingRequest,
         timeoutMs: Int,
-        report: suspend (id: String, ms: Int?) -> Unit,
-    ) {
-        if (!coreAvailable) {
-            servers.forEach { report(it.id, null) }
-            return
-        }
-        val effective = options.forProbe().copy(
-            logFile = null,
-            logLevel = "warning",
-            geoAvailable = tunnelConfig.hasGeoAssets,
-        )
-        val (batchable, single) = servers.partition { dev.local.veil.core.PingBatch.batchable(it) }
-        val byEngine = batchable.groupBy { engineFor(it, effective) }
-        for ((engine, nodes) in byEngine) {
-            if (engine == CoreEngine.SING_BOX && !SingboxBridge.available) {
-                nodes.forEach { report(it.id, null) }
-                continue
-            }
-            for (chunk in nodes.chunked(dev.local.veil.core.PingBatch.CHUNK)) {
-                pingChunk(chunk, engine, effective, request, timeoutMs, report)
-            }
-        }
-        single.forEach { report(it.id, realPing(it, options, request, timeoutMs)) }
-    }
-
-    private suspend fun pingChunk(
-        nodes: List<ProxyConfig>,
-        engine: CoreEngine,
-        options: TunnelOptions,
-        request: ProxyPingRequest,
-        timeoutMs: Int,
-        report: suspend (id: String, ms: Int?) -> Unit,
-    ) {
-        val results = probeMutex.withLock {
-            withContext(Dispatchers.IO) {
-                val ports = freeLoopbackPorts(nodes.size)
-                if (ports.size != nodes.size) return@withContext null
-                val rnd = java.security.SecureRandom()
-                val user = "p" + java.math.BigInteger(64, rnd).toString(16)
-                val pass = java.math.BigInteger(128, rnd).toString(16)
-                val config = runCatching {
-                    when (engine) {
-                        CoreEngine.SING_BOX -> dev.local.veil.core.PingBatch.singbox(nodes, ports, user, pass, options).toString()
-                        else -> tunnelConfig.resolveEndpoints(
-                            dev.local.veil.core.PingBatch.xray(nodes, ports, user, pass, options).toString(),
-                            dump = false,
-                        )
-                    }
-                }.onFailure { android.util.Log.w("VeilXray", "конфиг пинга не собрался: ${it.message}") }
-                    .getOrNull() ?: return@withContext null
-                try {
-                    val started = if (engine == CoreEngine.SING_BOX) {
-                        SingboxBridge.startProbe(config, geoDirectory)
-                    } else {
-                        XrayBridge.startProbe(config, geoDirectory)
-                    }
-                    started.onFailure { android.util.Log.w("VeilXray", "ядро пинга не поднялось: ${it.message}") }
-                        .getOrElse { return@withContext null }
-                    java.net.Authenticator.setDefault(object : java.net.Authenticator() {
-                        override fun getPasswordAuthentication() =
-                            java.net.PasswordAuthentication(user, pass.toCharArray())
-                    })
-                    waitForListener(ports.last(), 3000)
-                    val semaphore = kotlinx.coroutines.sync.Semaphore(12)
-                    kotlinx.coroutines.coroutineScope {
-                        nodes.mapIndexed { index, node ->
-                            async {
-                                semaphore.withPermit {
-
-                                    report(node.id, requestThroughSocks(ports[index], timeoutMs, request))
-                                    node.id
-                                }
-                            }
-                        }.awaitAll()
-                    }
-                } finally {
-                    java.net.Authenticator.setDefault(null)
-                    if (engine == CoreEngine.SING_BOX) {
-                        runCatching { SingboxBridge.stopProbe() }
-                    } else {
-                        runCatching { XrayBridge.stopProbe() }
-                    }
+    ): Map<String, String> = withContext(Dispatchers.IO) {
+        if (servers.isEmpty() || !Native.available) return@withContext emptyMap()
+        VeilCore.initialize()
+        val effective = options.forProbe()
+        val tune = buildCoreTuneJson(effective, includeFragment = true).toString()
+        val out = LinkedHashMap<String, String>(servers.size)
+        for (chunk in servers.chunked(COUNTRY_CHUNK_SIZE)) {
+            if (!isActive) break
+            val chunkIds = ArrayList<String>(chunk.size)
+            val profiles = buildJsonArray {
+                for (server in chunk) {
+                    val input = runCatching { server.coreInput() }.getOrNull() ?: continue
+                    add(input)
+                    chunkIds += server.id
                 }
             }
-        }
-        if (results == null) nodes.forEach { report(it.id, null) }
-    }
-
-    private fun freeLoopbackPorts(count: Int): List<Int> {
-        val sockets = ArrayList<java.net.ServerSocket>()
-        return try {
-            repeat(count) {
-                sockets += java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
-            }
-            sockets.map { it.localPort }
-        } catch (_: Exception) {
-            emptyList()
-        } finally {
-            sockets.forEach { runCatching { it.close() } }
-        }
-    }
-
-    private suspend fun waitForListener(port: Int, timeoutMs: Long) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            val ok = runCatching {
-                java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", port), 200) }
-            }.isSuccess
-            if (ok) return
-            delay(40)
-        }
-    }
-
-    private fun requestThroughSocks(port: Int, timeoutMs: Int, request: ProxyPingRequest): Int? = runCatching {
-        val proxy = java.net.Proxy(
-            java.net.Proxy.Type.SOCKS,
-            java.net.InetSocketAddress.createUnresolved("127.0.0.1", port),
-        )
-        val started = System.nanoTime()
-        val connection = java.net.URL(request.url).openConnection(proxy) as java.net.HttpURLConnection
-        connection.connectTimeout = timeoutMs
-        connection.readTimeout = timeoutMs
-        connection.instanceFollowRedirects = false
-        connection.requestMethod = request.method.name
-        try {
-            val code = connection.responseCode
-            // macOS times the whole response; read the body before stopping the clock
-            // so the number means the same thing in both clients.
+            if (profiles.isEmpty()) continue
+            val validNames = buildJsonArray { chunkIds.forEach { add(it) } }
             runCatching {
-                (connection.errorStream ?: connection.inputStream)?.use { stream ->
-                    val buffer = ByteArray(8 * 1024)
-                    while (stream.read(buffer) != -1) Unit
+                val raw = Native.countries(
+                    VeilCore.activeService(),
+                    profiles.toString(),
+                    validNames.toString(),
+                    minOf(8, validNames.size),
+                    timeoutMs,
+                    tune,
+                )
+                val obj = Json.parseToJsonElement(raw).jsonObject
+                obj.forEach { (k, v) ->
+                    val code = v.jsonPrimitive.contentOrNull.orEmpty()
+                    if (code.isNotEmpty()) out[k] = code
                 }
             }
-            val elapsed = ((System.nanoTime() - started + 500_000L) / 1_000_000L).toInt()
-            // Like macOS: a 5xx is the proxy itself failing to reach the target.
-            if (code in 100..499) elapsed.coerceAtLeast(1) else null
-        } finally {
-            runCatching { connection.disconnect() }
         }
-    }.onFailure { android.util.Log.w("VeilXray", "запрос через узел не прошёл: ${it.message}") }
-        .getOrNull()
+        out
+    }
+
+    override suspend fun checkServices(
+        server: ProxyConfig,
+        options: TunnelOptions,
+        timeoutMs: Int,
+    ): Map<String, ServiceAccess> = withContext(Dispatchers.IO) {
+        if (!Native.available) return@withContext emptyMap()
+        VeilCore.initialize()
+        val input = runCatching { server.coreInput() }.getOrNull() ?: return@withContext emptyMap()
+        val configStr = if (input is JsonPrimitive) input.content else input.toString()
+        val tune = buildCoreTuneJson(options.forProbe(), excludeServerId = server.id, includeFragment = true).toString()
+        runCatching {
+            val raw = Native.services(VeilCore.activeService(), configStr, server.id, timeoutMs, tune)
+            Json.parseToJsonElement(raw).jsonObject.mapValues { (_, v) ->
+                ServiceAccess.fromWire(v.jsonPrimitive.contentOrNull)
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    override suspend fun resolveHost(name: String): String? = withContext(Dispatchers.IO) {
+        VeilCore.resolveHost(name.trim())
+    }
+
+    override suspend fun inspectRouting(server: ProxyConfig, options: TunnelOptions): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            check(Native.available) { "veil-core unavailable" }
+            VeilCore.initialize()
+            val config = tunnelConfig.build(server, options)
+            val opts = buildJsonObject {
+                put("geoDir", geoDirectory)
+                put("ipv4Only", !options.ipv6)
+                val chain = options.chainServer?.takeIf { it.id != server.id }
+                if (chain != null) {
+                    val input = chain.coreInput()
+                    put("chain", buildJsonObject {
+                        put("config", if (input is JsonPrimitive) input.content else input.toString())
+                        put("profile", chain.id)
+                    })
+                }
+            }.toString()
+            Native.routing(config, server.id, opts)
+        }
+    }
+
+    override suspend fun pingBatch(
+        servers: List<ProxyConfig>,
+        mode: PingMode,
+        options: TunnelOptions,
+        request: ProxyPingRequest?,
+        timeoutMs: Int,
+        report: (id: String, ms: Int?) -> Unit,
+    ) = withContext(Dispatchers.IO) {
+        if (servers.isEmpty() || !Native.available) {
+            servers.forEach { report(it.id, null) }
+            return@withContext
+        }
+        VeilCore.initialize()
+        val effective = options.forProbe()
+        val reported = HashSet<String>(servers.size)
+        val modeCode = when (mode) {
+            PingMode.TCP -> 0
+            PingMode.PROXY_HEAD, PingMode.PROXY_GET -> 1
+            PingMode.ICMP -> 2
+        }
+        val url = request?.let {
+            it.url.substringBefore('#') + if (it.method == ProxyPingMethod.GET) "#get=1" else ""
+        }.orEmpty()
+        val tune = buildCoreTuneJson(effective, includeFragment = true).toString()
+        val sink = NativePingSink { id, ms ->
+            if (reported.add(id)) report(id, ms)
+        }
+        for (chunk in servers.chunked(PING_CHUNK_SIZE)) {
+            if (!isActive) break
+            val chunkIds = ArrayList<String>(chunk.size)
+            val profiles = buildJsonArray {
+                for (server in chunk) {
+                    val config = try {
+                        server.coreInput()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        if (reported.add(server.id)) report(server.id, null)
+                        continue
+                    }
+                    add(config)
+                    chunkIds += server.id
+                }
+            }
+            if (profiles.isEmpty()) continue
+            val names = buildJsonArray { chunkIds.forEach { add(it) } }
+            runCatching {
+                Native.ping(
+                    VeilCore.activeService(),
+                    profiles.toString(),
+                    names.toString(),
+                    modeCode,
+                    minOf(12, chunkIds.size),
+                    timeoutMs,
+                    sink,
+                    url,
+                    tune,
+                )
+            }
+            for (id in chunkIds) {
+                if (reported.add(id)) report(id, null)
+            }
+        }
+        if (isActive) {
+            for (server in servers) {
+                if (reported.add(server.id)) report(server.id, null)
+            }
+        }
+    }
 
     override suspend fun disconnect() {
         VeilVpnService.stop(activity.applicationContext)
@@ -370,26 +353,31 @@ class AndroidVpnController(
 
     override suspend fun reconnect(server: ProxyConfig, options: TunnelOptions): Result<Unit> =
         runCatching {
-            val engine = engineFor(server, options)
-            val config = tunnelConfig.build(server, options, engine)
+            val config = tunnelConfig.build(server, options)
+            val bootstrap = withContext(Dispatchers.IO) {
+                VeilCore.bootstrapHosts(collectBootstrapHostnames(server, options), options.serverDns)
+            }
 
-            if (_status.value.isConnected) {
+            if (_status.value.let { it.isConnected || it.isPaused }) {
                 val settings = settingsStore.load()
                 VeilVpnService.reload(
-                    activity.applicationContext,
-                    config,
-                    server.name,
+                    context = activity.applicationContext,
+                    configJson = config,
+                    serverId = server.id,
+                    serverName = server.name,
                     subscriptionUrls = options.subscriptionUrlsFor(server),
+                    options = options,
                     splitMode = settings.splitMode,
                     splitPackages = settings.splitPackages,
-                    engine = engine,
+                    bootstrapHostsJson = bootstrap,
                 )
             } else {
-                if (!ensurePermission()) error("Разрешение на VPN не выдано")
+                if (!options.proxyOnly && !ensurePermission()) error("Разрешение на VPN не выдано")
                 val settings = settingsStore.load()
                 VeilVpnService.start(
                     context = activity.applicationContext,
                     configJson = config,
+                    serverId = server.id,
                     serverName = server.name,
                     subscriptionUrls = options.subscriptionUrlsFor(server),
                     options = options,
@@ -397,7 +385,7 @@ class AndroidVpnController(
                     splitMode = settings.splitMode,
                     splitPackages = settings.splitPackages,
                     liveNotification = settings.liveNotification,
-                    engine = engine,
+                    bootstrapHostsJson = bootstrap,
                 )
             }
         }
@@ -468,25 +456,65 @@ class AndroidVpnController(
 }
 
 class AndroidServerStore(context: Context) : ServerStore {
+    private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("veil", Context.MODE_PRIVATE)
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val serversFile = java.io.File(appContext.filesDir, SERVERS_FILE_NAME)
+    private val serializer = ListSerializer(ProxyConfig.serializer())
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val subscriptionStore = AndroidSubscriptionStore(context)
 
-    override fun load(): List<ProxyConfig> = runCatching {
-        prefs.getString(KEY_SERVERS, null)
-            ?.let { json.decodeFromString(ListSerializer(ProxyConfig.serializer()), it) }
-    }.getOrNull().orEmpty()
+    override fun load(): List<ProxyConfig> {
+        synchronized(fileLock) {
+            if (serversFile.exists()) {
+                val decoded = runCatching {
+                    json.decodeFromString(serializer, serversFile.readText(Charsets.UTF_8))
+                }.getOrNull()
+                if (decoded != null) return decoded
+            }
+            val legacy = prefs.getString(KEY_SERVERS, null) ?: return emptyList()
+            val decoded = runCatching {
+                json.decodeFromString(serializer, legacy)
+            }.getOrNull().orEmpty()
+            if (writeAtomically(decoded)) {
+                prefs.edit().remove(KEY_SERVERS).apply()
+            }
+            return decoded
+        }
+    }
 
     override fun save(servers: List<ProxyConfig>) {
-        prefs.edit()
-            .putString(KEY_SERVERS, json.encodeToString(ListSerializer(ProxyConfig.serializer()), servers))
-            .apply()
+        synchronized(fileLock) {
+            if (writeAtomically(servers) && prefs.contains(KEY_SERVERS)) {
+                prefs.edit().remove(KEY_SERVERS).apply()
+            }
+        }
+        VeilVpnWidget.refresh(appContext)
+    }
+
+    private fun writeAtomically(servers: List<ProxyConfig>): Boolean = runCatching {
+        serversFile.parentFile?.mkdirs()
+        val tmp = java.io.File(serversFile.parentFile, "$SERVERS_FILE_NAME.tmp")
+        tmp.writeText(json.encodeToString(serializer, servers), Charsets.UTF_8)
+        if (!tmp.renameTo(serversFile)) {
+            serversFile.writeText(tmp.readText(Charsets.UTF_8), Charsets.UTF_8)
+            tmp.delete()
+        }
+    }.isSuccess
+
+    override val selectionChanges = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == KEY_SELECTED) trySend(loadSelectedId())
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        trySend(loadSelectedId())
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     override fun loadSelectedId(): String? = prefs.getString(KEY_SELECTED, null)
 
     override fun saveSelectedId(id: String?) {
         prefs.edit().putString(KEY_SELECTED, id).apply()
+        VeilVpnWidget.refresh(appContext)
     }
 
     override fun loadSubscriptions(): List<Subscription> = subscriptionStore.load()
@@ -497,6 +525,30 @@ class AndroidServerStore(context: Context) : ServerStore {
     private companion object {
         const val KEY_SERVERS = "servers"
         const val KEY_SELECTED = "selected"
+        const val SERVERS_FILE_NAME = "servers.json"
+        val fileLock = Any()
+    }
+}
+
+private const val PING_CHUNK_SIZE = 128
+private const val COUNTRY_CHUNK_SIZE = 64
+
+internal class NativePingSink(private val onResult: (id: String, ms: Int?) -> Unit) {
+    fun result(name: String, ms: Int, error: String?) {
+        onResult(name, ms.takeIf { it > 0 })
+    }
+}
+
+internal class NativeSpeedtestSink(
+    private val onProgress: (phase: Int, value: Double, fraction: Double) -> Unit,
+    private val onServer: (json: String) -> Unit,
+) {
+    fun progress(phase: Int, value: Double, fraction: Double) {
+        onProgress(phase, value, fraction)
+    }
+
+    fun server(json: String) {
+        onServer(json)
     }
 }
 
@@ -505,7 +557,10 @@ class AndroidLogProvider(private val file: java.io.File) : LogProvider {
 
     private val checks = java.io.File(file.path + ".probe")
 
-    override suspend fun read(): String = tail(file)
+    override suspend fun read(): String {
+        if (Native.available) Native.flushLog()
+        return tail(file)
+    }
 
     override fun clear() {
         runCatching { file.writeText("") }
@@ -520,7 +575,46 @@ class AndroidLogProvider(private val file: java.io.File) : LogProvider {
     private suspend fun tail(source: java.io.File): String = withContext(Dispatchers.IO) {
         runCatching {
             if (!source.exists()) return@runCatching ""
-            source.readLines().takeLast(2000).joinToString("\n")
+            val maxTailBytes = 1024L * 1024L
+            val maxLines = 2000
+            val raw = java.io.RandomAccessFile(source, "r").use { raf ->
+                val length = raf.length()
+                if (length <= 0L) return@runCatching ""
+                val startOffset = (length - maxTailBytes).coerceAtLeast(0L)
+                raf.seek(startOffset)
+                val toRead = (length - startOffset).toInt()
+                val buffer = ByteArray(toRead)
+                var readTotal = 0
+                while (readTotal < toRead) {
+                    val read = raf.read(buffer, readTotal, toRead - readTotal)
+                    if (read <= 0) break
+                    readTotal += read
+                }
+                val decoded = String(buffer, 0, readTotal, Charsets.UTF_8)
+                if (startOffset > 0L) {
+                    val firstNewline = decoded.indexOf('\n')
+                    if (firstNewline >= 0) decoded.substring(firstNewline + 1) else decoded
+                } else {
+                    decoded
+                }
+            }
+            var end = raw.length
+            if (end > 0 && raw[end - 1] == '\n') {
+                end--
+                if (end > 0 && raw[end - 1] == '\r') end--
+            }
+            var linesFound = 0
+            var idx = end - 1
+            while (idx >= 0) {
+                if (raw[idx] == '\n') {
+                    linesFound++
+                    if (linesFound == maxLines) {
+                        return@runCatching raw.substring(idx + 1, end)
+                    }
+                }
+                idx--
+            }
+            raw.substring(0, end)
         }.getOrElse { "Не удалось прочитать лог: ${it.message}" }
     }
 }
@@ -549,15 +643,53 @@ class AndroidContainer(activity: ComponentActivity) : AppContainer {
     override val settings: SettingsStore = AndroidSettingsStore(activity.applicationContext)
     override val vpn: VpnController = AndroidVpnController(activity, geoDir, logPath, settings)
 
-    override fun checkConfig(engine: dev.local.veil.core.CoreEngine, configJson: String): Result<Unit>? {
-        val result = when (engine) {
-            dev.local.veil.core.CoreEngine.SING_BOX ->
-                if (SingboxBridge.available) SingboxBridge.checkConfig(configJson) else return null
-            else -> if (XrayBridge.available) XrayBridge.checkConfig(configJson) else return null
+    override suspend fun checkNodeConfig(node: ProxyConfig): Result<Unit>? {
+        if (!Native.available) return null
+        return runCatching {
+            VeilCore.initialize()
+            val input = node.coreInput()
+            Native.validate(if (input is JsonPrimitive) input.content else input.toString(), geoDir)
         }
+    }
 
-        return result.recoverCatching { error ->
-            throw (error as? java.lang.reflect.InvocationTargetException)?.targetException ?: error
+    override suspend fun importCoreRules(text: String): Result<ImportedCoreRules>? {
+        if (!Native.available) return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                VeilCore.initialize()
+                val raw = Native.importRules(text)
+                val obj = Json.parseToJsonElement(raw).jsonObject
+                val rulesText = obj["rules"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val skipped = (obj["skipped"] as? JsonArray)
+                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                    .orEmpty()
+                ImportedCoreRules(
+                    rules = parseCoreRulesText(rulesText, prefixName = "Happ"),
+                    skipped = skipped,
+                    rawText = rulesText,
+                )
+            }
+        }
+    }
+
+    override suspend fun smartCoreRules(): Result<List<RoutingRule>>? {
+        if (!Native.available) return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                VeilCore.initialize()
+                val obj = Json.parseToJsonElement(Native.smartRules()).jsonObject
+                parseSmartRulesJson(obj)
+            }
+        }
+    }
+
+    override suspend fun describeProfile(text: String): Result<String>? {
+        if (!Native.available) return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                VeilCore.initialize()
+                Native.describe(text)
+            }
         }
     }
     override val logs: LogProvider = AndroidLogProvider(java.io.File(logPath))

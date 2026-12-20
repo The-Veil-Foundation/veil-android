@@ -23,8 +23,7 @@
   <a href="https://github.com/The-Veil-Foundation/veil-android/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/The-Veil-Foundation/veil-android/ci.yml?branch=main&label=build" alt="Build"></a>
   <img src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 7.0+">
   <img src="https://img.shields.io/badge/Kotlin-Multiplatform-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin Multiplatform">
-  <img src="https://img.shields.io/badge/core-Xray-orange" alt="Core: Xray">
-  <img src="https://img.shields.io/badge/sing--box-bundled-brightgreen" alt="sing-box: bundled">
+  <img src="https://img.shields.io/badge/core-veil--core-orange" alt="veil-core">
 </p>
 
 <p align="center">
@@ -36,15 +35,10 @@
 ---
 
 Veil для Android — порт [veil-ios](https://github.com/The-Veil-Foundation/veil-ios) на
-Kotlin Multiplatform + Jetpack Compose поверх [Xray-core](https://github.com/XTLS/Xray-core) и
-[sing-box](https://github.com/SagerNet/sing-box). Движок выбирается автоматически по протоколу —
-переключателя ядра нет. Интерфейс Material 3 Expressive, профили подписок, подключение в одно
-касание, настоящая проверка узлов с автоподбором, перенос с телефона на ТВ и туннель без
-tun2socks и лишних хопов в пути данных.
+Kotlin Multiplatform и Jetpack Compose. VPN, проверка узлов и раздача интернета используют [veil-core](https://github.com/The-Veil-Foundation/veil-core).
 
 > **Версия: `0.3.1` (активная разработка).** Локальные релизные сборки установлены на физический
 > Samsung SM-S916B. Ранее использовался Galaxy S20 FE с реальными подписками VLESS/REALITY.
-> Оба ядра в сборке; не все протоколы и жесты проверены на устройстве.
 > Изменения — в [описании релиза 0.3.1](docs/releases/v0.3.1.md) на русском и английском.
 
 ## Обновления ветки разработки
@@ -86,15 +80,7 @@ tun2socks и лишних хопов в пути данных.
 
 ### Протоколы
 
-| Движок | Протоколы | Транспорты и защита | Статус |
-| --- | --- | --- | --- |
-| **Xray-core** | VLESS, VMess, Trojan, Shadowsocks, WireGuard | REALITY, TLS, XTLS Vision, XHTTP, отпечатки uTLS | ✅ автоматически |
-| **sing-box** | Hysteria2, TUIC, AnyTLS | QUIC и современные транспорты | ✅ автоматически |
-
-Переключателя ядра нет: движок выбирается по протоколу выбранного узла. Узлы REALITY остаются
-на Xray — sing-box 1.12 пока не проходит REALITY-авторизацию на новых серверах Xray.
-Hysteria2, TUIC и AnyTLS работают на встроенном sing-box libbox, но на живых серверах ещё не
-проверялись (в тестовой подписке их не было).
+Ядро на Rust обрабатывает VLESS, VMess, Trojan, Shadowsocks, WireGuard, Hysteria2, TUIC и AnyTLS.
 
 ### Подписки
 
@@ -150,9 +136,9 @@ Hysteria2, TUIC и AnyTLS работают на встроенном sing-box li
   остаются жить; возобновление заново создаёт TUN и переподключается.
 - **IPv6** в туннеле или мимо него, настраиваемый **MTU**.
 - **Обход РФ** — `.ru` / `.su` / `.рф` идут напрямую.
-- **Фрагментация для DPI** — дробление TLS ClientHello через Xray `finalmask`.
+- **Фрагментация для DPI** — дробление TLS ClientHello через настройки `finalmask` в профиле.
 - **Редакторы маршрутизации и DNS** — пресеты, упорядоченные правила, группы серверов,
-  community-списки и управление geo-базами. Работа обоих ядер требует дальнейшей проверки
+  community-списки и управление geo-базами. Работа veil-core требует проверки
   на устройствах.
 
 ### Остальное
@@ -192,7 +178,7 @@ Hysteria2, TUIC и AnyTLS работают на встроенном sing-box li
 приложения ──► маршрутизация Android ──► TUN (VpnService.establish())
                                             │ fd
                                             ▼
-                Xray `tun` inbound (gVisor) ── или ── sing-box `tun` (libbox)
+                         TUN ядра veil-core
                                             │ правила, sniffing, DNS
                                             ▼
    VLESS / VMess / Trojan / SS / WireGuard / Hysteria2 / TUIC / AnyTLS
@@ -201,19 +187,14 @@ Hysteria2, TUIC и AnyTLS работают на встроенном sing-box li
                                           сервер
 ```
 
-`VpnService.establish()` отдаёт `ParcelFileDescriptor`. Xray публикует его номер в
-`xray.tun.fd`, а `proxy/tun/tun_android.go` внутри Xray-core работает с дескриптором
-напрямую. Мост sing-box делает то же самое для libbox. В обоих случаях нет tun2socks,
-второго ядра и локального SOCKS-хопа.
+VPN-сервис передаёт дескриптор TUN в veil-core через JNI. Ядро вызывает VpnService.protect для исходящих сокетов.
 
 <details>
 <summary>Подробности</summary>
 
 - Ядро работает в процессе приложения, поэтому пакет исключён из туннеля
   (`Builder.addDisallowedApplication`) — иначе сокеты до сервера уходили бы в тот же TUN.
-- При смене сервера сервис пересоздаёт TUN и передаёт ядру **дубликат** дескриптора: gVisor
-  закрывает fd при остановке ядра, и переиспользование старого оставляло бы «подключённый»
-  туннель, который молча отбивает все соединения.
+- При смене сервера сервис пересоздаёт TUN. Ядро владеет копией его дескриптора.
 - Пауза закрывает TUN и останавливает ядро: трафик идёт напрямую, а foreground-сервис
   продолжает работать. Возобновление создаёт новый интерфейс и снова запускает ядро.
 
@@ -221,7 +202,7 @@ Hysteria2, TUIC и AnyTLS работают на встроенном sing-box li
 
 ## Сборка из исходников
 
-Нужны JDK 21 и Android SDK 36. NDK r28c или новее и Go 1.27+ — только если пересобирать ядра.
+Нужны JDK 21 и Android SDK 36.
 
 ```bash
 git clone https://github.com/The-Veil-Foundation/veil-android.git && cd veil-android
@@ -229,12 +210,7 @@ git clone https://github.com/The-Veil-Foundation/veil-android.git && cd veil-and
 ./gradlew :composeApp:assembleDebug    # APK
 ```
 
-В репозитории лежит готовый объединённый gomobile-AAR `composeApp/libs/veil-core.aar`
-(Xray-core и sing-box libbox под одним `go.Seq`), поэтому чистый клон собирается без Go.
-`Scripts/build-core-android.sh` пересобирает Xray и libbox одним вызовом gomobile
-для ARMv7, ARM64 и x86_64; задайте `ANDROID_HOME` и `ANDROID_NDK_HOME`.
-Для Go 1.27 используется тег `http2legacy`, а для общего графа зависимостей — локальный
-адаптер QPACK. Подробности: [`CoreBridge/README.md`](CoreBridge/README.md).
+Gradle загружает [библиотеки veil-core](docs/veil-core.md) для трёх ABI и проверяет SHA-256.
 
 ```bash
 ./gradlew :composeApp:desktopTest
@@ -256,8 +232,6 @@ git clone https://github.com/The-Veil-Foundation/veil-android.git && cd veil-and
 
 Сплиты по ABI включаются флагом `-PabiSplits`, поэтому обычный `assembleDebug` собирает один
 APK. Ядро есть под `armeabi-v7a`, `arm64-v8a` и `x86_64`.
-Пересборка обоих ядер: `Scripts/build-core-android.sh` (задайте `ANDROID_HOME`
-и `ANDROID_NDK_HOME`). Версии зависимостей закреплены в `CoreBridge/go.mod`.
 
 Для релизного ключа задайте `VEIL_KEYSTORE`, `VEIL_KEYSTORE_PASSWORD`, `VEIL_KEY_ALIAS` и
 `VEIL_KEY_PASSWORD` (или одноимённые секреты репозитория), иначе используется debug-ключ.
@@ -270,9 +244,7 @@ APK. Ядро есть под `armeabi-v7a`, `arm64-v8a` и `x86_64`.
 <summary>Логи</summary>
 
 В приложении: *Настройки → Логи приложения и ядра*. События приложения хранятся только
-до завершения процесса. Файлы ядра лежат в
-`Android/data/org.veil.app/files/xray.log` и `xray.config.json`, их можно забрать через
-`adb` (`run-as` на Samsung падает на SELinux). Лог обнуляется при каждом новом подключении.
+до завершения процесса. Ядро пишет журнал в `Android/data/org.veil.app/files/core.log`.
 Просмотрщик логов и копирование маскируют известные поля доступа, URL, хосты и IP.
 Исходные файлы ядра и экспорт конфигурации не перезаписываются и могут содержать секреты.
 Маскирование не гарантирует удаления любых секретов: проверяйте материалы перед отправкой.
@@ -281,45 +253,22 @@ APK. Ядро есть под `armeabi-v7a`, `arm64-v8a` и `x86_64`.
 
 </details>
 
-## Что портировано
-
-| Слой | Источник (Swift) | Статус |
-| --- | --- | --- |
-| Модель сервера | `Models/ProxyConfig.swift` | ✅ портирована |
-| Разбор ссылок | `Core/LinkParser.swift` | ✅ портирован, покрыт тестами |
-| Подписки | `Core/SubscriptionPayload.swift` | ✅ ссылки, base64, массивы Xray, `X-Hwid` |
-| Сборка Xray-конфига | `Core/XrayConfigBuilder.swift` | ✅ портирована, покрыта тестами |
-| Движок sing-box | — | ✅ рантайм в сборке: Hysteria2, TUIC, AnyTLS; REALITY остаётся на Xray |
-| TUN + ядро | `Tunnel/PacketTunnelProvider.swift` | ✅ на `VpnService` |
-| Go-мост | `XrayBridge/xray.go` | ✅ переиспользован + пробный экземпляр |
-| UI | `App/Views/*` | ✅ серверы, подписки, настройки, раздельный туннель, логи, перенос |
-| Share-ссылки | — | ✅ `ShareLink`, обратная операция к парсеру |
-| Группы `urltest`, селекторы | — | Реализованы в обоих генераторах; простые группы Mihomo импортируются |
-| Редактор правил маршрутизации, редактор DNS | — | Реализованы; паритет между ядрами проверяется |
-| Инспектор конфига, скрытие ключей | — | Реализованы; просмотр/копирование логов маскируются, исходные файлы остаются сырыми |
-| Таблицы локализации | — | 12 вариантов; перенесено 5 460 переводов macOS, пробелы Android пока на английском |
-
-Подробнее — в [`docs/porting.md`](docs/porting.md).
-
 ## Структура проекта
 
 ```
 composeApp/
-├── libs/veil-core.aar   готовые ядра Xray + sing-box (один gomobile-AAR)
 └── src/
     ├── commonMain/kotlin/dev/local/veil/
-    │   ├── core/      ProxyConfig, LinkParser, XrayConfig, SingboxConfig, AppSettings
+    │   ├── core/      ProxyConfig, LinkParser, TunnelProfile, AppSettings
     │   ├── platform/  AppContainer, VpnController, LogProvider, UpdateService, Device
     │   └── ui/        App, экраны, компоненты, тема, анимации
     ├── androidMain/kotlin/
     │   ├── dev/local/veil/MainActivity.kt
-    │   ├── dev/local/veil/platform/  VeilVpnService, XrayBridge, EndpointResolver, AndroidUpdateService
-    │   └── singbox/   Singbox (мост к libbox)
+    │   └── dev/local/veil/platform/  VeilVpnService, VeilCore, AndroidUpdateService
     ├── desktopMain/   заглушки для десктопа (ядра нет)
     └── commonTest/    тесты парсера и сборки конфига
-XrayBridge/        Go-мост (gomobile) с пробным экземпляром
-Scripts/           скрипт сборки ядра
-docs/              заметки о порте, инструкция по релизам
+Scripts/           загрузка ядра и упаковка APK
+docs/              интеграция veil-core, инструкция по релизам
 ```
 
 ## Другие платформы
@@ -329,8 +278,7 @@ docs/              заметки о порте, инструкция по ре�
 
 ## Благодарности
 
-- [XTLS/Xray-core](https://github.com/XTLS/Xray-core) — прокси-движок
-- [SagerNet/sing-box](https://github.com/SagerNet/sing-box) — второй движок
+- [The Veil Foundation/veil-core](https://github.com/The-Veil-Foundation/veil-core) и [yzewe/ryNet](https://github.com/yzewe/ryNet) — ядро VPN
 - [ZXing](https://github.com/zxing/zxing) — распознавание QR
 - [JetBrains Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) — UI
 
@@ -348,5 +296,4 @@ docs/              заметки о порте, инструкция по ре�
 
 Veil для Android — свободное ПО под **GNU Affero General Public License v3.0**, см.
 [LICENSE](LICENSE); лицензия унаследована от исходного проекта.
-[Xray-core](https://github.com/XTLS/Xray-core) распространяется под MPL-2.0, она совместима
-с AGPLv3; любую распространяемую сборку нужно сопровождать исходниками.
+[Исходники veil-core, лицензия и сведения об авторах](https://github.com/The-Veil-Foundation/veil-core/tree/v0.2.4).

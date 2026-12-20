@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import dev.local.veil.controls.VeilVpnWidget
 import dev.local.veil.platform.AndroidContainer
 import dev.local.veil.ui.App
 
@@ -33,6 +34,7 @@ class MainActivity : ComponentActivity() {
         val container = AndroidContainer(this)
         acceptLink(intent)
         setContent { App(container) }
+        if (!isTelevision) VeilVpnWidget.refresh(this)
 
         if (!isTelevision && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=

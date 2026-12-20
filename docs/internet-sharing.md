@@ -3,8 +3,8 @@
 Android has two separate sharing modes in Veil. Sharing is session-only: it does
 not start on boot, and stops when the VPN is disconnected, paused or fails.
 An already-active sharing session stays alive when switching servers or cores:
-the hotspot, test network, proxy listener and session credentials are retained.
-Traffic briefly stops while the authenticated loopback core ingress restarts;
+the hotspot, test network, proxy address and session credentials are retained.
+Traffic briefly stops while the listener or test TUN attaches to the new engine;
 existing connections may need to reconnect. Sharing still being initialized is
 cancelled if a VPN switch interrupts it.
 Both modes forward through the active core and honor its routing rules, including
@@ -18,10 +18,9 @@ A Wi-Fi client connection is not necessary with USB ADB/root. A Wi-Fi hotspot is
 still used to connect downstream devices.
 
 Turn off an already-running Android Wi-Fi hotspot before starting this mode.
-Veil uses a Shizuku UserService to create a test TUN, attaches a separate libbox
-instance, publishes the test network, asks Android to prefer test networks and
-starts Wi-Fi tethering. The bridge forwards IPv4/IPv6 TCP/UDP via an authenticated
-loopback SOCKS ingress on the active Xray or sing-box core.
+Veil uses a Shizuku UserService to create a test TUN, registers it with the
+active veil-core engine, publishes the test network and starts Wi-Fi tethering.
+The engine applies the VPN profile to downstream IPv4 and IPv6 traffic.
 
 The status is active only after the tethering callback confirms the test TUN as
 upstream. A changed upstream triggers a hotspot-stop attempt. Shutdown stops Wi-Fi
@@ -49,13 +48,12 @@ client that does. Proxy credentials are not persisted in settings or logs.
 
 ## Implementation and validation
 
-- `SharingConfig`: authenticated core ingress and libbox bridge configuration.
+- Upstream `veil-core` (`rv-android/src/sharing.rs`) attaches the authenticated proxy or test TUN to the VPN engine.
 - `AndroidInternetSharing`: session ownership, readiness, permission and lifecycle.
 - `TetheringService`: shell/root process, hidden test-network and tethering APIs.
 - `SharingScreen`: Material 3 UI, dock entry and controls.
 
-`SharingConfigTest` checks authentication, loopback forwarding, retained core
-routing, both IP families, and rejection of wildcard/public listener addresses.
+`SharingConfigTest` checks which local addresses can host a proxy listener.
 Hardware validation must additionally cover start/stop, TCP/UDP/DNS on a second
 device, IPv6, upstream changes, VPN disconnect/reconnect, and Shizuku/process death.
 A successful build alone does not verify firmware-specific tethering behavior.

@@ -7,7 +7,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -78,12 +77,12 @@ class LinkParserTest {
     }
 
     @Test
-    fun marksHysteria2UnsupportedForXray() {
+    fun hysteria2UsesNativeOutboundConversion() {
         val cfg = LinkParser.parse(
             "hysteria2://letmein@jp.example.com:443?sni=jp.example.com&obfs=salamander#Tokyo",
         )
         assertEquals(ProxyProtocol.HYSTERIA2, cfg.proto)
-        assertFalse(cfg.isUsable)
+        assertTrue(cfg.isUsable)
     }
 
     @Test
@@ -121,7 +120,7 @@ class LinkParserTest {
     }
 }
 
-class XrayConfigTest {
+class TunnelProfileTest {
 
     private val reality =
         "vless://0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b@nl1.example.com:443" +
@@ -131,7 +130,7 @@ class XrayConfigTest {
 
     @Test
     fun emitsTunInbound() {
-        val cfg = XrayConfig.build(LinkParser.parse(reality))
+        val cfg = testProfile.build(LinkParser.parse(reality))
         val inbound = cfg["inbounds"]!!.jsonArray[0].jsonObject
         assertEquals("tun", inbound["protocol"]!!.jsonPrimitive.content)
         assertEquals("tun-in", inbound["tag"]!!.jsonPrimitive.content)
@@ -139,26 +138,20 @@ class XrayConfigTest {
     }
 
     @Test
-    fun emitsRealityStreamSettings() {
-        val cfg = XrayConfig.build(LinkParser.parse(reality))
-        val outbound = cfg["outbounds"]!!.jsonArray[0].jsonObject
-        val stream = outbound["streamSettings"]!!.jsonObject
-
-        assertEquals("reality", stream["security"]!!.jsonPrimitive.content)
-        val realityBlock = stream["realitySettings"]!!.jsonObject
-        assertEquals("www.microsoft.com", realityBlock["serverName"]!!.jsonPrimitive.content)
-        assertEquals("chrome", realityBlock["fingerprint"]!!.jsonPrimitive.content)
-        assertEquals("ab12cd34", realityBlock["shortId"]!!.jsonPrimitive.content)
-
-        val user = outbound["settings"]!!.jsonObject["vnext"]!!.jsonArray[0]
-            .jsonObject["users"]!!.jsonArray[0].jsonObject
-        assertEquals("xtls-rprx-vision", user["flow"]!!.jsonPrimitive.content)
-        assertEquals("none", user["encryption"]!!.jsonPrimitive.content)
+    fun coreInputPreservesRealityAndUsesStableId() {
+        val node = LinkParser.parse(reality).copy(id = "stable")
+        val link = node.coreInput().jsonPrimitive.content
+        val parsed = LinkParser.parse(link)
+        assertEquals(node.uuid, parsed.uuid)
+        assertEquals(node.publicKey, parsed.publicKey)
+        assertEquals(node.shortId, parsed.shortId)
+        assertEquals(node.flow, parsed.flow)
+        assertEquals("stable", parsed.name)
     }
 
     @Test
     fun emitsDnsRuleAndOutbound() {
-        val cfg = XrayConfig.build(LinkParser.parse(reality))
+        val cfg = testProfile.build(LinkParser.parse(reality))
         val tags = cfg["outbounds"]!!.jsonArray.map { it.jsonObject["tag"]!!.jsonPrimitive.content }
         assertTrue("dns-out" in tags, "есть dns-out: $tags")
 
@@ -169,7 +162,7 @@ class XrayConfigTest {
 
     @Test
     fun emitsStatsPolicy() {
-        val cfg = XrayConfig.build(LinkParser.parse(reality))
+        val cfg = testProfile.build(LinkParser.parse(reality))
         assertNotNull(cfg["stats"])
         val system = cfg["policy"]!!.jsonObject["system"]!!.jsonObject
         assertTrue(system["statsOutboundUplink"]!!.jsonPrimitive.content.toBoolean())
@@ -177,34 +170,33 @@ class XrayConfigTest {
 
     @Test
     fun outputIsValidJson() {
-        val text = XrayConfig.json(LinkParser.parse(reality))
+        val text = profileJson(LinkParser.parse(reality))
         val parsed = Json.parseToJsonElement(text).jsonObject
         assertNotNull(parsed["inbounds"])
     }
 
     @Test
-    fun buildsForEveryXrayProtocol() {
-        val links = listOf(
-            reality,
-            "trojan://pw@fi.example.com:443#FI",
-            "ss://YWVzLTI1Ni1nY206cGFzc3dvcmQxMjM=@se.example.com:8388#SE",
-            "vmess://eyJhZGQiOiAiY2guZXhhbXBsZS5jb20iLCAicG9ydCI6ICI0NDMiLCAiaWQiOiAiOTk5OTk5OTktODg4OC03Nzc3LTY2NjYtNTU1NTU1NTU1NTU1IiwgIm5ldCI6ICJ3cyIsICJ0bHMiOiAidGxzIiwgInBhdGgiOiAiL3ZtIiwgInBzIjogIkNIIiwgImhvc3QiOiAiY2guZXhhbXBsZS5jb20ifQ==",
-            "wireguard://cHJpdmF0ZQ==@wg.example.com:51820?public_key=cHVibGlj&address=10.0.0.2/32#WG",
-        )
-        for (link in links) {
-            val cfg = LinkParser.parse(link)
-            val out = XrayConfig.build(cfg)["outbounds"]!!.jsonArray[0].jsonObject
-            assertEquals("proxy", out["tag"]!!.jsonPrimitive.content)
-            assertNotNull(out["protocol"])
+    fun sendsAllProtocolsToCoreByLink() {
+        val base = LinkParser.parse(reality).copy(id = "stable", name = "duplicate")
+        for (proto in ProxyProtocol.entries) {
+            val node = base.copy(proto = proto, password = "p@ss:word", method = "aes-256-gcm",
+                privateKey = "private", peerPublicKey = "public")
+            val parsed = LinkParser.parse(node.coreInput().jsonPrimitive.content)
+            assertEquals(proto, parsed.proto)
+            assertEquals(node.id, parsed.name)
+            assertEquals(node.address, parsed.address)
+            if (proto in listOf(ProxyProtocol.VLESS, ProxyProtocol.VMESS, ProxyProtocol.TUIC)) {
+                assertEquals(node.uuid, parsed.uuid)
+            }
         }
     }
 
     @Test
-    fun hysteria2IsNotBuildable() {
+    fun hysteria2IsUsableWithVeilCore() {
         val cfg = LinkParser.parse("hysteria2://pw@jp.example.com:443#JP")
 
         assertEquals(ProxyProtocol.HYSTERIA2, cfg.proto)
-        assertFalse(cfg.isUsable)
+        assertTrue(cfg.isUsable)
     }
 }
 
@@ -304,7 +296,7 @@ class SubscriptionPayloadTest {
         val body = SubscriptionPayload.classify(arrayBody) as SubscriptionPayload.Body.Ok
         val node = body.nodes[0]
 
-        val config = XrayConfig.build(node)
+        val config = testProfile.build(node)
         val inbound = config["inbounds"]!!.jsonArray[0].jsonObject
         assertEquals("tun", inbound["protocol"]!!.jsonPrimitive.content)
 
@@ -321,7 +313,7 @@ class SubscriptionPayloadTest {
             "vless://11111111-2222-3333-4444-555555555555@a.example.com:443" +
                 "?security=reality&sni=www.microsoft.com&pbk=pk&sid=ab&type=tcp#DE",
         )
-        val config = XrayConfig.build(node, dev.local.veil.core.TunnelOptions(fragment = true))
+        val config = testProfile.build(node, dev.local.veil.core.TunnelOptions(fragment = true))
         val stream = config["outbounds"]!!.jsonArray[0].jsonObject["streamSettings"]!!.jsonObject
         val mask = stream["finalmask"]!!.jsonObject["tcp"]!!.jsonArray[0].jsonObject
 
@@ -335,7 +327,7 @@ class SubscriptionPayloadTest {
     fun bypassRuRoutesRussianDomainsDirect() {
         val node = LinkParser.parse("trojan://pw@a.example.com:443#DE")
         val options = AppSettings(routingPreset = RoutingPreset.BYPASS_RU).toTunnelOptions()
-        val config = XrayConfig.build(node, options)
+        val config = testProfile.build(node, options)
         val rules = config["routing"]!!.jsonObject["rules"]!!.jsonArray.map { it.jsonObject }
 
         val ruRule = rules.firstOrNull { rule ->
@@ -346,7 +338,7 @@ class SubscriptionPayloadTest {
     }
 
     @Test
-    fun marksHysteriaNodesUnusable() {
+    fun importsUsableHysteriaNodes() {
         val hysteria = """
             [{"remarks": "US · Hysteria2",
               "inbounds": [{"protocol": "socks", "port": 10808}],
@@ -359,7 +351,7 @@ class SubscriptionPayloadTest {
 
         val body = SubscriptionPayload.classify(hysteria) as SubscriptionPayload.Body.Ok
         assertEquals(ProxyProtocol.HYSTERIA2, body.nodes[0].proto)
-        assertFalse(body.nodes[0].isUsable)
+        assertTrue(body.nodes[0].isUsable)
     }
 }
 

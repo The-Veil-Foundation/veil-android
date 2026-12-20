@@ -45,6 +45,11 @@ class MihomoParserTest {
             server: hy.example.com
             port: 443
             password: x
+          - name: "Snell"
+            type: snell
+            server: sn.example.com
+            port: 443
+            psk: x
         proxy-groups:
           - name: auto
             type: url-test
@@ -58,8 +63,8 @@ class MihomoParserTest {
         body as SubscriptionPayload.Body.Ok
 
         assertEquals(SubscriptionPayload.Format.MIHOMO, body.format)
-        assertEquals(3, body.nodes.size, "hysteria2 должна быть пропущена")
-        assertEquals(listOf("Hysteria"), body.skipped)
+        assertEquals(4, body.nodes.size, "snell должен быть пропущен, hysteria2 поддерживается")
+        assertEquals(listOf("Snell"), body.skipped)
 
         val vless = body.nodes.first { it.name == "DE 1" }
         assertEquals(ProxyProtocol.VLESS, vless.proto)
@@ -94,11 +99,11 @@ class MihomoParserTest {
         val body = MihomoParser.parse(
             """
             proxies:
-              - name: hy
-                type: hysteria2
+              - name: sn
+                type: snell
                 server: a.example.com
                 port: 443
-                password: x
+                psk: x
             """.trimIndent(),
         )
         assertNotNull(body)
