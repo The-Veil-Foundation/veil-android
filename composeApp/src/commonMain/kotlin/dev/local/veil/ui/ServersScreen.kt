@@ -1,33 +1,50 @@
 package dev.local.veil.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.platform.VpnStatus
@@ -77,6 +94,9 @@ fun ServersScreen(
 
     var sheetServer by remember { mutableStateOf<ProxyConfig?>(null) }
     var sheetGroup by remember { mutableStateOf<ServerListGroup?>(null) }
+    var selectingManual by remember { mutableStateOf(false) }
+    var selectedForDelete by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmDeleteSelected by remember { mutableStateOf(false) }
 
     val visibleServers = remember(state.servers, state.settings.annotations) { state.visibleServers }
     val availableTags = remember(visibleServers, state.settings.annotations) {
@@ -134,6 +154,18 @@ fun ServersScreen(
         if (searchOpen) listState.requestScrollToItem(0)
     }
 
+    val manualGroupServers = groups.firstOrNull { it.source == null }?.servers.orEmpty()
+    val manualGroupIds = remember(manualGroupServers) { manualGroupServers.map { it.id }.toSet() }
+    val allManualIds = remember(state.servers) { state.servers.filter { it.source == null }.map { it.id }.toSet() }
+    LaunchedEffect(allManualIds) {
+        if (allManualIds.isEmpty()) {
+            selectingManual = false
+            selectedForDelete = emptySet()
+        } else if (selectedForDelete.isNotEmpty()) {
+            selectedForDelete = selectedForDelete.intersect(allManualIds)
+        }
+    }
+
     val selectedServer = state.selected?.let { server ->
         val alias = state.displayName(server)
         if (alias == server.name) server else server.copy(name = alias)
@@ -144,16 +176,17 @@ fun ServersScreen(
     val thumbnails = remember { mutableMapOf<Scenery, ImageBitmap>() }
     val showScenery = state.settings.backgroundMode == dev.local.veil.core.BackgroundMode.COUNTRY
     val serverList: @Composable (Modifier, Boolean, Boolean) -> Unit = { listModifier, withStatus, narrow ->
+        Box(listModifier) {
         RefreshableBox(
-            enabled = !state.isTv,
+            enabled = !state.isTv && !selectingManual,
             isRefreshing = state.busy,
             onRefresh = { state.refreshAll() },
-            modifier = listModifier,
+            modifier = Modifier.fillMaxSize(),
         ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (selectingManual) 132.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
         if (withStatus && !searchOpen) {
@@ -249,6 +282,7 @@ fun ServersScreen(
                 }
 
                 if (expanded) {
+                    val isManualSelection = selectingManual && group.source == null
                     itemsIndexed(group.servers, key = { _, it -> it.id }) { i, server ->
                         val title = state.displayName(server)
                         val scene = if (showScenery) remember(server.name, title) {
@@ -268,13 +302,92 @@ fun ServersScreen(
                             measured = server.id in state.ping.pings,
                             pinging = server.id in state.ping.pingingIds,
                             title = title,
-                            onClick = { state.select(server.id, status) },
+                            selectionMode = isManualSelection,
+                            checked = server.id in selectedForDelete,
+                            onClick = {
+                                if (isManualSelection) {
+                                    selectedForDelete = if (server.id in selectedForDelete) {
+                                        selectedForDelete - server.id
+                                    } else {
+                                        selectedForDelete + server.id
+                                    }
+                                } else {
+                                    state.select(server.id, status)
+                                }
+                            },
                             onLongClick = { sheetServer = server },
                         )
                     }
                 }
             }
         }
+        }
+        }
+        AnimatedVisibility(
+            visible = selectingManual,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            val allSelected = manualGroupIds.isNotEmpty() && manualGroupIds.all { it in selectedForDelete }
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            tr("Выбрано: ${selectedForDelete.size}", "Selected: ${selectedForDelete.size}"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = {
+                                    selectedForDelete = if (allSelected) {
+                                        selectedForDelete - manualGroupIds
+                                    } else {
+                                        selectedForDelete + manualGroupIds
+                                    }
+                                },
+                                enabled = manualGroupIds.isNotEmpty(),
+                            ) {
+                                Text(if (allSelected) tr("Снять все", "Clear") else tr("Выбрать все", "Select all"))
+                            }
+                            TextButton(onClick = {
+                                selectingManual = false
+                                selectedForDelete = emptySet()
+                            }) {
+                                Text(tr("Отмена", "Cancel"))
+                            }
+                        }
+                    }
+                    Button(
+                        onClick = { confirmDeleteSelected = true },
+                        enabled = selectedForDelete.isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        AppIcon(AppIcons.Trash, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text(tr("Удалить (${selectedForDelete.size})", "Delete (${selectedForDelete.size})"))
+                    }
+                }
+            }
         }
         }
     }
@@ -328,6 +441,38 @@ fun ServersScreen(
                 collapsed = if (group.key in collapsed) collapsed - group.key else collapsed + group.key
             },
             onDismiss = { sheetGroup = null },
+            onStartSelect = if (group.source == null) {
+                {
+                    collapsed = collapsed - group.key
+                    searchCollapsed = searchCollapsed - group.key
+                    selectedForDelete = emptySet()
+                    selectingManual = true
+                }
+            } else null,
+        )
+    }
+    if (confirmDeleteSelected && selectedForDelete.isNotEmpty()) {
+        val count = selectedForDelete.size
+        AlertDialog(
+            onDismissRequest = { confirmDeleteSelected = false },
+            title = { Text(tr("Удалить выбранные?", "Delete selected?"), fontWeight = FontWeight.SemiBold) },
+            text = { Text(tr("Серверов к удалению: $count. Это нельзя отменить.", "Servers to delete: $count. This cannot be undone.")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val toDelete = selectedForDelete
+                    confirmDeleteSelected = false
+                    selectingManual = false
+                    selectedForDelete = emptySet()
+                    state.removeServers(toDelete)
+                }) {
+                    Text(tr("Удалить", "Delete"), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeleteSelected = false }) {
+                    Text(tr("Отмена", "Cancel"))
+                }
+            },
         )
     }
 }

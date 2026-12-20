@@ -883,10 +883,17 @@ class VeilState(
     }
 
     fun removeServer(id: String) {
-        servers = servers.filterNot { it.id == id }
-        saveServersAsync(servers)
-        if (selectedId == id) {
-            selectedId = servers.firstOrNull()?.id
+        removeServers(setOf(id))
+    }
+
+    fun removeServers(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        val next = servers.filterNot { it.id in ids }
+        if (next.size == servers.size) return
+        servers = next
+        saveServersAsync(next)
+        if (selectedId != null && selectedId in ids) {
+            selectedId = (next.firstOrNull { !it.isPlaceholder } ?: next.firstOrNull())?.id
             container.store.saveSelectedId(selectedId)
         }
     }

@@ -642,6 +642,7 @@ fun SubscriptionActionsSheet(
     collapsed: Boolean,
     onToggleCollapse: () -> Unit,
     onDismiss: () -> Unit,
+    onStartSelect: (() -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
 
@@ -656,6 +657,32 @@ fun SubscriptionActionsSheet(
         details = null,
         buildActions = { sheet ->
             buildList {
+                if (source == null && servers.isNotEmpty()) {
+                    if (onStartSelect != null) {
+                        add(
+                            SheetAction(
+                                icon = AppIcons.Check,
+                                title = tr("Выбрать несколько", "Select multiple"),
+                                subtitle = tr("Отметить нужные серверы для удаления", "Pick servers to delete"),
+                            ) {
+                                sheet.close { onStartSelect() }
+                            },
+                        )
+                    }
+                    add(
+                        SheetAction(
+                            icon = AppIcons.Trash,
+                            title = tr("Удалить все вручную", "Delete all manual"),
+                            subtitle = tr("Очистить все серверы, добавленные вручную", "Clear all manually added servers"),
+                            destructive = true,
+                            confirmText = tr("Удалить все серверы во «Вручную» (${servers.size})?", "Delete all ${servers.size} manual servers?"),
+                        ) {
+                            sheet.close {
+                                state.removeServers(servers.map { it.id }.toSet())
+                            }
+                        },
+                    )
+                }
 
                 if (source != null) {
                     add(SheetAction(AppIcons.Refresh, tr("Обновить подписку", "Refresh subscription")) {

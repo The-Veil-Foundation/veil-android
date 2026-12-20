@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -202,6 +203,8 @@ internal fun ServerRow(
     measured: Boolean,
     pinging: Boolean,
     title: String = server.name,
+    selectionMode: Boolean = false,
+    checked: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -210,21 +213,22 @@ internal fun ServerRow(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = pressScale(interaction, .98f)
+    val highlighted = if (selectionMode) checked else selected
 
     val corner by animateDpAsState(
-        targetValue = if (pressed) 16.dp else if (selected) 28.dp else 24.dp,
+        targetValue = if (pressed) 16.dp else if (highlighted) 28.dp else 24.dp,
         animationSpec = if (LocalReduceMotion.current || LocalTvMode.current) androidx.compose.animation.core.snap()
             else spring(dampingRatio = 0.75f, stiffness = 700f),
         label = "row-corner",
     )
     val rowColor by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.primaryContainer
+        if (highlighted) MaterialTheme.colorScheme.primaryContainer
         else MaterialTheme.colorScheme.surfaceContainerLow,
         animationSpec = spring(dampingRatio = 1f, stiffness = 1600f),
         label = "row-bg",
     )
     val rowContent by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+        if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
         else MaterialTheme.colorScheme.onSurface,
         label = "row-fg",
     )
@@ -254,17 +258,28 @@ internal fun ServerRow(
                 indication = LocalIndication.current,
                 onClick = onClick,
                 onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
+                    if (selectionMode) {
+                        onClick()
+                    } else {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongClick()
+                    }
                 },
             ),
     ) {
         Row(
-            Modifier.heightIn(min = 72.dp).padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.heightIn(min = 72.dp).padding(start = 14.dp, end = if (selectionMode) 14.dp else 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Surface(
+            if (selectionMode) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Checkbox(
+                        checked = checked,
+                        onCheckedChange = null,
+                    )
+                }
+            } else Surface(
                 shape = rememberMorphShape(selected, MaterialShapePresets.Cookie, turn = .25f),
                 color = if (selected) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -303,14 +318,14 @@ internal fun ServerRow(
                         "${server.proto.wire.uppercase()} · ${server.endpoint}"
                     },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                    color = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             if (!narrow) PingPill(ms = ping, measured = measured, pinging = pinging)
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!selectionMode) Row(verticalAlignment = Alignment.CenterVertically) {
                 val favoriteScale by animateFloatAsState(
                     if (favorite) 1.15f else 1f,
                     if (LocalReduceMotion.current || LocalTvMode.current) androidx.compose.animation.core.snap()
