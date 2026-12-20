@@ -31,10 +31,10 @@ internal fun PageHeader(title: String, subtitle: String, onBack: () -> Unit) {
     ) {
         Surface(
             onClick = onBack,
-            shape = RoundedCornerShape(14.dp),
+            shape = androidx.compose.foundation.shape.CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            AppIcon(AppIcons.ArrowLeft, modifier = Modifier.padding(10.dp))
+            AppIcon(AppIcons.ArrowLeft, modifier = Modifier.padding(12.dp))
         }
         Column {
             Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -67,18 +67,18 @@ internal fun EmptyHint(text: String) {
 internal fun AddButton(text: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = MaterialTheme.shapes.large,
+        shape = androidx.compose.foundation.shape.CircleShape,
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             AppIcon(AppIcons.Add, modifier = Modifier.padding(0.dp))
-            Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         }
     }
 }

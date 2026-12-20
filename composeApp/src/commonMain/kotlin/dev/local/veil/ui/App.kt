@@ -256,7 +256,7 @@ fun App(container: AppContainer) {
                 )
             },
             topBar = {
-
+              Surface(color = MaterialTheme.colorScheme.background) {
               AnimatedContent(
                 targetState = if (showLogs) 100 else if (showSplit) 101 else if (showReceive) 102 else tab.ordinal,
                 transitionSpec = {
@@ -275,7 +275,10 @@ fun App(container: AppContainer) {
                 val nestedSettings = bar == Tab.SETTINGS.ordinal && settingsPage != SettingsPage.HOME
                 val hiddenSources = bar == Tab.SUBS.ordinal && Tab.SUBS !in tabs
                 TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        scrolledContainerColor = MaterialTheme.colorScheme.background,
+                    ),
                     navigationIcon = {
                         if (bar >= 100 || searching || hiddenSources || nestedSettings) {
                             IconButton(onClick = {
@@ -341,6 +344,7 @@ fun App(container: AppContainer) {
                         }
                     },
                 )
+              }
               }
             },
             bottomBar = {
@@ -513,14 +517,23 @@ private fun AppUpdateDialog(state: VeilState) {
     state.updates.update?.let { release ->
         AlertDialog(
             onDismissRequest = { state.updates.dismissUpdate() },
-            title = { Text(tr("Доступно ${release.version}", "Available ${release.version}"), fontWeight = FontWeight.Black) },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(tr("Доступно обновление", "Update available"), fontWeight = FontWeight.Bold)
+                    Text(
+                        "${state.updates.appVersion} → ${release.version}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     if (release.notes.isNotBlank()) {
-                        Text(
-                            release.notes.lines().take(8).joinToString("\n"),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                        MarkdownNotes(release.notes)
                     }
                     state.updates.updateError?.let { message ->
                         Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
@@ -554,6 +567,86 @@ private fun AppUpdateDialog(state: VeilState) {
         )
     }
 }
+
+@Composable
+private fun MarkdownNotes(raw: String) {
+    val lines = remember(raw) { raw.replace("\r\n", "\n").lines() }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        lines.forEach { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) return@forEach
+            when {
+                trimmed.startsWith("### ") -> Text(
+                    inlineMarkdown(trimmed.removePrefix("### ")),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                trimmed.startsWith("## ") -> Text(
+                    inlineMarkdown(trimmed.removePrefix("## ")),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                trimmed.startsWith("# ") -> Text(
+                    inlineMarkdown(trimmed.removePrefix("# ")),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                trimmed.startsWith("- ") || trimmed.startsWith("* ") -> Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("•", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        inlineMarkdown(trimmed.drop(2)),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                else -> Text(
+                    inlineMarkdown(trimmed),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+private fun inlineMarkdown(text: String): androidx.compose.ui.text.AnnotatedString =
+    androidx.compose.ui.text.buildAnnotatedString {
+        var i = 0
+        while (i < text.length) {
+            when {
+                text.startsWith("**", i) -> {
+                    val end = text.indexOf("**", i + 2)
+                    if (end > i + 2) {
+                        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold))
+                        append(text.substring(i + 2, end))
+                        pop()
+                        i = end + 2
+                    } else {
+                        append("**"); i += 2
+                    }
+                }
+                text[i] == '`' -> {
+                    val end = text.indexOf('`', i + 1)
+                    if (end > i + 1) {
+                        pushStyle(androidx.compose.ui.text.SpanStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
+                        append(text.substring(i + 1, end))
+                        pop()
+                        i = end + 1
+                    } else {
+                        append('`'); i++
+                    }
+                }
+                else -> {
+                    append(text[i]); i++
+                }
+            }
+        }
+    }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

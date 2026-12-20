@@ -210,7 +210,7 @@ internal fun SourceDetail(
                 }
             }
 
-            if (subscription != null) {
+            if (subscription != null || nodes.isNotEmpty()) {
                 item(key = "delete") {
                     TextButton(
                         onClick = { confirmRemove = true },
@@ -219,7 +219,11 @@ internal fun SourceDetail(
                     ) {
                         AppIcon(AppIcons.Trash, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
                         Spacer(Modifier.size(8.dp))
-                        Text(tr("Удалить", "Remove"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (subscription != null) tr("Удалить", "Remove") else tr("Удалить все вручную", "Delete all manual"),
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
             }
@@ -230,15 +234,25 @@ internal fun SourceDetail(
         ServerActionsSheet(state = state, status = status, server = server, onDismiss = { sheetServer = null })
     }
 
-    if (subscription != null && confirmRemove) {
+    if (confirmRemove && (subscription != null || nodes.isNotEmpty())) {
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
-            title = { Text(tr("Удалить источник?", "Remove source?"), fontWeight = FontWeight.SemiBold) },
+            title = {
+                Text(
+                    if (subscription != null) tr("Удалить источник?", "Remove source?")
+                    else tr("Удалить все вручную?", "Delete all manual?"),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
             text = { Text(tr("Серверов уйдёт: ${nodes.size}. Это нельзя отменить.", "${nodes.size} servers will be removed. This cannot be undone.")) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRemove = false
-                    state.removeSubscription(subscription)
+                    if (subscription != null) {
+                        state.removeSubscription(subscription)
+                    } else {
+                        state.removeServers(nodes.map { it.id }.toSet())
+                    }
                     onBack()
                 }) { Text(tr("Удалить", "Remove"), color = MaterialTheme.colorScheme.error) }
             },

@@ -78,6 +78,8 @@ internal class PingState(
 
     internal fun pingTargets(targets: List<ProxyConfig>) {
         if (pinging || targets.isEmpty()) return
+        val realTargets = targets.filterNot { it.isPlaceholder }
+        if (realTargets.isEmpty()) return
         val mode = settings.pingMode
         val request = ProxyPingRequest.from(mode, settings.pingUrl)
         if (request != null && !container.vpn.coreAvailable) {
@@ -86,10 +88,10 @@ internal class PingState(
         }
         pinging = true
 
-        val ids = targets.map { it.id }.toSet()
+        val ids = realTargets.map { it.id }.toSet()
         pingingIds = ids
         pings = pings.filterKeys { it !in ids }
-        pingProgress = 0 to targets.size
+        pingProgress = 0 to realTargets.size
         val options = tunnelOptions()
 
         pingJob = scope.launch(start = CoroutineStart.LAZY) {
@@ -122,12 +124,12 @@ internal class PingState(
                                 batch.clear()
                                 pings = nextPings
                                 pingingIds = nextPending
-                                pingProgress = done to targets.size
+                                pingProgress = done to realTargets.size
                                 kotlinx.coroutines.delay(80)
                             }
                         }
                         try {
-                            container.vpn.pingBatch(targets, mode, options, request, timeoutMs) { id, value ->
+                            container.vpn.pingBatch(realTargets, mode, options, request, timeoutMs) { id, value ->
                                 updates.trySend(id to value)
                             }
                         } finally {
@@ -136,7 +138,7 @@ internal class PingState(
                     }
                 } else {
                     val semaphore = Semaphore(8)
-                    val results = targets.map { server ->
+                    val results = realTargets.map { server ->
                         async(Dispatchers.IO) {
                             semaphore.withPermit {
                                 if (mode == PingMode.TCP) container.pinger.ping(server, timeoutMs = 1500)
@@ -144,8 +146,8 @@ internal class PingState(
                             }
                         }
                     }.awaitAll()
-                    pings = pings + targets.mapIndexed { index, server -> server.id to results[index] }.toMap()
-                    pingProgress = targets.size to targets.size
+                    pings = pings + realTargets.mapIndexed { index, server -> server.id to results[index] }.toMap()
+                    pingProgress = realTargets.size to realTargets.size
                 }
             } finally {
                 if (pingJob === coroutineContext[Job]) {

@@ -98,10 +98,29 @@ internal fun RulesPage(state: VeilState, modifier: Modifier, onBack: () -> Unit)
 
         Spacer(Modifier.height(8.dp))
         AddButton(text = tr("Добавить правило", "Add rule")) { creating = RoutingRule() }
-        AddButton(text = tr("Из шаблона", "From template")) { templates = true }
-        if (state.coreAvailable) {
-            AddButton(text = tr("Импорт из Happ / JSON", "Import from Happ / JSON")) { importing = true }
-        }
+        Spacer(Modifier.height(4.dp))
+        SegmentedGroup(
+            rows = buildList<@Composable () -> Unit> {
+                add {
+                    SegmentAction(
+                        title = tr("Из шаблона", "From template"),
+                        subtitle = tr("Готовые наборы правил", "Ready-made rule sets"),
+                        icon = AppIcons.Box,
+                        onClick = { templates = true },
+                    )
+                }
+                if (state.coreAvailable) {
+                    add {
+                        SegmentAction(
+                            title = tr("Импорт из Happ / JSON", "Import from Happ / JSON"),
+                            subtitle = tr("Вставить ссылку happ://routing или JSON", "Paste a happ://routing link or JSON"),
+                            icon = AppIcons.Download,
+                            onClick = { importing = true },
+                        )
+                    }
+                }
+            },
+        )
         Spacer(Modifier.height(20.dp))
     }
 

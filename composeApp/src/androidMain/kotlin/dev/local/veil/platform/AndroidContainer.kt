@@ -197,29 +197,37 @@ class AndroidVpnController(
         if (servers.isEmpty() || !Native.available) return@withContext emptyMap()
         VeilCore.initialize()
         val effective = options.forProbe()
-        val valid = mutableListOf<ProxyConfig>()
-        val profiles = buildJsonArray {
-            for (server in servers) {
-                val input = runCatching { server.coreInput() }.getOrNull() ?: continue
-                add(input)
-                valid += server
+        val tune = buildCoreTuneJson(effective, includeFragment = true).toString()
+        val out = LinkedHashMap<String, String>(servers.size)
+        for (chunk in servers.chunked(COUNTRY_CHUNK_SIZE)) {
+            if (!isActive) break
+            val chunkIds = ArrayList<String>(chunk.size)
+            val profiles = buildJsonArray {
+                for (server in chunk) {
+                    val input = runCatching { server.coreInput() }.getOrNull() ?: continue
+                    add(input)
+                    chunkIds += server.id
+                }
+            }
+            if (profiles.isEmpty()) continue
+            val validNames = buildJsonArray { chunkIds.forEach { add(it) } }
+            runCatching {
+                val raw = Native.countries(
+                    VeilCore.activeService(),
+                    profiles.toString(),
+                    validNames.toString(),
+                    minOf(8, validNames.size),
+                    timeoutMs,
+                    tune,
+                )
+                val obj = Json.parseToJsonElement(raw).jsonObject
+                obj.forEach { (k, v) ->
+                    val code = v.jsonPrimitive.contentOrNull.orEmpty()
+                    if (code.isNotEmpty()) out[k] = code
+                }
             }
         }
-        if (valid.isEmpty()) return@withContext emptyMap()
-        val names = buildJsonArray { valid.forEach { add(it.id) } }
-        val tune = buildCoreTuneJson(effective, includeFragment = true).toString()
-        runCatching {
-            val raw = Native.countries(
-                VeilCore.activeService(),
-                profiles.toString(),
-                names.toString(),
-                8,
-                timeoutMs,
-                tune,
-            )
-            val obj = Json.parseToJsonElement(raw).jsonObject
-            obj.mapValues { (_, v) -> v.jsonPrimitive.contentOrNull.orEmpty() }.filterValues { it.isNotEmpty() }
-        }.getOrDefault(emptyMap())
+        out
     }
 
     override suspend fun checkServices(
@@ -280,48 +288,52 @@ class AndroidVpnController(
         VeilCore.initialize()
         val effective = options.forProbe()
         val reported = HashSet<String>(servers.size)
-        val profiles = buildJsonArray {
-            for (server in servers) {
-                val config = try {
-                    server.coreInput()
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    reported += server.id
-                    report(server.id, null)
-                    continue
-                }
-                add(config)
-            }
+        val modeCode = when (mode) {
+            PingMode.TCP -> 0
+            PingMode.PROXY_HEAD, PingMode.PROXY_GET -> 1
+            PingMode.ICMP -> 2
         }
-        if (profiles.isNotEmpty()) {
-            val names = buildJsonArray {
-                servers.forEach { if (it.id !in reported) add(it.id) }
+        val url = request?.let {
+            it.url.substringBefore('#') + if (it.method == ProxyPingMethod.GET) "#get=1" else ""
+        }.orEmpty()
+        val tune = buildCoreTuneJson(effective, includeFragment = true).toString()
+        val sink = NativePingSink { id, ms ->
+            if (reported.add(id)) report(id, ms)
+        }
+        for (chunk in servers.chunked(PING_CHUNK_SIZE)) {
+            if (!isActive) break
+            val chunkIds = ArrayList<String>(chunk.size)
+            val profiles = buildJsonArray {
+                for (server in chunk) {
+                    val config = try {
+                        server.coreInput()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        if (reported.add(server.id)) report(server.id, null)
+                        continue
+                    }
+                    add(config)
+                    chunkIds += server.id
+                }
             }
-            val modeCode = when (mode) {
-                PingMode.TCP -> 0
-                PingMode.PROXY_HEAD, PingMode.PROXY_GET -> 1
-                PingMode.ICMP -> 2
-            }
-            val url = request?.let {
-                it.url.substringBefore('#') + if (it.method == ProxyPingMethod.GET) "#get=1" else ""
-            }.orEmpty()
-            val sink = NativePingSink { id, ms ->
-                if (reported.add(id)) report(id, ms)
-            }
-            val tune = buildCoreTuneJson(effective, includeFragment = true).toString()
+            if (profiles.isEmpty()) continue
+            val names = buildJsonArray { chunkIds.forEach { add(it) } }
             runCatching {
                 Native.ping(
                     VeilCore.activeService(),
                     profiles.toString(),
                     names.toString(),
                     modeCode,
-                    12,
+                    minOf(12, chunkIds.size),
                     timeoutMs,
                     sink,
                     url,
                     tune,
                 )
+            }
+            for (id in chunkIds) {
+                if (reported.add(id)) report(id, null)
             }
         }
         if (isActive) {
@@ -446,20 +458,48 @@ class AndroidVpnController(
 class AndroidServerStore(context: Context) : ServerStore {
     private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("veil", Context.MODE_PRIVATE)
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val serversFile = java.io.File(appContext.filesDir, SERVERS_FILE_NAME)
+    private val serializer = ListSerializer(ProxyConfig.serializer())
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val subscriptionStore = AndroidSubscriptionStore(context)
 
-    override fun load(): List<ProxyConfig> = runCatching {
-        prefs.getString(KEY_SERVERS, null)
-            ?.let { json.decodeFromString(ListSerializer(ProxyConfig.serializer()), it) }
-    }.getOrNull().orEmpty()
+    override fun load(): List<ProxyConfig> {
+        synchronized(fileLock) {
+            if (serversFile.exists()) {
+                val decoded = runCatching {
+                    json.decodeFromString(serializer, serversFile.readText(Charsets.UTF_8))
+                }.getOrNull()
+                if (decoded != null) return decoded
+            }
+            val legacy = prefs.getString(KEY_SERVERS, null) ?: return emptyList()
+            val decoded = runCatching {
+                json.decodeFromString(serializer, legacy)
+            }.getOrNull().orEmpty()
+            if (writeAtomically(decoded)) {
+                prefs.edit().remove(KEY_SERVERS).apply()
+            }
+            return decoded
+        }
+    }
 
     override fun save(servers: List<ProxyConfig>) {
-        prefs.edit()
-            .putString(KEY_SERVERS, json.encodeToString(ListSerializer(ProxyConfig.serializer()), servers))
-            .apply()
+        synchronized(fileLock) {
+            if (writeAtomically(servers) && prefs.contains(KEY_SERVERS)) {
+                prefs.edit().remove(KEY_SERVERS).apply()
+            }
+        }
         VeilVpnWidget.refresh(appContext)
     }
+
+    private fun writeAtomically(servers: List<ProxyConfig>): Boolean = runCatching {
+        serversFile.parentFile?.mkdirs()
+        val tmp = java.io.File(serversFile.parentFile, "$SERVERS_FILE_NAME.tmp")
+        tmp.writeText(json.encodeToString(serializer, servers), Charsets.UTF_8)
+        if (!tmp.renameTo(serversFile)) {
+            serversFile.writeText(tmp.readText(Charsets.UTF_8), Charsets.UTF_8)
+            tmp.delete()
+        }
+    }.isSuccess
 
     override val selectionChanges = callbackFlow {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -485,8 +525,13 @@ class AndroidServerStore(context: Context) : ServerStore {
     private companion object {
         const val KEY_SERVERS = "servers"
         const val KEY_SELECTED = "selected"
+        const val SERVERS_FILE_NAME = "servers.json"
+        val fileLock = Any()
     }
 }
+
+private const val PING_CHUNK_SIZE = 128
+private const val COUNTRY_CHUNK_SIZE = 64
 
 internal class NativePingSink(private val onResult: (id: String, ms: Int?) -> Unit) {
     fun result(name: String, ms: Int, error: String?) {

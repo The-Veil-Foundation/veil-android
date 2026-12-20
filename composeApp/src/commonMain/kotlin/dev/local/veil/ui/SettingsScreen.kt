@@ -679,24 +679,67 @@ internal fun SettingsScreen(
                     )
                 }
                 SettingsPage.ABOUT -> {
+                    val coreLabel = state.coreVersion?.takeIf { it.isNotBlank() }
+                        ?.let { if (it.startsWith("veil-core", ignoreCase = true)) it else "veil-core $it" }
+                        ?: tr("veil-core недоступно", "veil-core unavailable")
+                    Surface(
+                        shape = RoundedCornerShape(32.dp, 32.dp, 12.dp, 12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            Modifier.padding(20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VeilMark(
+                                56.dp,
+                                background = MaterialTheme.colorScheme.primary,
+                                foreground = MaterialTheme.colorScheme.onPrimary,
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Veil", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                Text(
+                                    tr("Версия ${state.updates.appVersion}", "Version ${state.updates.appVersion}"),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    coreLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
                     SettingsGroup(
-                        title = tr("О приложении", "About"),
+                        title = tr("Сведения", "Details"),
                         icon = AppIcons.Info,
+                        rows = listOf(
+                            { SegmentInfo(tr("Приложение", "App version"), state.updates.appVersion) },
+                            { SegmentInfo(tr("Ядро", "Core"), coreLabel) },
+                            { SegmentInfo(tr("Узлов / подписок", "Servers / subscriptions"), "${state.servers.size} / ${state.subscriptions.size}") },
+                            { SegmentInfo(tr("Туннель", "Tunnel"), status.phase.label) },
+                        ),
+                    )
+                    SettingsGroup(
+                        title = tr("Обновления и код", "Updates & source"),
+                        icon = AppIcons.Update,
                         rows = listOf(
                             {
                                 SegmentAction(
                                     title = tr("Проверить обновления", "Check for updates"),
-                                    subtitle = tr("Версия ${state.updates.appVersion} · GitHub Releases", "Version ${state.updates.appVersion} · GitHub Releases"),
+                                    subtitle = tr("Текущая версия ${state.updates.appVersion} · GitHub Releases", "Current version ${state.updates.appVersion} · GitHub Releases"),
                                     onClick = { state.updates.checkUpdates() },
                                     icon = AppIcons.Update,
                                 )
                             },
                             {
                                 SegmentAction(
-                                    title = "Veil",
-                                    subtitle = tr("Версия, ядро, исходники", "Version, core, sources"),
-                                    onClick = { showAbout = true },
-                                    icon = AppIcons.Info,
+                                    title = tr("Исходный код", "Source code"),
+                                    subtitle = "The-Veil-Foundation/veil-android",
+                                    onClick = { state.updates.openSource() },
+                                    icon = AppIcons.Document,
                                 )
                             },
                         ),
@@ -779,12 +822,16 @@ internal fun SettingsScreen(
     }
 
     if (showAbout) {
+        val coreLabel = state.coreVersion?.takeIf { it.isNotBlank() }
+            ?.let { if (it.startsWith("veil-core", ignoreCase = true)) it else "veil-core $it" }
+            ?: tr("veil-core недоступно", "veil-core unavailable")
         AlertDialog(
             onDismissRequest = { showAbout = false },
             title = { Text("Veil", fontWeight = FontWeight.Black) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(tr("Версия ${state.updates.appVersion}", "Version ${state.updates.appVersion}"), style = MaterialTheme.typography.bodyMedium)
+                    Text(coreLabel, style = MaterialTheme.typography.bodyMedium)
                     Text(
                         tr("Узлов: ${state.servers.size} · подписок: ${state.subscriptions.size}", "Servers: ${state.servers.size} · subscriptions: ${state.subscriptions.size}"),
                         style = MaterialTheme.typography.bodyMedium,
