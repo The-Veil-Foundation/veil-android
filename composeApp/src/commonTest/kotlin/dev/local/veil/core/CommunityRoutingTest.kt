@@ -22,10 +22,10 @@ class CommunityRoutingTest {
         assertTrue(rules[0].ips.isEmpty())
         assertEquals(listOf("192.0.2.0/24"), rules[1].ips)
         assertTrue(rules[1].domains.isEmpty())
-        assertTrue(rules[0].xrayRule()!!.containsKey("domain"))
-        assertTrue(!rules[0].xrayRule()!!.containsKey("ip"))
-        assertTrue(rules[1].xrayRule()!!.containsKey("ip"))
-        assertTrue(!rules[1].xrayRule()!!.containsKey("domain"))
+        assertTrue(rules[0].veilRule("direct", false)!!.containsKey("domain"))
+        assertTrue(!rules[0].veilRule("direct", false)!!.containsKey("ip"))
+        assertTrue(rules[1].veilRule("direct", false)!!.containsKey("ip"))
+        assertTrue(!rules[1].veilRule("direct", false)!!.containsKey("domain"))
     }
 
     @Test

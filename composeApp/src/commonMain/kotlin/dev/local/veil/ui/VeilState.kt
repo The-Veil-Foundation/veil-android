@@ -1,55 +1,42 @@
-﻿package dev.local.veil.ui
+package dev.local.veil.ui
 
-import dev.local.veil.core.Pairing
-import dev.local.veil.core.ShareLink
-import dev.local.veil.core.TransferPayload
-import dev.local.veil.platform.ReceiveSession
-import dev.local.veil.core.PingMode
-import dev.local.veil.core.ProxyPingRequest
-import dev.local.veil.core.normalizePingUrl
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.local.veil.core.AddInput
 import dev.local.veil.core.AppSettings
-import dev.local.veil.core.CommunityCatalog
-import dev.local.veil.core.CommunityList
 import dev.local.veil.core.DnsSettings
 import dev.local.veil.core.GroupKind
-import dev.local.veil.core.AddInput
-import dev.local.veil.core.newId
 import dev.local.veil.core.NodeAnnotation
+import dev.local.veil.core.Pairing
+import dev.local.veil.core.PingMode
+import dev.local.veil.core.ProxyConfig
+import dev.local.veil.core.ProxyPingRequest
 import dev.local.veil.core.RoutingPreset
 import dev.local.veil.core.RoutingRule
-import dev.local.veil.core.RuleTarget
 import dev.local.veil.core.ServerGroup
-import dev.local.veil.core.ProxyConfig
+import dev.local.veil.core.ShareLink
 import dev.local.veil.core.SplitMode
 import dev.local.veil.core.Subscription
-import dev.local.veil.core.TunnelOptions
 import dev.local.veil.core.SubscriptionPayload
-import dev.local.veil.platform.AppEntry
+import dev.local.veil.core.TransferPayload
+import dev.local.veil.core.TunnelOptions
+import dev.local.veil.core.newId
 import dev.local.veil.platform.AppContainer
-import dev.local.veil.platform.VpnPhase
+import dev.local.veil.platform.AppEntry
+import dev.local.veil.platform.ReceiveSession
 import dev.local.veil.platform.SubscriptionFetch
 import dev.local.veil.platform.SubscriptionUsage
-import dev.local.veil.platform.UpdateInstallResult
+import dev.local.veil.platform.VpnPhase
 import dev.local.veil.platform.VpnStatus
-import dev.local.veil.platform.deleteFile
-import dev.local.veil.platform.readTextFile
-import dev.local.veil.platform.writeTextFile
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class VeilState(
     private val container: AppContainer,
@@ -68,26 +55,19 @@ class VeilState(
     var selectedId by mutableStateOf<String?>(null)
         private set
 
-    data class CommunityCache(
-        val domains: List<String> = emptyList(),
-        val ips: List<String> = emptyList(),
-        val updated: Long = 0L,
-    ) {
-        val isEmpty: Boolean get() = domains.isEmpty() && ips.isEmpty()
-        val entryCount: Int get() = domains.size + ips.size
+    private val notify: (String, BulletinKind) -> Unit = { text, kind -> showBulletin(text, kind) }
+    internal val community = CommunityState(container, scope, notify, { settings }, ::saveSettings, ::applyRouting)
+    internal val ping = PingState(container, scope, notify, { settings }, ::saveSettings, { servers }, { tunnelOptions() })
+    internal val updates = UpdateState(container, scope, notify)
+    internal val tools = CoreToolsState(container, scope, notify, { settings }, ::saveSettings, { tunnelOptions() })
+
+    private fun syncCoreLanguage(language: dev.local.veil.core.AppLanguage) {
+        val effective = if (language == dev.local.veil.core.AppLanguage.SYSTEM) systemLanguage() else language
+        container.vpn.setCoreEnglish(effective != dev.local.veil.core.AppLanguage.RU)
     }
 
-    var communityCache by mutableStateOf<Map<String, CommunityCache>>(emptyMap())
-        private set
-    var communityBusy by mutableStateOf<Set<String>>(emptySet())
-        private set
-    var communityError by mutableStateOf<String?>(null)
-        private set
-
-    private val communityDirectory: String get() = "${container.geoDirectory}/community"
-
     init {
-
+        syncCoreLanguage(settings.language)
         container.subscriptions.userAgent = settings.userAgent
         scope.launch(Dispatchers.IO) {
 
@@ -95,24 +75,11 @@ class VeilState(
             val s = container.store.load()
             val subs = container.store.loadSubscriptions()
             val sel = container.store.loadSelectedId() ?: s.firstOrNull()?.id
-            val cached = loadedSettings.communityLists.mapNotNull { id ->
-                val list = CommunityCatalog.list(id) ?: return@mapNotNull null
-                val domains = readTextFile("$communityDirectory/${list.id}.domains")
-                    ?: return@mapNotNull null
-                val ips = readTextFile("$communityDirectory/${list.id}.ips").orEmpty()
-                val updated = readTextFile("$communityDirectory/${list.id}.time")
-                    ?.trim()?.toLongOrNull() ?: 0L
-                list.id to CommunityCache(
-                    domains = domains.lineSequence().filter { it.isNotBlank() }.toList(),
-                    ips = ips.lineSequence().filter { it.isNotBlank() }.toList(),
-                    updated = updated,
-                )
-            }.toMap()
+            community.load(loadedSettings.communityLists)
             withContext(Dispatchers.Main) {
                 servers = s
                 subscriptions = subs
                 selectedId = sel
-                communityCache = cached
                 subscriptionsLoaded = true
                 container.store.selectionChanges.collect { id ->
                     if (id != null && id != selectedId) selectedId = id
@@ -120,16 +87,6 @@ class VeilState(
             }
         }
     }
-    var pings by mutableStateOf<Map<String, Int?>>(emptyMap())
-        private set
-
-    var pingProgress by mutableStateOf(0 to 0)
-        private set
-    private var pingJob: Job? = null
-    var pinging by mutableStateOf(false)
-
-    var pingingIds by mutableStateOf<Set<String>>(emptySet())
-        private set
     private var operationBusy by mutableStateOf(false)
     private val subscriptionRefreshJobs = mutableStateMapOf<String, Job>()
     val busy: Boolean get() = operationBusy || subscriptionRefreshJobs.isNotEmpty()
@@ -141,19 +98,6 @@ class VeilState(
 
     var checkingServer by mutableStateOf<ProxyConfig?>(null)
         private set
-
-    var update by mutableStateOf<dev.local.veil.platform.AppRelease?>(null)
-        private set
-    var updateProgress by mutableStateOf<Float?>(null)
-        private set
-    var installingUpdate by mutableStateOf(false)
-        private set
-    var updateDownloaded by mutableStateOf(false)
-        private set
-    var updateError by mutableStateOf<String?>(null)
-        private set
-    private var updateCheckJob: Job? = null
-    val appVersion: String get() = container.update.currentVersion
 
     var bulletin by mutableStateOf<Bulletin?>(null)
         private set
@@ -219,7 +163,7 @@ class VeilState(
             logFile = logFile,
             servers = servers,
             group = activeGroup,
-            communityRules = communityRules(),
+            communityRules = community.communityRules(),
             geoAvailable = geoAvailable,
         )
 
@@ -293,9 +237,11 @@ class VeilState(
     fun saveSettings(next: AppSettings) {
         dev.local.veil.core.AppLog.event("Settings saved")
         val routingChanged = settings.routingFingerprint != next.routingFingerprint
+        val languageChanged = settings.language != next.language
         settings = next
         container.settings.save(next)
         container.subscriptions.userAgent = next.userAgent
+        if (languageChanged) syncCoreLanguage(next.language)
         ensureGeo()
         if (routingChanged) applyRouting()
     }
@@ -339,8 +285,6 @@ class VeilState(
         }
     }
 
-    fun pingGroup(group: ServerGroup) = pingTargets(group.members(servers))
-
     fun removeGroup(id: String) {
         saveGroups(settings.groups.filterNot { it.id == id })
         if (selectedId == id) {
@@ -349,142 +293,6 @@ class VeilState(
             fallback?.let { container.store.saveSelectedId(it) }
         }
     }
-
-    private val communityLanguage: dev.local.veil.core.AppLanguage
-        get() = when (settings.language) {
-            dev.local.veil.core.AppLanguage.SYSTEM -> systemLanguage()
-            else -> settings.language
-        }
-
-    fun communityList(id: String): CommunityList? = CommunityCatalog.list(id)
-
-    fun isCommunitySelected(id: String): Boolean = id in settings.communityLists
-
-    fun toggleCommunityList(id: String) {
-        val next = if (id in settings.communityLists) {
-            settings.communityLists - id
-        } else {
-            settings.communityLists + id
-        }
-        saveSettings(settings.copy(communityLists = next))
-        if (id in next && communityCache[id] == null) refreshCommunity(listOf(id))
-    }
-
-    fun setCommunityTarget(target: RuleTarget) {
-        saveSettings(settings.copy(communityListTarget = target))
-    }
-
-    fun communityRules(): List<RoutingRule> = settings.communityLists.flatMap { id ->
-        val list = CommunityCatalog.list(id) ?: return@flatMap emptyList()
-        val cache = communityCache[id] ?: return@flatMap emptyList()
-        dev.local.veil.core.communityRoutingRules(
-            id = "community:$id",
-            name = list.title(communityLanguage),
-            target = settings.communityListTarget,
-            domains = cache.domains,
-            ips = cache.ips,
-        )
-    }
-
-    fun refreshCommunity(ids: List<String> = settings.communityLists) {
-        val todo = ids.filter { CommunityCatalog.list(it) != null }
-        if (todo.isEmpty() || communityBusy.isNotEmpty()) return
-        communityError = null
-        communityBusy = todo.toSet()
-        scope.launch {
-            try {
-            for (id in todo) {
-                val list = CommunityCatalog.list(id) ?: continue
-                val domainsText = fetchText(CommunityCatalog.rawUrl(list.domainPath))
-                if (domainsText == null) {
-                    communityError = tr("Не удалось скачать список", "Could not download the list")
-                    continue
-                }
-                val domains = withContext(Dispatchers.Default) { parseCommunityDomains(domainsText) }
-                var missingIpList = false
-                val ipv4Text = list.ipv4Path?.let { fetchText(CommunityCatalog.rawUrl(it)) }
-                if (list.ipv4Path != null && ipv4Text == null) missingIpList = true
-                val ipv6Text = list.ipv6Path?.let { fetchText(CommunityCatalog.rawUrl(it)) }
-                if (list.ipv6Path != null && ipv6Text == null) missingIpList = true
-                if (missingIpList) {
-                    communityError = tr("Не удалось скачать IP-часть списка. Сохранена предыдущая версия.",
-                        "Could not download the IP list. The previous version was kept.")
-                    continue
-                }
-                val ips = withContext(Dispatchers.Default) {
-                    buildList {
-                        ipv4Text?.let { addAll(parseCommunityCidrs(it)) }
-                        ipv6Text?.let { addAll(parseCommunityCidrs(it)) }
-                    }.distinct()
-                }
-                if (domains.isEmpty() && ips.isEmpty()) {
-                    communityError = tr(
-                        "Список «${list.title(communityLanguage)}» пришёл пустым",
-                        "The “${list.title(communityLanguage)}” list came back empty",
-                    )
-                    continue
-                }
-                val entry = CommunityCache(domains, ips, currentTimeMillis())
-                withContext(Dispatchers.IO) {
-                    writeTextFile("$communityDirectory/$id.domains", domains.joinToString("\n"))
-                    writeTextFile("$communityDirectory/$id.ips", ips.joinToString("\n"))
-                    writeTextFile("$communityDirectory/$id.time", entry.updated.toString())
-                }
-                communityCache = communityCache + (id to entry)
-            }
-            applyRouting()
-            } finally { communityBusy = emptySet() }
-        }
-    }
-
-    fun refreshCommunityDue() {
-        val stale = settings.communityLists.filter { id ->
-            val updated = communityCache[id]?.updated ?: 0L
-            currentTimeMillis() - updated > 24 * 3_600_000L
-        }
-        refreshCommunity(stale)
-    }
-
-    fun clearCommunityCache() {
-        val dir = communityDirectory
-        scope.launch(Dispatchers.IO) {
-            CommunityCatalog.all.forEach { list ->
-                deleteFile("$dir/${list.id}.domains")
-                deleteFile("$dir/${list.id}.ips")
-                deleteFile("$dir/${list.id}.time")
-            }
-        }
-        communityCache = emptyMap()
-        applyRouting()
-        showBulletin(
-            tr("Кэш списков очищен", "List cache cleared"),
-            BulletinKind.SUCCESS,
-        )
-    }
-
-    private suspend fun fetchText(url: String): String? = withContext(Dispatchers.IO) {
-
-        try { container.subscriptions.fetch(url, hwid = null).getOrThrow().body }
-        catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
-        catch (_: Exception) { null }
-    }
-
-    private fun parseCommunityDomains(text: String): List<String> = text.lineSequence()
-        .mapNotNull { raw ->
-            val value = raw.substringBefore('#').trim().trim('.').lowercase()
-            if (value.isEmpty() || value.any { it.isWhitespace() }) null else value
-        }
-        .distinct()
-        .toList()
-
-    private fun parseCommunityCidrs(text: String): List<String> = text.lineSequence()
-        .mapNotNull { raw ->
-            val value = raw.substringBefore('#').trim()
-            if (value.isEmpty()) return@mapNotNull null
-            if (value.contains('/') || value.contains(':') || value.contains('.')) value else null
-        }
-        .distinct()
-        .toList()
 
     fun annotationFor(serverId: String): NodeAnnotation =
         settings.annotations[serverId] ?: NodeAnnotation()
@@ -556,113 +364,6 @@ class VeilState(
     }
 
     fun clearError() = container.vpn.clearError()
-
-    fun choosePingMode(mode: PingMode) {
-        if (mode != settings.pingMode) updatePingSettings(settings.copy(pingMode = mode))
-    }
-
-    fun setPingUrl(value: String) {
-        val url = normalizePingUrl(value) ?: return
-        if (url != settings.pingUrl) updatePingSettings(settings.copy(pingUrl = url))
-    }
-
-    private fun updatePingSettings(next: AppSettings) {
-        cancelPing()
-        pings = emptyMap()
-        saveSettings(next)
-    }
-
-    fun cancelPing() {
-        val job = pingJob
-        pingJob = null
-        job?.cancel()
-        pinging = false
-        pingingIds = emptySet()
-    }
-
-    fun pingSource(source: String?) = pingTargets(servers.filter { it.source == source })
-
-    fun pingOne(server: ProxyConfig) = pingTargets(listOf(server))
-
-    internal fun pingTargets(targets: List<ProxyConfig>) {
-        if (pinging || targets.isEmpty()) return
-        val mode = settings.pingMode
-        val request = ProxyPingRequest.from(mode, settings.pingUrl)
-        if (request != null && !container.vpn.coreAvailable) {
-            showBulletin(tr("Для пинга через прокси нужно ядро. Выберите TCP или ICMP", "Proxy ping requires a bundled core. Choose TCP or ICMP"), BulletinKind.ERROR)
-            return
-        }
-        pinging = true
-
-        val ids = targets.map { it.id }.toSet()
-        pingingIds = ids
-        pings = pings.filterKeys { it !in ids }
-        pingProgress = 0 to targets.size
-        val options = tunnelOptions()
-
-        pingJob = scope.launch(start = CoroutineStart.LAZY) {
-            try {
-                when (mode) {
-                    PingMode.TCP, PingMode.ICMP -> {
-                        val semaphore = Semaphore(8)
-                        val results = targets.map { server ->
-                            async(Dispatchers.IO) {
-                                semaphore.withPermit {
-                                    if (mode == PingMode.TCP) container.pinger.ping(server, timeoutMs = 1500)
-                                    else container.pinger.icmp(server, timeoutMs = 2000)
-                                }
-                            }
-                        }.awaitAll()
-                        pings = pings + targets.mapIndexed { index, server -> server.id to results[index] }.toMap()
-                        pingProgress = targets.size to targets.size
-                    }
-                    PingMode.PROXY_HEAD, PingMode.PROXY_GET -> {
-                        var done = 0
-                        val updates = Channel<Pair<String, Int?>>(Channel.UNLIMITED)
-                        kotlinx.coroutines.coroutineScope {
-                            launch {
-                                val batch = ArrayList<Pair<String, Int?>>()
-                                while (true) {
-                                    val first = updates.receiveCatching().getOrNull() ?: break
-                                    batch += first
-                                    while (true) {
-                                        val next = updates.tryReceive().getOrNull() ?: break
-                                        batch += next
-                                    }
-                                    done += batch.size
-                                    val nextPings = pings.toMutableMap()
-                                    val nextPending = pingingIds.toMutableSet()
-                                    for ((id, value) in batch) {
-                                        nextPings[id] = value
-                                        nextPending.remove(id)
-                                    }
-                                    batch.clear()
-                                    pings = nextPings
-                                    pingingIds = nextPending
-                                    pingProgress = done to targets.size
-                                    kotlinx.coroutines.delay(80)
-                                }
-                            }
-                            try {
-                                container.vpn.realPingBatch(targets, options, checkNotNull(request), timeoutMs = 5000) { id, value ->
-                                    updates.trySend(id to value)
-                                }
-                            } finally {
-                                updates.close()
-                            }
-                        }
-                    }
-                }
-            } finally {
-                if (pingJob === coroutineContext[Job]) {
-                    pingJob = null
-                    pinging = false
-                    pingingIds = emptySet()
-                }
-            }
-        }
-        pingJob?.start()
-    }
 
     fun loadApps() {
         if (apps.isNotEmpty() || appsLoading) return
@@ -1129,11 +830,15 @@ class VeilState(
             val tcp: Int?
             val real: Int?
             try {
-                tcp = withContext(Dispatchers.IO) { container.pinger.ping(server, timeoutMs = 4000) }
-                real = if (container.vpn.coreAvailable) {
-                    container.vpn.realPing(server, tunnelOptions(), request, timeoutMs = 6000)
+                val options = tunnelOptions()
+                if (container.vpn.coreAvailable) {
+                    var tcpResult: Int? = null
+                    container.vpn.pingBatch(listOf(server), PingMode.TCP, options, timeoutMs = 4000) { _, ms -> tcpResult = ms }
+                    tcp = tcpResult
+                    real = container.vpn.realPing(server, options, request, timeoutMs = 6000)
                 } else {
-                    null
+                    tcp = withContext(Dispatchers.IO) { container.pinger.ping(server, timeoutMs = 4000) }
+                    real = null
                 }
             } finally {
                 checking = false
@@ -1141,7 +846,7 @@ class VeilState(
             }
             when {
                 real != null -> {
-                    if (mode.usesProxy && settings.pingMode == mode && settings.pingUrl == url) pings = pings + (server.id to real)
+                    if (mode.usesProxy && settings.pingMode == mode && settings.pingUrl == url) ping.record(server.id, real)
                     val tcpPart = tcp?.let { tr(" · TCP $it мс", " · TCP $it ms") }.orEmpty()
                     showBulletin(
                         tr(
@@ -1152,7 +857,7 @@ class VeilState(
                     )
                 }
                 tcp != null -> {
-                    if (settings.pingMode == PingMode.TCP) pings = pings + (server.id to tcp)
+                    if (settings.pingMode == PingMode.TCP) ping.record(server.id, tcp)
                     val note = if (container.vpn.coreAvailable) {
                         tr("порт открыт ($tcp мс), но через узел трафик не идёт", "port is open ($tcp ms), but traffic does not pass through the server")
                     } else {
@@ -1164,70 +869,6 @@ class VeilState(
             }
         }
     }
-
-    fun checkUpdates(silent: Boolean = false) {
-        if (updateCheckJob?.isActive == true || update != null || installingUpdate) return
-        updateCheckJob = scope.launch {
-            container.update.latest()
-                .onSuccess { release ->
-                    if (release != null) {
-                        update = release
-                    } else if (!silent) {
-                        showBulletin(tr("Обновлений нет · версия $appVersion", "No updates · version $appVersion"), BulletinKind.SUCCESS)
-                    }
-                }
-                .onFailure {
-                    ensureActive()
-                    if (!silent) {
-                        val message = it.message ?: tr("Не удалось проверить обновления", "Could not check for updates")
-                        showBulletin(message, BulletinKind.ERROR)
-                    }
-                }
-        }
-    }
-
-    fun downloadUpdate() {
-        val release = update ?: return
-        if (installingUpdate) return
-        installingUpdate = true
-        updateError = null
-        if (!updateDownloaded) updateProgress = 0f
-        scope.launch {
-            try {
-                val path = container.update.download(release) { percent -> updateProgress = percent }
-                    .getOrElse {
-                        ensureActive()
-                        updateError = it.message ?: tr("Не удалось скачать обновление", "Could not download the update")
-                        return@launch
-                    }
-                updateDownloaded = true
-                updateProgress = null
-                val result = container.update.install(path).getOrElse {
-                    ensureActive()
-                    updateError = it.message ?: tr("Не удалось запустить установку", "Could not start the installation")
-                    return@launch
-                }
-                if (result == UpdateInstallResult.STARTED) {
-                    update = null
-                    updateDownloaded = false
-                } else {
-                    updateError = tr("Разрешите установку из этого источника в настройках Android.", "Allow installs from this source in Android Settings.")
-                }
-            } finally {
-                updateProgress = null
-                installingUpdate = false
-            }
-        }
-    }
-
-    fun dismissUpdate() {
-        if (installingUpdate) return
-        update = null
-        updateDownloaded = false
-        updateError = null
-    }
-
-    fun openSource() = container.update.openSource()
 
     fun removeServer(id: String) {
         servers = servers.filterNot { it.id == id }

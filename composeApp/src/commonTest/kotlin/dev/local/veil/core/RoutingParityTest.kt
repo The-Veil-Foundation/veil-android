@@ -3,7 +3,6 @@ package dev.local.veil.core
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -227,148 +226,58 @@ class RoutingParityTest {
     }
 
     @Test
-    fun xrayPortsUseDashes() {
-        assertEquals("443,1000-2000,1-1024", MatcherSyntax.xrayPorts("443, 1000:2000, :1024"))
+    fun profilePortsUseDashes() {
+        assertEquals("443,1000-2000,1-1024", MatcherSyntax.corePorts("443, 1000:2000, :1024"))
     }
-
-    private fun route(rule: RoutingRule): JsonObject? = SingboxConfig.routeRule(rule)
 
     private fun JsonObject.strings(key: String) = this[key]?.jsonArray?.map { it.jsonPrimitive.content }
 
     @Test
-    fun appRuleRendersPackageName() {
-        val rendered = route(RoutingRule(target = RuleTarget.Direct, processNames = listOf("org.telegram.messenger")))
-        assertEquals(listOf("org.telegram.messenger"), rendered?.strings("package_name"))
-        assertEquals("direct", rendered?.get("outbound")?.jsonPrimitive?.content)
-    }
-
-    @Test
-    fun geositeBecomesARuleSetInsteadOfBeingDropped() {
-        val rule = RoutingRule(target = RuleTarget.Direct, domains = listOf("geosite:cn"))
-        assertEquals(listOf("geosite-cn"), route(rule)?.strings("rule_set"))
-        val sets = RuleSetCatalog.derive(listOf(rule))
-        assertEquals(1, sets.size)
-        assertEquals("geosite-cn", sets[0].tag)
-        assertTrue(sets[0].url.endsWith("geosite-cn.srs"))
-    }
-
-    @Test
-    fun geoipPrivateUsesTheNativeMatcher() {
-        val rule = RoutingRule(target = RuleTarget.Direct, ips = listOf("geoip:private"))
-        assertEquals(true, route(rule)?.get("ip_is_private")?.jsonPrimitive?.boolean)
-        assertTrue(RuleSetCatalog.derive(listOf(rule)).isEmpty())
-    }
-
-    @Test
-    fun bareDomainMatchesTheApexAndItsSubdomains() {
-        val rendered = route(RoutingRule(domains = listOf("example.com")))
-        assertEquals(listOf("example.com"), rendered?.strings("domain"))
-        assertEquals(listOf(".example.com"), rendered?.strings("domain_suffix"))
-    }
-
-    @Test
-    fun portsAndRangesAreSplit() {
-        val rendered = route(RoutingRule(target = RuleTarget.Block, port = "443, 1000-2000, 80"))
-        assertEquals(listOf(443, 80), rendered?.get("port")?.jsonArray?.map { it.jsonPrimitive.int })
-        assertEquals(listOf("1000:2000"), rendered?.strings("port_range"))
-    }
-
-    @Test
-    fun ruleWithNoMatcherIsDropped() {
-        assertNull(route(RoutingRule(target = RuleTarget.Block)))
-        assertNull(route(RoutingRule(domains = listOf("ext:foo.dat:bar"))))
-    }
-
-    @Test
-    fun singboxProfileSniffsHijacksDnsAndDeclaresRuleSets() {
-        val options = AppSettings(routingPreset = RoutingPreset.BYPASS_RU).toTunnelOptions()
-        val config = Json.parseToJsonElement(SingboxConfig.build(node, options).toString()).jsonObject
-        val route = config["route"]!!.jsonObject
-        val rules = (route["rules"] as JsonArray).map { it.jsonObject }
-        assertEquals("sniff", rules[0]["action"]?.jsonPrimitive?.content)
-        assertTrue(rules.any { it["action"]?.jsonPrimitive?.content == "hijack-dns" })
-        assertEquals("proxy", route["final"]?.jsonPrimitive?.content)
-        val tags = (route["rule_set"] as JsonArray).map { it.jsonObject["tag"]!!.jsonPrimitive.content }
-        assertTrue("geosite-category-ru" in tags && "geoip-ru" in tags)
-
-        val outbounds = (config["outbounds"] as JsonArray).map { it.jsonObject["type"]!!.jsonPrimitive.content }
-        assertFalse("dns" in outbounds)
-        val tun = (config["inbounds"] as JsonArray)[0].jsonObject
-        assertNull(tun["inet4_address"])
-        assertNotNull(tun["address"])
-    }
-
-    @Test
-    fun ruleNamingAServerBuildsThatServer() {
-        val other = node.copy(id = "de", name = "DE", proto = ProxyProtocol.HYSTERIA2, password = "p")
-        val rule = RoutingRule(name = "via DE", target = RuleTarget.server("de"), domains = listOf("example.org"))
-        val options = AppSettings(customRules = listOf(rule)).toTunnelOptions(servers = listOf(node, other))
-        val config = Json.parseToJsonElement(SingboxConfig.build(node, options).toString()).jsonObject
-        val outTags = (config["outbounds"] as JsonArray).map { it.jsonObject["tag"]!!.jsonPrimitive.content }
-        assertTrue("srv-de" in outTags)
-        val rendered = (config["route"]!!.jsonObject["rules"] as JsonArray).map { it.jsonObject }
-            .first { it.strings("domain") == listOf("example.org") }
-        assertEquals("srv-de", rendered["outbound"]?.jsonPrimitive?.content)
+    fun routesApplicationToSelectedMember() {
+        val a = node.copy(id = "a")
+        val b = node.copy(id = "b")
+        val group = ServerGroup(id = "eu", memberIds = listOf("a", "b"), selectedId = "b")
+        val rule = RoutingRule(target = RuleTarget.group("eu"), processNames = listOf("com.app"))
+        val options = AppSettings(customRules = listOf(rule), groups = listOf(group))
+            .toTunnelOptions(servers = listOf(node, a, b))
+        val rendered = profileRules(options).first { it.strings("processName") == listOf("com.app") }
+        assertEquals("srv-b", rendered["outboundTag"]?.jsonPrimitive?.content)
     }
 
     @Test
     fun missingTargetFallsBackToProxy() {
         val rule = RoutingRule(target = RuleTarget.group("gone"), domains = listOf("example.org"))
-        val options = AppSettings(customRules = listOf(rule)).toTunnelOptions(servers = listOf(node))
-        val config = Json.parseToJsonElement(SingboxConfig.build(node, options).toString()).jsonObject
-        val rendered = (config["route"]!!.jsonObject["rules"] as JsonArray).map { it.jsonObject }
-            .first { it.strings("domain") == listOf("example.org") }
-        assertEquals("proxy", rendered["outbound"]?.jsonPrimitive?.content)
+        val rendered = profileRules(TunnelOptions(rules = listOf(rule))).first { "domain" in it }
+        assertEquals("proxy", rendered["outboundTag"]?.jsonPrimitive?.content)
     }
 
-    @Test
-    fun groupBecomesSelectorOverItsMembers() {
-        val a = node.copy(id = "a", name = "A")
-        val b = node.copy(id = "b", name = "B")
-        val group = ServerGroup(id = "eu", name = "EU", memberIds = listOf("a", "b"), selectedId = "b")
-        val rule = RoutingRule(target = RuleTarget.group("eu"), processNames = listOf("com.app"))
-        val options = AppSettings(customRules = listOf(rule), groups = listOf(group))
-            .toTunnelOptions(servers = listOf(node, a, b))
-        val config = Json.parseToJsonElement(SingboxConfig.build(node, options).toString()).jsonObject
-        val selector = (config["outbounds"] as JsonArray).map { it.jsonObject }
-            .first { it["tag"]?.jsonPrimitive?.content == "grp-eu" }
-        assertEquals("selector", selector["type"]?.jsonPrimitive?.content)
-        assertEquals(listOf("srv-a", "srv-b"), selector.strings("outbounds"))
-        assertEquals("srv-b", selector["default"]?.jsonPrimitive?.content)
-    }
-
-    private fun xrayRules(options: TunnelOptions): List<JsonObject> {
-        val config = XrayConfig.build(node, options)
+    private fun profileRules(options: TunnelOptions): List<JsonObject> {
+        val config = testProfile.build(node, options)
         return (config["routing"]!!.jsonObject["rules"] as JsonArray).map { it.jsonObject }
     }
 
     @Test
-    fun appRuleIsNotEmittedForXray() {
-        assertNull(RoutingRule(target = RuleTarget.Direct, processNames = listOf("org.telegram.messenger")).xrayRule())
-    }
-
-    @Test
-    fun xrayWithoutGeoKeepsNationalZonesOfBypassRussia() {
+    fun profileWithoutGeoKeepsNationalZonesOfBypassRussia() {
         val options = AppSettings(routingPreset = RoutingPreset.BYPASS_RU).toTunnelOptions(geoAvailable = false)
-        val rules = xrayRules(options)
+        val rules = profileRules(options)
         val text = rules.toString()
-        assertFalse("geosite:" in text || "geoip:ru" in text, "geo-матчеры без базы уронят Xray")
+        assertFalse("geosite:" in text || "geoip:ru" in text, "geo-матчеры без базы требуют базы")
         val ru = rules.first { it.strings("domain")?.contains("domain:ru") == true }
         assertEquals("direct", ru["outboundTag"]?.jsonPrimitive?.content)
     }
 
     @Test
-    fun xrayWithGeoKeepsCategories() {
+    fun profileWithGeoKeepsCategories() {
         val options = AppSettings(routingPreset = RoutingPreset.BYPASS_RU).toTunnelOptions(geoAvailable = true)
-        assertTrue("geosite:category-ru" in xrayRules(options).toString())
+        assertTrue("geosite:category-ru" in profileRules(options).toString())
     }
 
     @Test
-    fun xrayRoutesANamedServerThroughItsOwnOutbound() {
+    fun profileRoutesANamedServerThroughItsOwnOutbound() {
         val other = node.copy(id = "nl", name = "NL", port = 8443)
         val rule = RoutingRule(target = RuleTarget.server("nl"), domains = listOf("domain:example.org"))
         val options = AppSettings(customRules = listOf(rule)).toTunnelOptions(servers = listOf(node, other))
-        val config = XrayConfig.build(node, options)
+        val config = testProfile.build(node, options)
         val tags = (config["outbounds"] as JsonArray).map { it.jsonObject["tag"]!!.jsonPrimitive.content }
         assertTrue("srv-nl" in tags)
         val rendered = (config["routing"]!!.jsonObject["rules"] as JsonArray).map { it.jsonObject }
@@ -377,14 +286,14 @@ class RoutingParityTest {
     }
 
     @Test
-    fun xrayFastestGroupBecomesABalancer() {
+    fun profileFastestGroupBecomesABalancer() {
         val a = node.copy(id = "a", name = "A")
         val b = node.copy(id = "b", name = "B", port = 8443)
         val group = ServerGroup(id = "fast", kind = GroupKind.URLTEST, memberIds = listOf("a", "b"))
         val rule = RoutingRule(target = RuleTarget.group("fast"), domains = listOf("domain:example.org"))
         val options = AppSettings(customRules = listOf(rule), groups = listOf(group))
             .toTunnelOptions(servers = listOf(node, a, b))
-        val config = XrayConfig.build(node, options)
+        val config = testProfile.build(node, options)
         val routing = config["routing"]!!.jsonObject
         val balancer = (routing["balancers"] as JsonArray).map { it.jsonObject }
             .first { it["tag"]?.jsonPrimitive?.content == "grp-fast" }
@@ -397,29 +306,13 @@ class RoutingParityTest {
     }
 
     @Test
-    fun probeCarriesNoRoutingRuleSetsOrClashApi() {
-        val options = AppSettings(
-            routingPreset = RoutingPreset.BYPASS_RU,
-            blockAds = true,
-            customRules = listOf(RoutingRule(target = RuleTarget.Direct, clashMode = "Direct")),
-        ).toTunnelOptions(clashSecret = "s").forProbe()
-        val config = Json.parseToJsonElement(
-            SingboxConfig.build(node, options, SingboxConfig.Inbound.LocalProxy(socks = 21000)).toString(),
-        ).jsonObject
-        assertNull(config["route"]!!.jsonObject["rule_set"])
-        assertNull(config["experimental"])
-    }
-
-    @Test
-    fun tunnelCachesRuleSetsAndFetchesThemThroughTheProxy() {
-        val options = AppSettings(routingPreset = RoutingPreset.BYPASS_RU).toTunnelOptions()
-        val config = Json.parseToJsonElement(SingboxConfig.build(node, options).toString()).jsonObject
-        val cache = config["experimental"]!!.jsonObject["cache_file"]!!.jsonObject
-        assertEquals(true, cache["enabled"]?.jsonPrimitive?.boolean)
-        val sets = (config["route"]!!.jsonObject["rule_set"] as JsonArray).map { it.jsonObject }
-        assertTrue(sets.all { it["download_detour"]?.jsonPrimitive?.content == "proxy" })
-
-        assertNull(config["experimental"]!!.jsonObject["clash_api"])
+    fun probeIsIndependentOfSelectedGroupAndRouting() {
+        val options = TunnelOptions(
+            rules = listOf(RoutingRule(domains = listOf("example.org"))),
+            balancerMembers = listOf(node, node.copy(id = "second")),
+        ).forProbe()
+        assertTrue(options.rules.isEmpty())
+        assertTrue(options.balancerMembers.isEmpty())
     }
 
     @Test

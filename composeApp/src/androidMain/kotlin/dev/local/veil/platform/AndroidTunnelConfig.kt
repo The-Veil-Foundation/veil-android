@@ -2,9 +2,9 @@ package dev.local.veil.platform
 
 import android.content.Context
 import dev.local.veil.core.ProxyConfig
-import dev.local.veil.core.SingboxConfig
+import dev.local.veil.core.TunnelProfile
 import dev.local.veil.core.TunnelOptions
-import dev.local.veil.core.XrayConfig
+import dev.local.veil.core.coreOutbound
 import dev.yzewe.rynet.core.Native
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,10 +27,7 @@ internal class AndroidTunnelConfig(private val geoDirectory: String, private val
             }
         }) { "Загрузите геобазы в настройках маршрутизации" }
         val effective = options.copy(logFile = logFile, geoAvailable = geoAvailable)
-        val json = XrayConfig.build(server, effective) { node, tag ->
-            val outbound = SingboxConfig.outbound(node, tag, options.fragment)
-            Json.parseToJsonElement(Native.outbound(outbound.toString(), tag)).jsonObject
-        }
+        val json = TunnelProfile { it.coreOutbound(Native::details) }.build(server, effective)
         JsonObject(json + ("remarks" to JsonPrimitive(server.id))).toString()
     }
 

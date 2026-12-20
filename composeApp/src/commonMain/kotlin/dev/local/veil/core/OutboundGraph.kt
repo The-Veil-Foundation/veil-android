@@ -1,16 +1,24 @@
 package dev.local.veil.core
 
-class OutboundGraph private constructor(
+internal object ProfileTags {
+    const val DEFAULT_SELECTOR = "proxy"
+    const val DIRECT = "direct"
+    const val BLOCK = "block"
+    const val DNS_OUT = "dns-out"
+
+    fun server(id: String): String = "srv-" + id.lowercase()
+    fun group(id: String): String = "grp-" + id.lowercase()
+}
+
+internal class OutboundGraph private constructor(
 
     val servers: List<ProxyConfig>,
 
     val groups: List<Pair<ServerGroup, List<ProxyConfig>>>,
 ) {
 
-    val tags: Set<String> =
+    private val tags: Set<String> =
         servers.map { ProfileTags.server(it.id) }.toSet() + groups.map { ProfileTags.group(it.first.id) }
-
-    val isEmpty: Boolean get() = servers.isEmpty() && groups.isEmpty()
 
     fun tagFor(target: RuleTarget): String {
         val tag = target.tag()
@@ -23,10 +31,8 @@ class OutboundGraph private constructor(
             rules: List<RoutingRule>,
             servers: List<ProxyConfig>,
             groups: List<ServerGroup>,
-            capable: (ProxyConfig) -> Boolean,
-            extraTargets: List<RuleTarget> = emptyList(),
         ): OutboundGraph {
-            val targets = (rules.filter { it.enabled }.map { it.target } + extraTargets)
+            val targets = rules.filter { it.enabled }.map { it.target }
                 .filter { it.needsProfile }
                 .distinct()
             val byId = servers.associateBy { it.id }
@@ -36,10 +42,10 @@ class OutboundGraph private constructor(
             for (target in targets) {
                 val id = target.id ?: continue
                 when (target.kind) {
-                    TargetKind.SERVER -> byId[id]?.takeIf(capable)?.let { wantedServers[it.id] = it }
+                    TargetKind.SERVER -> byId[id]?.takeIf { it.isUsable }?.let { wantedServers[it.id] = it }
                     TargetKind.GROUP -> {
                         val group = groups.firstOrNull { it.id == id } ?: continue
-                        val members = group.members(servers).filter(capable)
+                        val members = group.members(servers).filter { it.isUsable }
                         if (members.isEmpty()) continue
                         members.forEach { wantedServers[it.id] = it }
                         builtGroups += group to members

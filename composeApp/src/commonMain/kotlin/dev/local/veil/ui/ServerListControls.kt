@@ -116,12 +116,12 @@ internal fun ServerListControls(
 
 @Composable
 private fun ServerPingControl(state: VeilState, targets: List<ProxyConfig>) {
-    val pinging = state.pinging
+    val pinging = state.ping.pinging
     val enabled = targets.isNotEmpty() || pinging
     val colors = MaterialTheme.colorScheme
 
     Surface(
-        onClick = { if (pinging) state.cancelPing() else state.pingTargets(targets) },
+        onClick = { if (pinging) state.ping.cancelPing() else state.ping.pingTargets(targets) },
         enabled = enabled,
         shape = androidx.compose.foundation.shape.RoundedCornerShape(if (pinging) 12.dp else 24.dp),
         color = if (pinging) colors.errorContainer else if (enabled) colors.primary else colors.surfaceContainerHigh,

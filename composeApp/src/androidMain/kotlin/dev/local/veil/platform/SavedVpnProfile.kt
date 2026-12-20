@@ -8,6 +8,7 @@ import dev.local.veil.core.CommunityCatalog
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.SplitMode
 import dev.local.veil.core.TunnelOptions
+import dev.local.veil.core.collectBootstrapHostnames
 import dev.local.veil.core.communityRoutingRules
 import dev.local.veil.ui.systemLanguage
 import java.io.File
@@ -18,6 +19,7 @@ internal data class SavedVpnProfile(
     val settings: AppSettings,
     val config: String,
     val geoDirectory: String,
+    val bootstrapHostsJson: String = "{}",
 )
 
 internal suspend fun loadSavedVpnProfile(context: Context, favoriteId: String? = null): SavedVpnProfile {
@@ -55,5 +57,6 @@ internal suspend fun loadSavedVpnProfile(context: Context, favoriteId: String? =
     val options = settings.toTunnelOptions(servers = servers, group = group, communityRules = rules)
     val builder = AndroidTunnelConfig(geoDirectory.path, AndroidTunnelConfig.logFile(context).path)
     val config = builder.build(server, options)
-    return SavedVpnProfile(server, options, settings, config, geoDirectory.path)
+    val bootstrap = VeilCore.bootstrapHosts(collectBootstrapHostnames(server, options), options.serverDns)
+    return SavedVpnProfile(server, options, settings, config, geoDirectory.path, bootstrap)
 }

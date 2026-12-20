@@ -66,24 +66,33 @@ internal data class RawUri(
     val path: String,
     val query: Map<String, String>,
     val fragment: String,
+    val portSpec: String = port.toString(),
 )
 
-internal fun splitHostPort(authority: String): Pair<String, Int> {
+internal fun splitHostPort(authority: String, defaultPort: Int? = null, allowPortRange: Boolean = false): Pair<String, Int> {
+    val (host, portPart) = splitHostPortSpec(authority)
+    val effectivePort = if (portPart.isEmpty()) {
+        defaultPort ?: throw LinkParseException("Не указан порт: $authority")
+    } else {
+        val raw = if (allowPortRange) portPart.split(',', '-').firstOrNull().orEmpty() else portPart
+        raw.toIntOrNull() ?: throw LinkParseException("Некорректный порт: $authority")
+    }
+    if (effectivePort !in 1..65535) throw LinkParseException("Порт вне диапазона: $effectivePort")
+    return host to effectivePort
+}
+
+internal fun splitHostPortSpec(authority: String): Pair<String, String> {
     if (authority.startsWith("[")) {
         val end = authority.indexOf(']')
         if (end < 0) throw LinkParseException("Некорректный IPv6-адрес: $authority")
         val host = authority.substring(1, end)
-        val port = authority.substring(end + 1).removePrefix(":").toIntOrNull()
-            ?: throw LinkParseException("Не указан порт: $authority")
-        return host to port
+        val rest = authority.substring(end + 1)
+        val portSpec = if (rest.startsWith(":")) rest.substring(1) else ""
+        return host to portSpec
     }
     val idx = authority.lastIndexOf(':')
-    if (idx <= 0) throw LinkParseException("Не указан порт: $authority")
-    val host = authority.substring(0, idx)
-    val port = authority.substring(idx + 1).toIntOrNull()
-        ?: throw LinkParseException("Некорректный порт: $authority")
-    if (port !in 1..65535) throw LinkParseException("Порт вне диапазона: $port")
-    return host to port
+    if (idx <= 0) return authority to ""
+    return authority.substring(0, idx) to authority.substring(idx + 1)
 }
 
 private fun parseQuery(raw: String): Map<String, String> {
@@ -101,7 +110,7 @@ private fun parseQuery(raw: String): Map<String, String> {
     return result
 }
 
-internal fun parseRawUri(raw: String): RawUri {
+internal fun parseRawUri(raw: String, defaultPort: Int? = null, allowPortRange: Boolean = false): RawUri {
     val schemeEnd = raw.indexOf("://")
     if (schemeEnd <= 0) throw LinkParseException("Это не share-ссылка")
 
@@ -124,10 +133,11 @@ internal fun parseRawUri(raw: String): RawUri {
     val userInfo = if (atIdx >= 0) authority.substring(0, atIdx) else ""
     val hostPort = if (atIdx >= 0) authority.substring(atIdx + 1) else authority
 
-    val (host, port) = splitHostPort(hostPort)
+    val (_, spec) = splitHostPortSpec(hostPort)
+    val (host, port) = splitHostPort(hostPort, defaultPort = defaultPort, allowPortRange = allowPortRange)
     if (host.isBlank()) throw LinkParseException("Пустой адрес сервера")
 
-    return RawUri(scheme, userInfo, host, port, path, parseQuery(queryString), fragment)
+    return RawUri(scheme, userInfo, host, port, path, parseQuery(queryString), fragment, spec.ifEmpty { port.toString() })
 }
 
 internal fun hashId(input: String): String {
