@@ -211,4 +211,6 @@ val fetchVeilCore by tasks.registering(Exec::class) {
     commandLine("bash", script.absolutePath)
 }
 
-tasks.named("preBuild") { dependsOn(fetchVeilCore) }
+if (!providers.gradleProperty("skipFetchVeilCore").isPresent) {
+    tasks.named("preBuild") { dependsOn(fetchVeilCore) }
+}

@@ -5,6 +5,16 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.4.2] — 2026-12-20
+
+### Русский
+
+- **Reproducible Builds для F-Droid**: добавлен скрипт `Scripts/build-veil-core-repro.sh` (фиксированный Rust `1.95.0`, NDK `30.0.16248370`, `--remap-path-prefix`, `--build-id=none`, `CARGO_INCREMENTAL=0`, `SOURCE_DATE_EPOCH=0`). Релизный workflow теперь собирает `veil-core` из исходников тем же скриптом, что и F-Droid, чтобы `librynet.so` совпадал байт-в-байт.
+
+### English
+
+- **F-Droid Reproducible Builds**: added `Scripts/build-veil-core-repro.sh` (pinned Rust `1.95.0`, NDK `30.0.16248370`, `--remap-path-prefix`, `--build-id=none`, `CARGO_INCREMENTAL=0`, `SOURCE_DATE_EPOCH=0`). The release workflow now builds `veil-core` from source using the exact same script as F-Droid so `librynet.so` matches byte-for-byte.
+
 ## [0.4.1] — 2026-12-20
 
 ### Русский

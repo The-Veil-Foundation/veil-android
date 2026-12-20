@@ -98,15 +98,31 @@ jobs:
             exit 1
           fi
 
+      - name: Build veil-core from source (reproducible)
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/30.0.16248370"
+          { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370" > /dev/null
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.95.0 --profile minimal
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          git init ../veil-core-src
+          git -C ../veil-core-src remote add origin https://github.com/The-Veil-Foundation/veil-core.git
+          git -C ../veil-core-src fetch --depth 1 origin 5d656f5c57356beae82ad52201991bda9551a6f9
+          git -C ../veil-core-src checkout --detach 5d656f5c57356beae82ad52201991bda9551a6f9
+          pushd ../veil-core-src && cargo fetch --locked && popd
+          ANDROID_NDK_HOME="$NDK" bash Scripts/build-veil-core-repro.sh ../veil-core-src composeApp/build/generated/veilJniLibs armeabi-v7a,arm64-v8a,x86_64
+
       - name: Build release APKs
         run: |
           chmod +x gradlew
-          ./gradlew :composeApp:assembleRelease -PabiSplits --no-daemon
+          ./gradlew :composeApp:assembleRelease -PabiSplits -PskipFetchVeilCore --no-daemon
           mkdir -p out
           cp composeApp/build/outputs/apk/release/composeApp-*-release.apk out/
-          ./gradlew :composeApp:assembleRelease --no-daemon
+          ./gradlew :composeApp:assembleRelease -PskipFetchVeilCore --no-daemon
           cp composeApp/build/outputs/apk/release/composeApp-release.apk out/composeApp-universal-release.apk
-          ./gradlew :composeApp:assembleRelease -Pfdroid --no-daemon
+          ./gradlew :composeApp:assembleRelease -Pfdroid -PskipFetchVeilCore --no-daemon
 
       - name: Collect APKs
         run: |

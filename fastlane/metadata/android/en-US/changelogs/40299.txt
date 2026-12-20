@@ -1,0 +1,1 @@
+- Build veil-core reproducibly with pinned Rust 1.95.0, NDK 30.0.16248370, path remapping, and --build-id=none for F-Droid reproducible builds

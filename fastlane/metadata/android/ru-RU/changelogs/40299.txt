@@ -1,0 +1,1 @@
+- Воспроизводимая сборка veil-core (Rust 1.95.0, NDK 30.0.16248370, remap-path-prefix и --build-id=none) для F-Droid Reproducible Builds
