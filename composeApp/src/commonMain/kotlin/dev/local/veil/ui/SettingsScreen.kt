@@ -520,7 +520,6 @@ internal fun SettingsScreen(
                             }
                         },
                     )
-<<<<<<< HEAD
                     PingSettings(state)
                 }
                 SettingsPage.DEVICE -> {

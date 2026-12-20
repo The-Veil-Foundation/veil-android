@@ -1,0 +1,5 @@
+- Migrated to upstream veil-core v0.2.4 (legacy xray/sing-box removed)
+- Material 3 Expressive redesign, macOS-parity filters/grouping and unified Logs screen
+- Atomic JSON storage and chunked probing for large subscriptions
+- Multi-select and clear-all deletion for Manual servers
+- Switched updates to veil-updates proxy and added -Pfdroid + fastlane metadata

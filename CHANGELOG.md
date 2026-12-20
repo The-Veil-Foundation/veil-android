@@ -5,6 +5,56 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-20
+
+### Русский
+
+#### Ядро и протоколы
+- Полный переход на upstream **`veil-core` v0.2.4** (`librynet.so`), старые движки (`xray` / `sing-box`) полностью удалены.
+- Поддержка всех протоколов ядра: `VLESS`, `VMess`, `Trojan`, `Shadowsocks`, `Hysteria2`, `TUIC`, `AnyTLS`, `WireGuard`, `SOCKS`, `HTTP/HTTPS`.
+- Добавлены горячее переключение конфигурации, FakeDNS, цепочки серверов (relay chain), тест скорости, проверка доступности сервисов, определение реальной страны выхода и импорт правил.
+
+#### Производительность
+- Хранение серверов переведено на атомарный JSON-файл, тяжёлый ввод-вывод подписок вынесен в фон, пакетные замеры пинга разбиты на чанки — крупные подписки (тысячи серверов) работают стабильно.
+
+#### Интерфейс и UX
+- Обновлённый дизайн **Material 3 Expressive** и плавный свайп между вкладками на `HorizontalPager`.
+- Паритет фильтров и группировки с macOS: группировка по подписке, тегу, стране, протоколу или без групп; нижняя шторка «Вид и фильтры» вынесена из списка и открывается/закрывается без дёрганий.
+- Упрощённая строка сервера (протокол + пинг справа, без лишних кнопок; меню по долгому тапу), переработанное меню действий с «В избранное», скрытие кнопки удаления у серверов из подписок и корректная обработка заглушек (`0.0.0.0`).
+- Мультивыбор и массовое удаление серверов во «Вручную» с компактной верхней панелью и кнопкой выбора прямо в строке контролов.
+- Переключатель `Все | ★` появляется автоматически после добавления первого избранного сервера.
+- Переработаны экраны «Логи» (единая терминальная панель с очисткой ANSI, `shown/total`, фильтром включая `Debug` и кнопкой «В конец»), «Шеринг», «Роутинг / DNS», «О приложении» (с корректной версией ядра) и уведомления `BulletinHost`.
+- Мгновенное и синхронное переключение темы (включая `TopAppBar`), диалог обновления с Markdown changelog.
+- Долгое нажатие на плитку VPN в шторке открывает главный экран Veil (`QS_TILE_PREFERENCES`).
+
+#### Обновления и F-Droid
+- Проверка обновлений переключена на `veil-updates.faustyu.xyz/android/latest` (с fallback на GitHub API) и анонимным User-Agent `Veil/<version> (Android <sdk>; <abi>)`.
+- Добавлен флаг сборки **`-Pfdroid`** (отключает самообновление и вырезает `REQUEST_INSTALL_PACKAGES`) и метаданные `fastlane/metadata/android/` для `en-US` и `ru-RU`.
+
+### English
+
+#### Core & Protocols
+- Fully migrated to upstream **`veil-core` v0.2.4** (`librynet.so`); legacy `xray` / `sing-box` engines have been removed.
+- Full protocol support: `VLESS`, `VMess`, `Trojan`, `Shadowsocks`, `Hysteria2`, `TUIC`, `AnyTLS`, `WireGuard`, `SOCKS`, `HTTP/HTTPS`.
+- Added hot reconfigure, FakeDNS, relay chains, speedtest, service availability checks, exit-country detection, and rule import.
+
+#### Performance
+- Switched server storage to an atomic JSON file, offloaded subscription I/O, and chunked batch probes so large subscriptions (thousands of nodes) stay responsive.
+
+#### UI & UX
+- Refreshed **Material 3 Expressive** interface with smooth `HorizontalPager` tab swiping.
+- macOS-parity grouping and filtering (subscription, tag, country, protocol, none) with a hoisted `View & filters` bottom sheet for glitch-free open/dismiss.
+- Cleaner server rows (protocol + latency on the right; long-press for actions), regrouped server action sheet with Favorites inside, hidden Delete on subscription-owned servers, and proper handling for placeholder (`0.0.0.0`) entries.
+- Multi-select and clear-all deletion for Manual servers with a compact top selection bar and a direct select button in the controls row.
+- The `All | ★` toggle now appears automatically once at least one server is favorited.
+- Redesigned **Logs** (unified terminal-style pane with ANSI stripping, `shown/total` counter, `Debug` filter, and jump-to-bottom button), **Sharing**, **Routing / DNS**, **About** (fixed duplicate `veil-core` prefix), and themed `BulletinHost` snackbars.
+- Instant, synchronized theme switching across the whole screen (including `TopAppBar`) and Markdown changelog rendering in the update dialog.
+- Long-pressing the Quick Settings VPN tile opens Veil's main screen (`QS_TILE_PREFERENCES`).
+
+#### Updates & F-Droid
+- Switched update checks to `veil-updates.faustyu.xyz/android/latest` (with GitHub API fallback) and anonymous `Veil/<version> (Android <sdk>; <abi>)` User-Agent.
+- Added **`-Pfdroid`** build flag (disables self-update and strips `REQUEST_INSTALL_PACKAGES`) and `fastlane/metadata/android/` metadata (`en-US` and `ru-RU`).
+
 ## [0.3.2] — 2026-12-02
 
 ### Русский
