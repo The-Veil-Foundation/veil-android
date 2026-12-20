@@ -144,53 +144,52 @@ fun ReceiveScreen(state: VeilState, modifier: Modifier = Modifier) {
                         fontWeight = FontWeight.Black,
                     )
                 }
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Text(
-                            tr("Как отправить", "How to send"),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        val steps = listOf(
-                            tr("Откройте Veil на другом устройстве.", "Open Veil on the other device."),
-                            tr("Нажмите «+», затем «Сканировать QR».", "Tap “+”, then “Scan QR”."),
-                            tr("Наведите камеру на код и подтвердите отправку.", "Point the camera at the code and confirm."),
-                        )
-                        steps.forEachIndexed { index, step ->
+                SettingsGroup(
+                    title = tr("Как отправить", "How to send"),
+                    icon = AppIcons.Qr,
+                    rows = listOf(
+                        tr("Откройте Veil на другом устройстве.", "Open Veil on the other device."),
+                        tr("Нажмите «+», затем «Сканировать QR».", "Tap “+”, then “Scan QR”."),
+                        tr("Наведите камеру на код и подтвердите отправку.", "Point the camera at the code and confirm."),
+                    ).mapIndexed { index, step ->
+                        {
                             Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 Box(
-                                    Modifier.size(32.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                                    Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
                                         "${index + 1}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Black,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     )
                                 }
-                                Text(step, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                                Text(step, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                             }
                         }
-                    }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(horizontal = 8.dp),
+                    },
+                )
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    AppIcon(AppIcons.Wifi, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        tr("Передача идёт только внутри вашей сети, адрес действует, пока открыт этот экран. Нет Veil на втором устройстве? Отсканируйте код камерой — откроется страница, куда можно вставить ссылку.", "Transfer stays inside your network; the address works while this screen is open. No Veil on the other device? Scan the code with the camera — a page opens where you can paste a link."),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        Modifier.padding(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        AppIcon(AppIcons.Wifi, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            tr("Передача идёт только внутри вашей сети, адрес действует, пока открыт этот экран. Нет Veil на втором устройстве? Отсканируйте код камерой — откроется страница, куда можно вставить ссылку.", "Transfer stays inside your network; the address works while this screen is open. No Veil on the other device? Scan the code with the camera — a page opens where you can paste a link."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

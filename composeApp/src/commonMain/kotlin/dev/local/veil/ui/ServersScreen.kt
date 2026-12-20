@@ -1,10 +1,11 @@
 package dev.local.veil.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,10 +88,14 @@ fun ServersScreen(
     var favoritesOnly by remember { mutableStateOf(false) }
     var aliveOnly by remember { mutableStateOf(false) }
     var selectedTags by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedCountries by remember { mutableStateOf<Set<String>>(emptySet()) }
     val sortPings = if (byPing && !state.ping.pinging) state.ping.pings else null
     val reduceMotion = LocalReduceMotion.current
     var collapsed by remember { mutableStateOf<Set<String>>(emptySet()) }
     val seen = remember { mutableSetOf<Any>() }
+    val grouping = state.settings.listGrouping
+    val language = LocalLanguage.current
+    val russian = language == dev.local.veil.core.AppLanguage.RU
 
     var sheetServer by remember { mutableStateOf<ProxyConfig?>(null) }
     var sheetGroup by remember { mutableStateOf<ServerListGroup?>(null) }
@@ -99,42 +104,131 @@ fun ServersScreen(
     var confirmDeleteSelected by remember { mutableStateOf(false) }
 
     val visibleServers = remember(state.servers, state.settings.annotations) { state.visibleServers }
+    val countryByServer = remember(visibleServers, state.settings.annotations) {
+        buildMap(visibleServers.size) {
+            visibleServers.forEach { server ->
+                if (!server.isPlaceholder) {
+                    val code = dev.local.veil.core.NodeFacets.country(state.displayName(server), server.proto)
+                        ?: dev.local.veil.core.NodeFacets.country(server.name, server.proto)
+                    if (code != null) put(server.id, code)
+                }
+            }
+        }
+    }
+    val availableCountries = remember(countryByServer) {
+        countryByServer.values.distinct().sortedBy { dev.local.veil.core.NodeFacets.countryName(it, russian) }
+    }
+    val countries = selectedCountries.intersect(availableCountries.toSet())
     val availableTags = remember(visibleServers, state.settings.annotations) {
         visibleServers.flatMap { state.annotationFor(it.id).tags }.distinct().sorted()
+    }
+    val hasFavorites = remember(visibleServers, state.settings.annotations) {
+        visibleServers.any { state.annotationFor(it.id).pinned }
     }
     val tags = selectedTags.intersect(availableTags.toSet())
     val needle = query.trim()
     var searchCollapsed by remember(searchOpen, needle) { mutableStateOf<Set<String>>(emptySet()) }
-    val matchingServers = remember(visibleServers, state.settings.annotations, needle, tags, favoritesOnly) {
+    val matchingServers = remember(visibleServers, state.settings.annotations, needle, tags, countries, countryByServer, favoritesOnly) {
         visibleServers.filter { server ->
             (!favoritesOnly || state.annotationFor(server.id).pinned) &&
                 (needle.isEmpty() || state.displayName(server).contains(needle, ignoreCase = true) ||
                 server.endpoint.contains(needle, ignoreCase = true)) &&
-                (tags.isEmpty() || state.annotationFor(server.id).tags.any { it in tags })
+                (tags.isEmpty() || state.annotationFor(server.id).tags.any { it in tags }) &&
+                (countries.isEmpty() || countryByServer[server.id] in countries)
         }
     }
     val alivePings = if (aliveOnly) state.ping.pings else null
-    val groups = remember(matchingServers, state.subscriptions, sortPings, alivePings, LocalLanguage.current) {
+    val groups = remember(matchingServers, state.subscriptions, sortPings, alivePings, grouping, countryByServer, state.settings.annotations, language) {
         val visible = if (alivePings == null) matchingServers else matchingServers.filter { alivePings[it.id] != null }
-        val ordered = if (sortPings == null) visible else visible.sortedBy { sortPings[it.id] ?: Int.MAX_VALUE }
+        val ordered = if (sortPings == null) visible else visible.sortedBy {
+            if (it.isPlaceholder) Int.MAX_VALUE else sortPings[it.id] ?: Int.MAX_VALUE
+        }
 
-        val order = state.orderedSubscriptions.mapIndexed { index, sub -> sub.url to index }.toMap()
-        val subByUrl = state.subscriptions.associateBy { it.url }
-        ordered.groupBy { it.source }.entries
-            .sortedBy { (source, _) -> source?.let { order[it] } ?: Int.MAX_VALUE }
-            .map { (source, list) ->
-            val subscription = source?.let { subByUrl[it] }
-            ServerListGroup(
-                key = source ?: "manual",
-                title = when {
-                    source == null -> tr("Вручную", "Manual")
-                    subscription != null -> subscription.displayName
-                    else -> source.substringAfter("://").substringBefore('/')
-                },
-                source = source,
-                servers = list,
-                subscription = subscription,
-            )
+        when (grouping) {
+            dev.local.veil.core.ListGrouping.SUBSCRIPTION -> {
+                val order = state.orderedSubscriptions.mapIndexed { index, sub -> sub.url to index }.toMap()
+                val subByUrl = state.subscriptions.associateBy { it.url }
+                ordered.groupBy { it.source }.entries
+                    .sortedBy { (source, _) -> source?.let { order[it] } ?: Int.MAX_VALUE }
+                    .map { (source, list) ->
+                        val subscription = source?.let { subByUrl[it] }
+                        ServerListGroup(
+                            key = source ?: "manual",
+                            title = when {
+                                source == null -> tr("Вручную", "Manual")
+                                subscription != null -> subscription.displayName
+                                else -> source.substringAfter("://").substringBefore('/')
+                            },
+                            source = source,
+                            servers = list,
+                            subscription = subscription,
+                            isManual = source == null,
+                        )
+                    }
+            }
+            dev.local.veil.core.ListGrouping.COUNTRY -> {
+                ordered.groupBy { server ->
+                    if (server.isPlaceholder) "__info__" else countryByServer[server.id] ?: "__other__"
+                }.entries
+                    .sortedWith(compareBy({ it.key == "__other__" || it.key == "__info__" }, { it.key == "__info__" }, {
+                        when (it.key) {
+                            "__info__" -> tr("Инфо", "Info")
+                            "__other__" -> tr("Другое", "Other")
+                            else -> dev.local.veil.core.NodeFacets.countryName(it.key, russian)
+                        }
+                    }))
+                    .map { (code, list) ->
+                        val title = when (code) {
+                            "__info__" -> tr("Инфо", "Info")
+                            "__other__" -> tr("Другое", "Other")
+                            else -> {
+                                val flag = dev.local.veil.core.NodeFacets.flag(code)
+                                val name = dev.local.veil.core.NodeFacets.countryName(code, russian)
+                                if (flag.isNotEmpty()) "$flag $name" else name
+                            }
+                        }
+                        ServerListGroup(key = "country:$code", title = title, source = null, servers = list)
+                    }
+            }
+            dev.local.veil.core.ListGrouping.TAG -> {
+                val buckets = LinkedHashMap<String, MutableList<ProxyConfig>>()
+                ordered.forEach { server ->
+                    val nodeTags = state.annotationFor(server.id).tags
+                    if (nodeTags.isEmpty()) {
+                        buckets.getOrPut("__untagged__") { ArrayList() }.add(server)
+                    } else {
+                        nodeTags.forEach { tag -> buckets.getOrPut(tag) { ArrayList() }.add(server) }
+                    }
+                }
+                buckets.entries
+                    .sortedWith(compareBy({ it.key == "__untagged__" }, { it.key.lowercase() }))
+                    .map { (tag, list) ->
+                        ServerListGroup(
+                            key = "tag:$tag",
+                            title = if (tag == "__untagged__") tr("Без тега", "Untagged") else tag,
+                            source = null,
+                            servers = list,
+                        )
+                    }
+            }
+            dev.local.veil.core.ListGrouping.PROTOCOL -> {
+                ordered.groupBy { server ->
+                    if (server.isPlaceholder) "__info__" else server.proto.wire.uppercase()
+                }.entries
+                    .sortedWith(compareBy({ it.key == "__info__" }, { it.key }))
+                    .map { (proto, list) ->
+                        ServerListGroup(
+                            key = "proto:$proto",
+                            title = if (proto == "__info__") tr("Инфо", "Info") else proto,
+                            source = null,
+                            servers = list,
+                        )
+                    }
+            }
+            dev.local.veil.core.ListGrouping.NONE -> {
+                if (ordered.isEmpty()) emptyList()
+                else listOf(ServerListGroup(key = "all", title = tr("Все серверы", "All servers"), source = null, servers = ordered))
+            }
         }
     }
 
@@ -154,7 +248,7 @@ fun ServersScreen(
         if (searchOpen) listState.requestScrollToItem(0)
     }
 
-    val manualGroupServers = groups.firstOrNull { it.source == null }?.servers.orEmpty()
+    val manualGroupServers = groups.firstOrNull { it.isManual }?.servers.orEmpty()
     val manualGroupIds = remember(manualGroupServers) { manualGroupServers.map { it.id }.toSet() }
     val allManualIds = remember(state.servers) { state.servers.filter { it.source == null }.map { it.id }.toSet() }
     LaunchedEffect(allManualIds) {
@@ -176,17 +270,83 @@ fun ServersScreen(
     val thumbnails = remember { mutableMapOf<Scenery, ImageBitmap>() }
     val showScenery = state.settings.backgroundMode == dev.local.veil.core.BackgroundMode.COUNTRY
     val serverList: @Composable (Modifier, Boolean, Boolean) -> Unit = { listModifier, withStatus, narrow ->
-        Box(listModifier) {
+        Column(listModifier) {
+        AnimatedVisibility(
+            visible = selectingManual,
+            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+        ) {
+            val allSelected = manualGroupIds.isNotEmpty() && manualGroupIds.all { it in selectedForDelete }
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    androidx.compose.material3.IconButton(
+                        onClick = {
+                            selectingManual = false
+                            selectedForDelete = emptySet()
+                        },
+                    ) {
+                        AppIcon(AppIcons.Close, contentDescription = tr("Отмена", "Cancel"), modifier = Modifier.size(20.dp))
+                    }
+                    Text(
+                        tr("Выбрано: ${selectedForDelete.size}", "Selected: ${selectedForDelete.size}"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = {
+                            selectedForDelete = if (allSelected) {
+                                selectedForDelete - manualGroupIds
+                            } else {
+                                selectedForDelete + manualGroupIds
+                            }
+                        },
+                        enabled = manualGroupIds.isNotEmpty(),
+                    ) {
+                        Text(if (allSelected) tr("Снять", "Clear") else tr("Все", "All"))
+                    }
+                    Button(
+                        onClick = { confirmDeleteSelected = true },
+                        enabled = selectedForDelete.isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.height(36.dp),
+                    ) {
+                        AppIcon(AppIcons.Trash, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text(tr("Удалить", "Delete"), style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
         RefreshableBox(
             enabled = !state.isTv && !selectingManual,
             isRefreshing = state.busy,
             onRefresh = { state.refreshAll() },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (selectingManual) 132.dp else 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
         if (withStatus && !searchOpen) {
@@ -210,18 +370,32 @@ fun ServersScreen(
                 byPing = byPing,
                 aliveOnly = aliveOnly,
                 favoritesOnly = favoritesOnly,
+                showFavoritesToggle = hasFavorites || favoritesOnly,
                 onFavoritesOnly = { favoritesOnly = it },
+                grouping = grouping,
+                onGrouping = { next ->
+                    if (next != dev.local.veil.core.ListGrouping.SUBSCRIPTION) {
+                        selectingManual = false
+                        selectedForDelete = emptySet()
+                    }
+                    state.saveSettings(state.settings.copy(listGrouping = next))
+                },
+                countries = countries,
+                availableCountries = availableCountries,
+                onCountry = { code ->
+                    selectedCountries = if (code in countries) countries - code else countries + code
+                },
                 tags = tags,
                 availableTags = availableTags,
                 onSort = {
                     byPing = it
-                    if (it && matchingServers.none { server -> server.id in state.ping.pings }) {
+                    if (it && matchingServers.none { server -> !server.isPlaceholder && server.id in state.ping.pings }) {
                         state.ping.pingTargets(matchingServers)
                     }
                 },
                 onAliveOnly = {
                     aliveOnly = it
-                    if (it && matchingServers.none { server -> server.id in state.ping.pings }) {
+                    if (it && matchingServers.none { server -> !server.isPlaceholder && server.id in state.ping.pings }) {
                         state.ping.pingTargets(matchingServers)
                     }
                 },
@@ -232,6 +406,17 @@ fun ServersScreen(
                     favoritesOnly = false
                     aliveOnly = false
                     selectedTags = emptySet()
+                    selectedCountries = emptySet()
+                },
+                showSelectButton = allManualIds.isNotEmpty() && !selectingManual,
+                onStartSelect = {
+                    if (state.settings.listGrouping != dev.local.veil.core.ListGrouping.SUBSCRIPTION) {
+                        state.saveSettings(state.settings.copy(listGrouping = dev.local.veil.core.ListGrouping.SUBSCRIPTION))
+                    }
+                    collapsed = collapsed - "manual"
+                    searchCollapsed = searchCollapsed - "manual"
+                    selectedForDelete = emptySet()
+                    selectingManual = true
                 },
             )
         }
@@ -246,9 +431,9 @@ fun ServersScreen(
                             tr("Нет ответивших серверов", "No servers responded")
                         aliveOnly && matchingServers.isNotEmpty() ->
                             tr("Запустите пинг, чтобы найти ответившие серверы", "Run ping to find responding servers")
-                        favoritesOnly && tags.isEmpty() && query.isBlank() ->
-                            tr("Нажмите звезду рядом с сервером, чтобы добавить его в избранное", "Tap the star next to a server to add it to favorites")
-                        tags.isNotEmpty() || query.isNotBlank() ->
+                        favoritesOnly && tags.isEmpty() && countries.isEmpty() && query.isBlank() ->
+                            tr("Удерживайте сервер и нажмите «В избранное»", "Long-press a server and tap Add to favorites")
+                        tags.isNotEmpty() || countries.isNotEmpty() || query.isNotBlank() ->
                             tr("Нет серверов по этим условиям", "No servers match")
                         else -> tr("Нет видимых серверов", "No visible servers")
                     },
@@ -276,13 +461,16 @@ fun ServersScreen(
                             val next = if (expanded) collapsedGroups + group.key else collapsedGroups - group.key
                             if (needle.isEmpty()) collapsed = next else searchCollapsed = next
                         },
-                        onPing = { state.ping.pingSource(group.source) },
-                        onMore = { sheetGroup = group },
+                        onPing = {
+                            if (group.source != null || group.isManual) state.ping.pingSource(group.source)
+                            else state.ping.pingTargets(group.servers)
+                        },
+                        onMore = { if (group.subscription != null || group.isManual) sheetGroup = group },
                     )
                 }
 
                 if (expanded) {
-                    val isManualSelection = selectingManual && group.source == null
+                    val isManualSelection = selectingManual && group.isManual
                     itemsIndexed(group.servers, key = { _, it -> it.id }) { i, server ->
                         val title = state.displayName(server)
                         val scene = if (showScenery) remember(server.name, title) {
@@ -296,8 +484,6 @@ fun ServersScreen(
                             last = i == group.servers.lastIndex,
                             server = server,
                             selected = server.id == selectedServerId,
-                            favorite = state.annotationFor(server.id).pinned,
-                            onFavorite = { state.toggleFavorite(server.id) },
                             ping = state.ping.pings[server.id],
                             measured = server.id in state.ping.pings,
                             pinging = server.id in state.ping.pingingIds,
@@ -322,72 +508,6 @@ fun ServersScreen(
             }
         }
         }
-        }
-        AnimatedVisibility(
-            visible = selectingManual,
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp),
-        ) {
-            val allSelected = manualGroupIds.isNotEmpty() && manualGroupIds.all { it in selectedForDelete }
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
-                shadowElevation = 6.dp,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            tr("Выбрано: ${selectedForDelete.size}", "Selected: ${selectedForDelete.size}"),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(
-                                onClick = {
-                                    selectedForDelete = if (allSelected) {
-                                        selectedForDelete - manualGroupIds
-                                    } else {
-                                        selectedForDelete + manualGroupIds
-                                    }
-                                },
-                                enabled = manualGroupIds.isNotEmpty(),
-                            ) {
-                                Text(if (allSelected) tr("Снять все", "Clear") else tr("Выбрать все", "Select all"))
-                            }
-                            TextButton(onClick = {
-                                selectingManual = false
-                                selectedForDelete = emptySet()
-                            }) {
-                                Text(tr("Отмена", "Cancel"))
-                            }
-                        }
-                    }
-                    Button(
-                        onClick = { confirmDeleteSelected = true },
-                        enabled = selectedForDelete.isNotEmpty(),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
-                        ),
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        AppIcon(AppIcons.Trash, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(8.dp))
-                        Text(tr("Удалить (${selectedForDelete.size})", "Delete (${selectedForDelete.size})"))
-                    }
-                }
-            }
         }
         }
     }
@@ -428,6 +548,17 @@ fun ServersScreen(
             status = status,
             server = server,
             onDismiss = { sheetServer = null },
+            onStartSelect = if (server.source == null) {
+                {
+                    if (state.settings.listGrouping != dev.local.veil.core.ListGrouping.SUBSCRIPTION) {
+                        state.saveSettings(state.settings.copy(listGrouping = dev.local.veil.core.ListGrouping.SUBSCRIPTION))
+                    }
+                    collapsed = collapsed - "manual"
+                    searchCollapsed = searchCollapsed - "manual"
+                    selectedForDelete = setOf(server.id)
+                    selectingManual = true
+                }
+            } else null,
         )
     }
     sheetGroup?.let { group ->
@@ -441,7 +572,7 @@ fun ServersScreen(
                 collapsed = if (group.key in collapsed) collapsed - group.key else collapsed + group.key
             },
             onDismiss = { sheetGroup = null },
-            onStartSelect = if (group.source == null) {
+            onStartSelect = if (group.isManual) {
                 {
                     collapsed = collapsed - group.key
                     searchCollapsed = searchCollapsed - group.key

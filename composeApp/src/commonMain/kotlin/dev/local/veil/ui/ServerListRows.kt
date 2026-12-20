@@ -54,6 +54,7 @@ internal data class ServerListGroup(
     val source: String?,
     val servers: List<ProxyConfig>,
     val subscription: dev.local.veil.core.Subscription? = null,
+    val isManual: Boolean = false,
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -121,7 +122,7 @@ internal fun GroupHeader(
                     )
                 }
 
-                if (group.servers.size > 1) {
+                if (group.servers.count { !it.isPlaceholder } > 1) {
                     IconButton(onClick = onPing, enabled = pingEnabled) {
                         if (pinging) {
                             ExpressiveLoader(diameter = 18.dp)
@@ -131,8 +132,10 @@ internal fun GroupHeader(
                     }
                 }
 
-                IconButton(onClick = onMore) {
-                    AppIcon(AppIcons.More, contentDescription = tr("Действия", "Actions"), modifier = Modifier.size(20.dp))
+                if (group.subscription != null || group.isManual) {
+                    IconButton(onClick = onMore) {
+                        AppIcon(AppIcons.More, contentDescription = tr("Действия", "Actions"), modifier = Modifier.size(20.dp))
+                    }
                 }
             }
 
@@ -140,12 +143,12 @@ internal fun GroupHeader(
                 if (subscription.description.isNotBlank()) {
                     Text(
                         subscription.description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurface,
-                        maxLines = if (showAll) Int.MAX_VALUE else 2,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = if (showAll) Int.MAX_VALUE else 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .padding(end = 12.dp, top = 2.dp, bottom = 10.dp)
+                            .padding(end = 12.dp, top = 2.dp, bottom = 8.dp)
                             .combinedClickable(onClick = { showAll = !showAll }),
                     )
                 }
@@ -197,8 +200,6 @@ internal fun ServerRow(
     last: Boolean,
     server: ProxyConfig,
     selected: Boolean,
-    favorite: Boolean,
-    onFavorite: () -> Unit,
     ping: Int?,
     measured: Boolean,
     pinging: Boolean,
@@ -268,9 +269,9 @@ internal fun ServerRow(
             ),
     ) {
         Row(
-            Modifier.heightIn(min = 72.dp).padding(start = 14.dp, end = if (selectionMode) 14.dp else 4.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.heightIn(min = 68.dp).padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (selectionMode) {
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
@@ -287,74 +288,49 @@ internal fun ServerRow(
                     else MaterialTheme.colorScheme.onSurfaceVariant,
             ) {
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    if (thumbnail != null && !selected) {
+                    if (thumbnail != null && !selected && !server.isPlaceholder) {
                         Image(
                             thumbnail, contentDescription = null, modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop, alignment = Alignment.CenterEnd,
                         )
                     } else {
                         AppIcon(
-                            if (selected) AppIcons.Check else AppIcons.Global,
+                            when {
+                                selected -> AppIcons.Check
+                                server.isPlaceholder -> AppIcons.Info
+                                else -> AppIcons.Global
+                            },
                             contentDescription = if (selected) tr("Выбран", "Selected") else null,
                             modifier = Modifier.size(22.dp),
                         )
                     }
                 }
             }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = if (server.isPlaceholder) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (narrow && (pinging || measured)) {
-                    PingPill(ms = ping, measured = measured, pinging = pinging)
-                } else Text(
-                    text = if (server.balanced > 1) {
-                        tr("${server.proto.wire.uppercase()} · авто из ${server.balanced} транспортов", "${server.proto.wire.uppercase()} · auto from ${server.balanced} transports")
-                    } else {
-                        "${server.proto.wire.uppercase()} · ${server.endpoint}"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (!server.isPlaceholder) {
+                    Text(
+                        text = if (server.balanced > 1) {
+                            tr("${server.proto.wire.uppercase()} · авто (${server.balanced})", "${server.proto.wire.uppercase()} · auto (${server.balanced})")
+                        } else {
+                            server.proto.wire.uppercase()
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            if (!narrow) PingPill(ms = ping, measured = measured, pinging = pinging)
-            if (!selectionMode) Row(verticalAlignment = Alignment.CenterVertically) {
-                val favoriteScale by animateFloatAsState(
-                    if (favorite) 1.15f else 1f,
-                    if (LocalReduceMotion.current || LocalTvMode.current) androidx.compose.animation.core.snap()
-                    else spring(dampingRatio = .45f, stiffness = 520f),
-                    label = "favorite",
-                )
-                androidx.compose.material3.IconToggleButton(
-                    checked = favorite,
-                    onCheckedChange = { onFavorite() },
-                    modifier = Modifier.tvFocusRing(CircleShape),
-                ) {
-                    AppIcon(
-                        if (favorite) AppIcons.Favorite else AppIcons.NotFavorite,
-                        contentDescription = if (favorite) tr("Убрать из избранного", "Remove from favorites")
-                            else tr("В избранное", "Add to favorites"),
-                        modifier = Modifier.size(22.dp).graphicsLayer { scaleX = favoriteScale; scaleY = favoriteScale },
-                        tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(
-                    onClick = onLongClick,
-                    modifier = Modifier.tvFocusRing(CircleShape),
-                ) {
-                    AppIcon(
-                        AppIcons.More,
-                        contentDescription = tr("Действия с сервером", "Server actions"),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+            if (!server.isPlaceholder) {
+                PingPill(ms = ping, measured = measured, pinging = pinging)
             }
         }
     }

@@ -124,7 +124,7 @@ internal fun CoreToolsDialogs(state: VeilState) {
                                     val (label, color) = when (access) {
                                         ServiceAccess.OPEN -> tr("Доступен", "Open") to MaterialTheme.colorScheme.primary
                                         ServiceAccess.BLOCKED -> tr("Заблокирован", "Blocked") to MaterialTheme.colorScheme.error
-                                        ServiceAccess.UNKNOWN -> tr("Неизвестно", "Unknown") to MaterialTheme.colorScheme.onSurfaceVariant
+                                        ServiceAccess.UNKNOWN -> tr("Недоступен", "Unavailable") to MaterialTheme.colorScheme.error.copy(alpha = 0.85f)
                                     }
                                     Text(label, style = MaterialTheme.typography.bodyMedium, color = color, fontWeight = FontWeight.Medium)
                                 }

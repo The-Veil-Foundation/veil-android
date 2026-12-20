@@ -36,9 +36,15 @@ class AndroidUpdateService(private val activity: ComponentActivity) : UpdateServ
         }.getOrNull() ?: "0.0.0"
     }
 
+    private val userAgent: String by lazy {
+        val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty().ifBlank { "unknown" }
+        "Veil/$currentVersion (Android ${Build.VERSION.SDK_INT}; $abi)"
+    }
+
     override suspend fun latest(): Result<AppRelease?> = withContext(Dispatchers.IO) {
         runCatching {
-            val body = httpGet("$API/latest")
+            val body = runCatching { httpGet(PROXY_API) }
+                .getOrElse { httpGet(GITHUB_API) }
                 ?: return@runCatching null
             val release = json.decodeFromString(ReleaseDto.serializer(), body)
             val version = release.tag.removePrefix("v").removePrefix("V")
@@ -79,7 +85,7 @@ class AndroidUpdateService(private val activity: ComponentActivity) : UpdateServ
                 connectTimeout = 20_000
                 readTimeout = 60_000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Veil-Android")
+                setRequestProperty("User-Agent", userAgent)
             }
             try {
                 if (connection.responseCode !in 200..299) {
@@ -157,7 +163,7 @@ class AndroidUpdateService(private val activity: ComponentActivity) : UpdateServ
             connectTimeout = 15_000
             readTimeout = 20_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Veil-Android")
+            setRequestProperty("User-Agent", userAgent)
             setRequestProperty("Accept", "application/vnd.github+json")
         }
         return try {
@@ -165,7 +171,7 @@ class AndroidUpdateService(private val activity: ComponentActivity) : UpdateServ
                 200 -> connection.inputStream.bufferedReader().use { it.readText() }
 
                 404 -> error("Релизов на GitHub пока нет")
-                else -> error("GitHub ответил HTTP ${connection.responseCode}")
+                else -> error("Сервер обновлений ответил HTTP ${connection.responseCode}")
             }
         } finally {
             connection.disconnect()
@@ -201,7 +207,8 @@ class AndroidUpdateService(private val activity: ComponentActivity) : UpdateServ
     )
 
     private companion object {
-        const val API = "https://api.github.com/repos/The-Veil-Foundation/veil-android/releases"
+        const val PROXY_API = "https://veil-updates.faustyu.xyz/android/latest"
+        const val GITHUB_API = "https://api.github.com/repos/The-Veil-Foundation/veil-android/releases/latest"
         const val SOURCE_URL = "https://github.com/The-Veil-Foundation/veil-android"
     }
 }
