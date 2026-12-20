@@ -60,7 +60,11 @@ class AndroidSubscriptionFetcher(context: Context) : SubscriptionFetcher {
                 if (code !in 200..299) {
                     throw IllegalStateException("Подписка ответила HTTP $code")
                 }
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                val declaredLength = connection.contentLengthLong
+                if (declaredLength > MAX_BODY_BYTES) {
+                    throw IllegalStateException("Подписка слишком большая ($declaredLength байт)")
+                }
+                val body = readBodyLimited(connection.inputStream, MAX_BODY_BYTES)
                 SubscriptionFetch(
                     body = body,
                     usage = parseUsage(connection.getHeaderField("subscription-userinfo")),
@@ -122,8 +126,27 @@ class AndroidSubscriptionFetcher(context: Context) : SubscriptionFetcher {
         return decoded
     }
 
+    private fun readBodyLimited(stream: java.io.InputStream, limit: Long): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0L
+        stream.use { input ->
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > limit) {
+                    throw IllegalStateException("Подписка слишком большая (> $limit байт)")
+                }
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
     private companion object {
         const val KEY_HWID = "hwid"
         const val KEY_UA = "user_agent"
+        const val MAX_BODY_BYTES = 16L * 1024 * 1024
     }
 }

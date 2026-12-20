@@ -36,6 +36,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class VeilState(
@@ -452,6 +454,14 @@ class VeilState(
         }
     }
 
+    private val serverSaveMutex = Mutex()
+
+    private fun saveServersAsync(snapshot: List<ProxyConfig>) {
+        scope.launch(Dispatchers.IO) {
+            serverSaveMutex.withLock { container.store.save(snapshot) }
+        }
+    }
+
     fun addInput(input: String) {
         val text = input.trim()
 
@@ -480,8 +490,9 @@ class VeilState(
         return container.subscriptions.fetch(url, existing?.userAgent, hwidFor(existing))
             .fold(
                 onSuccess = { fetched ->
+                    val parsed = withContext(Dispatchers.Default) { SubscriptionPayload.classify(fetched.body) }
                     applyBody(
-                        SubscriptionPayload.classify(fetched.body),
+                        parsed,
                         source = url,
                         usage = fetched.usage,
                         fetched = fetched,
@@ -504,7 +515,7 @@ class VeilState(
     fun duplicateToManual(server: ProxyConfig) {
         val copy = server.copy(id = newId(), source = null, name = server.name + tr(" (копия)", " (copy)"))
         servers = servers + copy
-        container.store.save(servers)
+        saveServersAsync(servers)
         showBulletin(tr("Копия добавлена во «Вручную»", "Copy added to Manual"), BulletinKind.SUCCESS)
     }
 
@@ -529,7 +540,7 @@ class VeilState(
 
     fun replaceServer(node: ProxyConfig) {
         servers = servers.map { if (it.id == node.id) node else it }
-        container.store.save(servers)
+        saveServersAsync(servers)
     }
 
     val isTv: Boolean = container.transfer.isTelevision
@@ -636,8 +647,9 @@ class VeilState(
                 ensureActive()
                 result
                     .onSuccess { fetched ->
+                        val parsed = withContext(Dispatchers.Default) { SubscriptionPayload.classify(fetched.body) }
                         applyBody(
-                            SubscriptionPayload.classify(fetched.body),
+                            parsed,
                             source = url,
                             replaceSource = true,
                             usage = fetched.usage,
@@ -679,7 +691,7 @@ class VeilState(
         saveSettings(settings.copy(groups = settings.groups.filterNot { it.source == url }))
         servers = servers.filterNot { it.source == url }
         subscriptions = subscriptions.filterNot { it.url == url }
-        container.store.save(servers)
+        saveServersAsync(servers)
         container.store.saveSubscriptions(subscriptions)
         if (servers.none { it.id == selectedId } && activeGroup?.representative(servers) == null) {
             selectedId = servers.firstOrNull { !it.isPlaceholder }?.id ?: servers.firstOrNull()?.id
@@ -713,7 +725,7 @@ class VeilState(
         val added = next.count { it.id !in previousIds }
 
         servers = next
-        container.store.save(next)
+        saveServersAsync(next)
         if (body.format == SubscriptionPayload.Format.MIHOMO || (replaceSource && source != null)) {
             saveSettings(settings.copy(groups = dev.local.veil.core.mergeImportedGroups(
                 settings.groups, body.groups, source, body.nodes, next,
@@ -872,7 +884,7 @@ class VeilState(
 
     fun removeServer(id: String) {
         servers = servers.filterNot { it.id == id }
-        container.store.save(servers)
+        saveServersAsync(servers)
         if (selectedId == id) {
             selectedId = servers.firstOrNull()?.id
             container.store.saveSelectedId(selectedId)
