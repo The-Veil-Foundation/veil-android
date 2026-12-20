@@ -89,30 +89,34 @@ internal fun DnsPage(state: VeilState, modifier: Modifier, onBack: () -> Unit) {
         SettingsGroup(
             title = tr("Серверы", "Servers"),
             icon = AppIcons.Server,
-            rows = dns.servers.map { entry ->
-                {
+            rows = buildList<@Composable () -> Unit> {
+                dns.servers.forEach { entry ->
+                    add {
+                        SegmentAction(
+                            title = entry.tag,
+                            subtitle = listOf(dnsKindTitle(entry.kind), entry.server)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · "),
+                            onClick = { editing = entry },
+                        )
+                    }
+                }
+                add {
                     SegmentAction(
-                        title = entry.tag,
-                        subtitle = listOf(dnsKindTitle(entry.kind), entry.server)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" · "),
-                        onClick = { editing = entry },
+                        title = tr("Добавить сервер", "Add server"),
+                        icon = AppIcons.Add,
+                        onClick = { creating = true },
                     )
                 }
             },
         )
 
-        Spacer(Modifier.height(8.dp))
-        AddButton(text = tr("Добавить сервер", "Add server")) { creating = true }
-
         SettingsGroup(
             title = tr("Правила DNS", "DNS rules"),
             icon = AppIcons.Filter,
-            rows = if (dns.rules.isEmpty()) {
-                listOf({ SegmentInfo(tr("Правил нет", "No rules"), "") })
-            } else {
-                dns.rules.map { rule ->
-                    {
+            rows = buildList<@Composable () -> Unit> {
+                dns.rules.forEach { rule ->
+                    add {
                         SegmentAction(
                             title = rule.name.ifBlank { rule.domains.firstOrNull() ?: tr("Без имени", "Untitled") },
                             subtitle = listOf(
@@ -124,10 +128,15 @@ internal fun DnsPage(state: VeilState, modifier: Modifier, onBack: () -> Unit) {
                         )
                     }
                 }
+                add {
+                    SegmentAction(
+                        title = tr("Добавить DNS-правило", "Add DNS rule"),
+                        icon = AppIcons.Add,
+                        onClick = { creatingRule = true },
+                    )
+                }
             },
         )
-        Spacer(Modifier.height(8.dp))
-        AddButton(text = tr("Добавить DNS-правило", "Add DNS rule")) { creatingRule = true }
         Spacer(Modifier.height(20.dp))
     }
 
@@ -221,34 +230,48 @@ private fun DnsServerDialog(
             title = tr("Тип", "Type"),
             options = DnsServerKind.entries.map { dnsKindTitle(it) to (kind == it) },
         ) { index -> kind = DnsServerKind.entries[index] }
-        OutlinedTextField(
-            colors = veilFieldColors(),
-            value = server,
-            onValueChange = { server = it },
-            label = { Text(tr("Адрес", "Address")) },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (kind != DnsServerKind.LOCAL) {
             OutlinedTextField(
                 colors = veilFieldColors(),
-                value = port,
-                onValueChange = { port = it.filter(Char::isDigit).take(5) },
-                label = { Text(tr("Порт", "Port")) },
+                value = server,
+                onValueChange = { server = it },
+                label = { Text(tr("Адрес", "Address")) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
-                colors = veilFieldColors(),
-                value = path,
-                onValueChange = { path = it },
-                label = { Text(tr("Путь DoH", "DoH path")) },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1.4f),
-            )
+            if (kind == DnsServerKind.HTTPS || kind == DnsServerKind.H3) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        colors = veilFieldColors(),
+                        value = port,
+                        onValueChange = { port = it.filter(Char::isDigit).take(5) },
+                        label = { Text(tr("Порт", "Port")) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        colors = veilFieldColors(),
+                        value = path,
+                        onValueChange = { path = it },
+                        label = { Text(tr("Путь DoH", "DoH path")) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1.4f),
+                    )
+                }
+            } else {
+                OutlinedTextField(
+                    colors = veilFieldColors(),
+                    value = port,
+                    onValueChange = { port = it.filter(Char::isDigit).take(5) },
+                    label = { Text(tr("Порт (необязательно)", "Port (optional)")) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }

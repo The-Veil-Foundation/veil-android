@@ -82,18 +82,28 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
     LaunchedEffect(status.mode) { if (status.mode != SharingMode.OFF) mode = status.mode }
 
     Column(
-        modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        val scheme = MaterialTheme.colorScheme
         Surface(
-            shape = RoundedCornerShape(32.dp),
-            color = if (status.active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+            shape = RoundedCornerShape(32.dp, 32.dp, 12.dp, 12.dp),
+            color = if (status.active) scheme.primaryContainer else scheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    AccentIcon(AppIcons.Wifi, if (status.active) Accent.SECONDARY else Accent.PRIMARY, 64.dp)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            if (experimental) "Shizuku" else "HTTP / SOCKS5",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (status.active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        )
                         Text(
                             when {
                                 status.busy -> tr("Подготовка…", "Setting up…")
@@ -101,24 +111,22 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                                 else -> tr("Раздача выключена", "Sharing is off")
                             },
                             style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            if (experimental) "Shizuku · " + tr("экспериментально", "experimental") else "HTTP / SOCKS5",
+                            when {
+                                status.message.isNotBlank() -> status.message
+                                status.active -> tr("Устройства идут через VPN", "Devices route through VPN")
+                                vpnConnected -> tr("VPN подключён · можно запускать", "VPN connected · ready to start")
+                                else -> tr("Сначала подключите VPN", "Connect VPN first")
+                            },
                             style = MaterialTheme.typography.bodyMedium,
+                            color = if (status.active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                         )
                     }
+                    AccentIcon(AppIcons.Wifi, if (status.active) Accent.SECONDARY else Accent.PRIMARY, 60.dp)
                 }
                 if (status.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (status.message.isNotBlank()) {
-                    Text(status.message, style = MaterialTheme.typography.bodyMedium)
-                } else if (!status.active) {
-                    Text(
-                        if (vpnConnected) tr("VPN подключён · можно запускать", "VPN connected · ready to start")
-                        else tr("Сначала подключите VPN", "Connect VPN first"),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
                 ExpressiveActionButton(
                     onClick = {
                         when {
@@ -150,116 +158,179 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
             enabled = { !locked && (it == 1 || sharing.shizukuSupported) },
             onSelect = { mode = if (it == 0) SharingMode.SHIZUKU else SharingMode.PROXY },
         ) { i ->
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                AppIcon(if (i == 0) AppIcons.Bolt else AppIcons.Global)
-                Text(if (i == 0) "Shizuku" else tr("Прокси", "Proxy"), style = MaterialTheme.typography.titleMedium)
-                Text(if (i == 0) "Android 13+" else "Android 7+", style = MaterialTheme.typography.labelMedium)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AppIcon(if (i == 0) AppIcons.Bolt else AppIcons.Global, modifier = Modifier.size(18.dp))
+                Column {
+                    Text(if (i == 0) "Shizuku" else tr("Прокси", "Proxy"), style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        if (i == 0) "Android 13+" else "Android 7+",
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
             }
         }
 
         if (experimental) {
-            Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Shizuku", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        IconButton(onClick = sharing::refreshShizuku) {
-                            AppIcon(AppIcons.Refresh, contentDescription = tr("Обновить статус", "Refresh status"))
-                        }
+            SettingsGroup(
+                title = "Shizuku",
+                icon = AppIcons.Bolt,
+                rows = buildList {
+                    add {
+                        SharingReadinessRow(
+                            AppIcons.Power,
+                            tr("Сервис", "Service"),
+                            if (shizuku.running) {
+                                if (shizuku.root) tr("Запущен · root", "Running · root")
+                                else tr("Запущен · ADB", "Running · ADB")
+                            } else {
+                                tr("Не запущен", "Not running")
+                            },
+                            shizuku.running,
+                        )
                     }
-                    SharingReadinessRow(
-                        AppIcons.Power,
-                        tr("Сервис", "Service"),
-                        if (shizuku.running) tr("Запущен", "Running") else tr("Не запущен", "Not running"),
-                        shizuku.running,
-                    )
-                    SharingReadinessRow(
-                        AppIcons.ShieldCheck,
-                        tr("Доступ Veil", "Veil access"),
-                        if (shizuku.authorized) tr("Разрешён", "Granted") else tr("Не разрешён", "Not granted"),
-                        shizuku.authorized,
-                    )
-                    if (shizuku.running) {
-                        Text(
-                            if (shizuku.root) tr("Запущен через root", "Started with root") else tr("Запущен через ADB", "Started with ADB"),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    add {
+                        SharingReadinessRow(
+                            AppIcons.ShieldCheck,
+                            tr("Доступ Veil", "Veil access"),
+                            if (shizuku.authorized) tr("Разрешён", "Granted") else tr("Не разрешён", "Not granted"),
+                            shizuku.authorized,
+                        )
+                    }
+                    add {
+                        SegmentAction(
+                            title = tr("Обновить статус", "Refresh status"),
+                            icon = AppIcons.Refresh,
+                            onClick = sharing::refreshShizuku,
                         )
                     }
                     if (!shizuku.running) {
-                        Text(
-                            tr("Запустите Shizuku через USB ADB, беспроводную отладку или root. Wi-Fi для запуска через USB не нужен.",
-                                "Start Shizuku with USB ADB, wireless debugging or root. USB startup does not require Wi-Fi."),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        FilledTonalButton(onClick = sharing::openShizuku, enabled = !status.busy, modifier = Modifier.fillMaxWidth()) {
-                            AppIcon(AppIcons.Bolt, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(tr("Открыть Shizuku", "Open Shizuku"))
+                        add {
+                            SegmentAction(
+                                title = tr("Открыть Shizuku", "Open Shizuku"),
+                                subtitle = tr("Запустите через USB ADB, Wi-Fi отладку или root", "Start via USB ADB, wireless debugging or root"),
+                                icon = AppIcons.Bolt,
+                                enabled = !status.busy,
+                                onClick = sharing::openShizuku,
+                            )
                         }
                     } else if (!shizuku.authorized) {
-                        FilledTonalButton(onClick = sharing::authorizeShizuku, enabled = !status.busy, modifier = Modifier.fillMaxWidth()) {
-                            AppIcon(AppIcons.ShieldCheck, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(tr("Разрешить доступ Veil", "Grant Veil access"))
+                        add {
+                            SegmentAction(
+                                title = tr("Разрешить доступ Veil", "Grant Veil access"),
+                                icon = AppIcons.ShieldCheck,
+                                enabled = !status.busy,
+                                onClick = sharing::authorizeShizuku,
+                            )
                         }
                     }
-                }
-            }
+                },
+            )
             SharingNotice(
                 tr("Экспериментальный режим", "Experimental mode"),
-                tr("Android может кратковременно пустить трафик мимо VPN. При потере Shizuku проверьте и выключите точку доступа вручную.",
-                    "Android may briefly route traffic outside VPN. If Shizuku is lost, check and turn off the hotspot manually."),
+                tr("Android может кратковременно пустить трафик мимо VPN. При потере Shizuku выключите точку доступа вручную.",
+                    "Android may briefly route traffic outside VPN. If Shizuku is lost, turn off the hotspot manually."),
             )
         } else {
-            Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tr("Адрес телефона", "Phone address"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+            SettingsGroup(
+                title = tr("Адрес телефона", "Phone address"),
+                icon = AppIcons.Wifi,
+                rows = buildList {
                     if (addresses.isEmpty()) {
-                        Text(tr("Включите точку доступа, чтобы появился локальный адрес.", "Enable the hotspot to get a local address."), style = MaterialTheme.typography.bodySmall)
-                    }
-                    addresses.forEach { candidate ->
-                        Surface(
-                            onClick = { address = candidate },
-                            enabled = !locked,
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (address == candidate) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(candidate, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                                if (address == candidate) AppIcon(AppIcons.Check, modifier = Modifier.size(20.dp))
+                        add {
+                            Text(
+                                tr("Включите точку доступа, чтобы появился локальный адрес.", "Enable the hotspot to get a local address."),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            )
+                        }
+                    } else {
+                        addresses.forEach { candidate ->
+                            add {
+                                val chosen = address == candidate
+                                Surface(
+                                    onClick = { address = candidate },
+                                    enabled = !locked,
+                                    color = if (chosen) scheme.primaryContainer else scheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            candidate,
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (chosen) scheme.onPrimaryContainer else scheme.onSurface,
+                                        )
+                                        if (chosen) {
+                                            AppIcon(AppIcons.Check, modifier = Modifier.size(20.dp), tint = scheme.primary)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                    TextButton(onClick = sharing::openHotspotSettings, enabled = !status.busy) {
-                        AppIcon(AppIcons.Wifi, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(tr("Настройки точки доступа", "Hotspot settings"))
+                    add {
+                        SegmentAction(
+                            title = tr("Настройки точки доступа", "Hotspot settings"),
+                            icon = AppIcons.Settings,
+                            enabled = !status.busy,
+                            onClick = sharing::openHotspotSettings,
+                        )
                     }
-                }
-            }
+                },
+            )
             if (status.active && status.mode == SharingMode.PROXY) {
-                Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(tr("Подключение устройств", "Connect your devices"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-                        Text("HTTP / SOCKS5 · ${status.host}:${status.port}", style = MaterialTheme.typography.bodyLarge)
-                        Text(tr("Логин", "Username") + ": ${status.username}")
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(tr("Пароль", "Password") + ": " + if (revealPassword) status.password else "••••••••", modifier = Modifier.weight(1f))
-                            IconButton(onClick = { revealPassword = !revealPassword }) {
-                                AppIcon(if (revealPassword) AppIcons.EyeOff else AppIcons.Eye,
-                                    contentDescription = if (revealPassword) tr("Скрыть пароль", "Hide password") else tr("Показать пароль", "Show password"))
+                SettingsGroup(
+                    title = tr("Подключение устройств", "Connect your devices"),
+                    icon = AppIcons.Global,
+                    rows = listOf(
+                        { SegmentInfo(tr("Протокол", "Protocol"), "HTTP / SOCKS5") },
+                        { SegmentInfo(tr("Адрес", "Address"), "${status.host}:${status.port}") },
+                        { SegmentInfo(tr("Логин", "Username"), status.username) },
+                        {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    tr("Пароль", "Password"),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = scheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    if (revealPassword) status.password else "••••••••",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                IconButton(onClick = { revealPassword = !revealPassword }) {
+                                    AppIcon(
+                                        if (revealPassword) AppIcons.EyeOff else AppIcons.Eye,
+                                        contentDescription = if (revealPassword) tr("Скрыть пароль", "Hide password") else tr("Показать пароль", "Show password"),
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
                             }
-                        }
-                        FilledTonalButton(onClick = {
-                            clipboard.setText(AnnotatedString("HTTP / SOCKS5: ${status.host}:${status.port}\n${status.username}\n${status.password}"))
-                            state.showBulletin(tr("Параметры прокси скопированы", "Proxy details copied"))
-                        }, modifier = Modifier.fillMaxWidth()) {
-                            AppIcon(AppIcons.Copy, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
-                            Text(tr("Скопировать параметры", "Copy connection details"))
-                        }
-                    }
-                }
+                        },
+                        {
+                            SegmentAction(
+                                title = tr("Скопировать параметры", "Copy connection details"),
+                                icon = AppIcons.Copy,
+                                onClick = {
+                                    clipboard.setText(AnnotatedString("HTTP / SOCKS5: ${status.host}:${status.port}\n${status.username}\n${status.password}"))
+                                    state.showBulletin(tr("Параметры прокси скопированы", "Proxy details copied"))
+                                },
+                            )
+                        },
+                    ),
+                )
             }
             SharingNotice(
                 tr("Нужна настройка на устройствах", "Client setup required"),
@@ -268,57 +339,93 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
             )
         }
 
-        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-            Column(if (reduced) Modifier else Modifier.animateContentSize()) {
-                TextButton(onClick = { details = !details }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
-                    AppIcon(AppIcons.Info, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(tr("Как это работает", "How it works"), modifier = Modifier.weight(1f))
-                    AppIcon(if (details) AppIcons.ChevronUp else AppIcons.ChevronDown)
-                }
-                if (details) {
-                    Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            if (experimental) tr(
-                                "Перед запуском выключите обычную точку доступа. Veil подготовит туннель и включит её сам. На подключённых устройствах прокси настраивать не нужно. Работа зависит от прошивки.",
-                                "Turn off the existing hotspot first. Veil prepares the tunnel and starts it for you. Connected devices need no proxy configuration. Support depends on the firmware.",
-                            ) else tr(
-                                "Включите точку доступа Android и выберите её IP. На клиенте задайте HTTP или SOCKS5, порт, логин и пароль из карточки подключения. Не все системные настройки Wi-Fi поддерживают пароль прокси.",
-                                "Enable the Android hotspot and select its IP. Enter HTTP or SOCKS5, port, username and password on the client. Some system Wi-Fi proxy settings do not support authentication.",
-                            ), style = MaterialTheme.typography.bodySmall,
-                        )
-                        Text(tr("Раздача использует выбранный VPN-сервер и ваши правила маршрутизации, включая прямые подключения.",
-                            "Sharing uses the selected VPN server and your routing rules, including direct connections."), style = MaterialTheme.typography.bodySmall)
-                        Text(tr("Отключение, пауза или смена VPN-сервера останавливает раздачу. После этого включите её снова.",
-                            "Disconnecting, pausing or changing the VPN server stops sharing. Start sharing again afterwards."), style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(4.dp))
+        SegmentedGroup(
+            rows = listOf {
+                Column(if (reduced) Modifier else Modifier.animateContentSize()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            onClick = { details = !details },
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        ) {
+                            AppIcon(AppIcons.Info, modifier = Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                tr("Как это работает", "How it works"),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = scheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            AppIcon(
+                                if (details) AppIcons.ChevronUp else AppIcons.ChevronDown,
+                                tint = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (details) {
+                        Column(
+                            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                if (experimental) tr(
+                                    "Перед запуском выключите обычную точку доступа. Veil подготовит туннель и включит её сам. На подключённых устройствах прокси настраивать не нужно. Работа зависит от прошивки.",
+                                    "Turn off the existing hotspot first. Veil prepares the tunnel and starts it for you. Connected devices need no proxy configuration. Support depends on the firmware.",
+                                ) else tr(
+                                    "Включите точку доступа Android и выберите её IP. На клиенте задайте HTTP или SOCKS5, порт, логин и пароль из карточки подключения.",
+                                    "Enable the Android hotspot and select its IP. Enter HTTP or SOCKS5, port, username and password on the client.",
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                            Text(
+                                tr("Раздача использует выбранный VPN-сервер и ваши правила маршрутизации. Отключение или смена сервера останавливает раздачу.",
+                                    "Sharing uses the selected VPN server and routing rules. Disconnecting or switching servers stops sharing."),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
+            },
+        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SharingReadinessRow(icon: ImageVector, title: String, value: String, ready: Boolean) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         AppIcon(icon, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        AppIcon(if (ready) AppIcons.Check else AppIcons.Close, modifier = Modifier.size(16.dp),
-            tint = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.labelMedium)
+        AppIcon(
+            if (ready) AppIcons.Check else AppIcons.Close,
+            modifier = Modifier.size(16.dp),
+            tint = if (ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(value, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
     }
 }
 
 @Composable
 private fun SharingNotice(title: String, text: String) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.errorContainer.copy(alpha = .45f)) {
-        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+    ) {
+        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             AppIcon(AppIcons.Danger, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
-                Text(text, style = MaterialTheme.typography.bodySmall)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

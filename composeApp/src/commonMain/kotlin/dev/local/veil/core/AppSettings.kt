@@ -86,6 +86,15 @@ enum class SplitMode {
 }
 
 @Serializable
+enum class ListGrouping {
+    SUBSCRIPTION,
+    TAG,
+    COUNTRY,
+    PROTOCOL,
+    NONE,
+}
+
+@Serializable
 data class AppSettings(
 
     val settingsVersion: Int = 1,
@@ -132,6 +141,7 @@ data class AppSettings(
     val dockActiveLabelOnly: Boolean = true,
     val swipeTabs: Boolean = true,
     val animateTabTransitions: Boolean = true,
+    val listGrouping: ListGrouping = ListGrouping.SUBSCRIPTION,
 
     val pitchBlack: Boolean = false,
 

@@ -292,7 +292,7 @@ private fun Detection(kind: AddInput.Kind, pairing: Boolean) {
             Line(AppIcons.Check, "$label · ${kind.body.format.label}", scheme.primary)
         }
         kind is AddInput.Kind.Invalid -> Line(AppIcons.Danger, tr("Не похоже на ссылку или адрес подписки", "Not a link or subscription URL"), scheme.error)
-        else -> Line(null, "vless · vmess · trojan · ss · hy2 · tuic · wireguard · https", scheme.onSurfaceVariant)
+        else -> Line(null, "vless · vmess · trojan · ss · hy2 · tuic · anytls · wireguard · socks · http · https", scheme.onSurfaceVariant)
     }
     AnimatedContent(
         targetState = line,

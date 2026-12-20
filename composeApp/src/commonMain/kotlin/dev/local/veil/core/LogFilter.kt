@@ -37,9 +37,33 @@ object LogFilter {
 
     private fun isAsciiLetter(ch: Char): Boolean = ch in 'A'..'Z' || ch in 'a'..'z'
 
+    fun withoutAnsi(text: String): String {
+        if ('\u001B' !in text) return text
+        val out = StringBuilder(text.length)
+        var i = 0
+        val length = text.length
+        while (i < length) {
+            val ch = text[i]
+            if (ch == '\u001B') {
+                i++
+                if (i < length && text[i] == '[') {
+                    i++
+                    while (i < length && text[i] !in '@'.code.toChar()..'~'.code.toChar()) {
+                        i++
+                    }
+                    if (i < length) i++
+                }
+                continue
+            }
+            out.append(ch)
+            i++
+        }
+        return out.toString()
+    }
+
     fun parse(text: String): List<LogLine> {
         if (text.isEmpty()) return emptyList()
-        val trimmed = text.trimEnd('\n')
+        val trimmed = withoutAnsi(text).trimEnd('\n')
         var inherited: LogSeverity? = null
         val result = ArrayList<LogLine>()
         var start = 0
