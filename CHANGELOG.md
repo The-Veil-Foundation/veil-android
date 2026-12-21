@@ -5,6 +5,16 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.4.4] — 2026-12-21
+
+### Русский
+
+- **F-Droid**: из universal APK убрана лишняя архитектура `x86` (от `androidx.graphics.path`, без `librynet.so`), чтобы все ABI внутри APK содержали одинаковый набор библиотек.
+
+### English
+
+- **F-Droid**: excluded the stray `x86` ABI (pulled in by `androidx.graphics.path` without `librynet.so`) from universal APKs so every ABI ships the same set of native libraries.
+
 ## [0.4.3] — 2026-12-20
 
 ### Русский
