@@ -76,7 +76,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: composeApp/build/generated/veilJniLibs
-          key: veil-core-repro-${{ steps.core.outputs.sha }}-${{ hashFiles('Scripts/build-veil-core-repro.sh') }}-rust-1.95.0-ndk-30.0.16248370
+          key: veil-core-repro-${{ steps.core.outputs.sha }}-${{ hashFiles('rust-toolchain.toml', 'Scripts/build-veil-core-repro.sh') }}-ndk-30.0.16248370
 
       - name: Extract the changelog section
         env:
@@ -121,9 +121,9 @@ jobs:
           NDK="$ANDROID_HOME/ndk/30.0.16248370"
           { yes || true; } | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;30.0.16248370" > /dev/null
           echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.95.0 --profile minimal
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
           export PATH="$HOME/.cargo/bin:$PATH"
-          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          rustup show active-toolchain
           pushd veil-core && cargo fetch --locked && popd
           ANDROID_NDK_HOME="$NDK" bash Scripts/build-veil-core-repro.sh veil-core composeApp/build/generated/veilJniLibs armeabi-v7a,arm64-v8a,x86_64
 

@@ -5,6 +5,16 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.4.5] — 2026-12-21
+
+### Русский
+
+- **F-Droid**: добавлен `rust-toolchain.toml` (Rust `1.95.0` и Android-таргеты), чтобы CI и F-Droid автоматически ставили нужный тулчейн через `rustup show active-toolchain`.
+
+### English
+
+- **F-Droid**: added `rust-toolchain.toml` (Rust `1.95.0` and Android targets) so CI and F-Droid install the exact toolchain automatically via `rustup show active-toolchain`.
+
 ## [0.4.4] — 2026-12-21
 
 ### Русский
