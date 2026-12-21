@@ -24,7 +24,6 @@ import dev.local.veil.core.SpeedtestServer
 import dev.local.veil.core.Subscription
 import dev.local.veil.core.TunnelOptions
 import dev.local.veil.core.buildCoreTuneJson
-import dev.local.veil.core.collectBootstrapHostnames
 import dev.local.veil.core.coreInput
 import dev.local.veil.core.parseCoreRulesText
 import dev.local.veil.core.parseSmartRulesJson
@@ -112,9 +111,6 @@ class AndroidVpnController(
         runCatching {
             val config = tunnelConfig.build(server, options)
             if (!options.proxyOnly && !ensurePermission()) error("Разрешение на VPN не выдано")
-            val bootstrap = withContext(Dispatchers.IO) {
-                VeilCore.bootstrapHosts(collectBootstrapHostnames(server, options), options.serverDns)
-            }
 
             val settings = settingsStore.load()
             VeilVpnService.start(
@@ -128,7 +124,7 @@ class AndroidVpnController(
                 splitMode = settings.splitMode,
                 splitPackages = settings.splitPackages,
                 liveNotification = settings.liveNotification,
-                bootstrapHostsJson = bootstrap,
+                bootstrapHostsJson = "{}",
             )
         }
 
@@ -354,9 +350,6 @@ class AndroidVpnController(
     override suspend fun reconnect(server: ProxyConfig, options: TunnelOptions): Result<Unit> =
         runCatching {
             val config = tunnelConfig.build(server, options)
-            val bootstrap = withContext(Dispatchers.IO) {
-                VeilCore.bootstrapHosts(collectBootstrapHostnames(server, options), options.serverDns)
-            }
 
             if (_status.value.let { it.isConnected || it.isPaused }) {
                 val settings = settingsStore.load()
@@ -369,7 +362,7 @@ class AndroidVpnController(
                     options = options,
                     splitMode = settings.splitMode,
                     splitPackages = settings.splitPackages,
-                    bootstrapHostsJson = bootstrap,
+                    bootstrapHostsJson = "{}",
                 )
             } else {
                 if (!options.proxyOnly && !ensurePermission()) error("Разрешение на VPN не выдано")
@@ -385,7 +378,7 @@ class AndroidVpnController(
                     splitMode = settings.splitMode,
                     splitPackages = settings.splitPackages,
                     liveNotification = settings.liveNotification,
-                    bootstrapHostsJson = bootstrap,
+                    bootstrapHostsJson = "{}",
                 )
             }
         }

@@ -572,46 +572,49 @@ class VeilVpnService : VpnService() {
             return
         }
 
-        try {
-            if (tun != null || VeilCore.isRunning) {
-                stopCore()
-                tun?.close()
-                tun = null
-            }
-            session.reset()
-            params = tunnelParams
+        profileJob?.cancel()
+        profileJob = serviceScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    if (tun != null || VeilCore.isRunning) {
+                        stopCore()
+                        tun?.close()
+                        tun = null
+                    }
+                    session.reset()
+                    params = tunnelParams
 
-            if (!tunnelParams.proxyOnly) {
-                val fd = openTun(tunnelParams)
-                if (fd == null) {
-                    fail("Система не выдала TUN — нет разрешения VPN")
-                    return
+                    if (!tunnelParams.proxyOnly) {
+                        val fd = openTun(tunnelParams)
+                            ?: error("Система не выдала TUN — нет разрешения VPN")
+                        tun = fd
+                    }
+
+                    startCore(configJson)
+                        .getOrElse {
+                            error("veil-core не запустился: ${it.message}")
+                        }
                 }
-                tun = fd
+
+                activeServerName = serverName
+                lastConfig = configJson
+                lastLiveNotification = liveNotification
+                paused = false
+                publish(
+                    VpnStatus(
+                        phase = VpnPhase.CONNECTED,
+                        serverName = serverName,
+                        coreVersion = VeilCore.version,
+                        connectedSince = session.since,
+                        proxyEndpoint = tunnelParams.proxyEndpoint,
+                    ),
+                )
+                notifyState()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Throwable) {
+                fail(e.message ?: "Ошибка запуска ядра")
             }
-
-            startCore(configJson)
-                .getOrElse {
-                    fail("veil-core не запустился: ${it.message}")
-                    return
-                }
-
-            activeServerName = serverName
-            lastConfig = configJson
-            lastLiveNotification = liveNotification
-            paused = false
-            publish(
-                VpnStatus(
-                    phase = VpnPhase.CONNECTED,
-                    serverName = serverName,
-                    coreVersion = VeilCore.version,
-                    connectedSince = session.since,
-                    proxyEndpoint = tunnelParams.proxyEndpoint,
-                ),
-            )
-            notifyState()
-        } catch (e: Throwable) {
-            fail(e.message ?: "Ошибка запуска ядра")
         }
     }
 

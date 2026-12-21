@@ -17,7 +17,28 @@ object SubscriptionPayload {
         XRAY_CONFIGS("Xray config"),
         WIREGUARD_CONF("WireGuard profile"),
         MIHOMO("Mihomo YAML"),
-        UNKNOWN("Unrecognised"),
+        UNKNOWN("Unrecognised");
+
+        val isFullConfig: Boolean
+            get() = this == XRAY_CONFIGS || this == MIHOMO
+    }
+
+    const val HAPP_USER_AGENT = "Happ/3.0.0"
+
+    suspend fun <T> fetchWithHappFallback(
+        bodyOf: (T) -> String,
+        preferred: suspend () -> Result<T>,
+        fallback: suspend () -> Result<T>,
+    ): Result<T> {
+        val happ = preferred()
+        val value = happ.getOrNull()
+        if (value != null) {
+            val parsed = classify(bodyOf(value))
+            if (parsed is Body.Ok && parsed.format.isFullConfig && parsed.nodes.isNotEmpty()) {
+                return happ
+            }
+        }
+        return fallback()
     }
 
     sealed interface Body {

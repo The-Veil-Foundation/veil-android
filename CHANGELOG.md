@@ -5,6 +5,20 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.4.6] — 2026-12-21
+
+### Русский
+
+- **Быстрое подключение**: убран блокирующий вызов `VeilCore.bootstrapHosts(...)` до старта VPN-сервиса (`AndroidContainer`, `SavedVpnProfile`), а запуск туннеля и ядра (`openTun` / `startCore`) вынесен с главного потока на `Dispatchers.IO`.
+- **Автозапрос подписок**: если пользователь не задал свой `User-Agent`, подписка сначала запрашивается с `Happ/3.0.0`; если ответ содержит полный конфиг с нодами — используется он, иначе выполняется откат на `Veil/<version>`.
+- **UI**: исправлено подрезание левой ножки буквы «П» в подписи «Подключить» на карточке статуса (добавлены внутренние отступы и уменьшен радиус клипа).
+
+### English
+
+- **Faster connection**: removed the blocking `VeilCore.bootstrapHosts(...)` call before starting the VPN service (`AndroidContainer`, `SavedVpnProfile`), and moved `openTun` / `startCore` off the main thread onto `Dispatchers.IO`.
+- **Automatic subscription fetch**: when no custom `User-Agent` is set, subscriptions now probe with `Happ/3.0.0` first and use the response when it contains a full config with nodes, falling back to `Veil/<version>` otherwise.
+- **UI**: fixed clipping on the left stroke of the "П" in "Подключить" on the status card by adding inner padding and reducing the click clip corner radius.
+
 ## [0.4.5] — 2026-12-21
 
 ### Русский
