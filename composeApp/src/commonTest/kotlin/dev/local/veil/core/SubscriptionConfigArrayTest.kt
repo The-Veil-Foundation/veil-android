@@ -195,4 +195,36 @@ class SubscriptionConfigArrayTest {
         assertTrue(system["statsOutboundUplink"]!!.jsonPrimitive.content.toBoolean())
         assertTrue(system["statsOutboundDownlink"]!!.jsonPrimitive.content.toBoolean())
     }
+
+    @Test
+    fun `fetchWithHappFallback prefers full config from Happ and falls back otherwise`() {
+        kotlinx.coroutines.runBlocking {
+            var fallbackCalled = false
+            val full = SubscriptionPayload.fetchWithHappFallback(
+                bodyOf = { it },
+                preferred = { Result.success(body) },
+                fallback = {
+                    fallbackCalled = true
+                    Result.success("vless://11111111-2222-3333-4444-555555555555@1.2.3.4:443?type=tcp#NL")
+                },
+            )
+            assertTrue(full.isSuccess)
+            assertEquals(false, fallbackCalled)
+
+            val linksFallback = "vless://11111111-2222-3333-4444-555555555555@1.2.3.4:443?type=tcp#Fallback"
+            val afterLinks = SubscriptionPayload.fetchWithHappFallback(
+                bodyOf = { it },
+                preferred = { Result.success("vless://11111111-2222-3333-4444-555555555555@1.2.3.4:443?type=tcp#Happ") },
+                fallback = { Result.success(linksFallback) },
+            )
+            assertEquals(linksFallback, afterLinks.getOrNull())
+
+            val afterError = SubscriptionPayload.fetchWithHappFallback(
+                bodyOf = { it },
+                preferred = { Result.failure(IllegalStateException("HTTP 403")) },
+                fallback = { Result.success(linksFallback) },
+            )
+            assertEquals(linksFallback, afterError.getOrNull())
+        }
+    }
 }

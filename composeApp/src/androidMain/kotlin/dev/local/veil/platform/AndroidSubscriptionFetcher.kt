@@ -41,7 +41,23 @@ class AndroidSubscriptionFetcher(context: Context) : SubscriptionFetcher {
         }
 
     override suspend fun fetch(url: String, userAgent: String?, hwid: String?): Result<SubscriptionFetch> = withContext(Dispatchers.IO) {
-        val agent = userAgent?.trim()?.takeIf { it.isNotEmpty() } ?: this@AndroidSubscriptionFetcher.userAgent
+        val explicit = userAgent?.trim()?.takeIf { it.isNotEmpty() }
+        val stored = prefs.getString(KEY_UA, null)?.trim()?.takeUnless {
+            it.isEmpty() || it in dev.local.veil.core.LEGACY_DEFAULT_USER_AGENTS
+        }
+        val override = explicit ?: stored
+        if (override != null) {
+            fetchOnce(url, override, hwid)
+        } else {
+            dev.local.veil.core.SubscriptionPayload.fetchWithHappFallback(
+                bodyOf = { it.body },
+                preferred = { fetchOnce(url, dev.local.veil.core.SubscriptionPayload.HAPP_USER_AGENT, hwid) },
+                fallback = { fetchOnce(url, dev.local.veil.AppVersion.USER_AGENT, hwid) },
+            )
+        }
+    }
+
+    private fun fetchOnce(url: String, agent: String, hwid: String?): Result<SubscriptionFetch> =
         runCatching {
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
@@ -77,7 +93,6 @@ class AndroidSubscriptionFetcher(context: Context) : SubscriptionFetcher {
                 connection.disconnect()
             }
         }
-    }
 
     private fun parseUsage(header: String?): SubscriptionUsage? {
         val raw = header?.takeIf { it.isNotBlank() } ?: return null

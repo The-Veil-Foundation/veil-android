@@ -197,13 +197,17 @@ fun StatusCard(
             }
             Row(
                 Modifier.fillMaxWidth().heightIn(min = if (small) 162.dp else 184.dp)
-                    .padding(start = if (small) 16.dp else 22.dp, end = if (small) 12.dp else 18.dp, top = 18.dp, bottom = 18.dp),
+                    .padding(start = if (small) 10.dp else 16.dp, end = if (small) 12.dp else 18.dp, top = 12.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(
-                    Modifier.weight(1f).then(if (connected || working) Modifier else
-                        Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onToggle)),
+                    Modifier.weight(1f)
+                        .then(
+                            if (connected || working) Modifier
+                            else Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onToggle),
+                        )
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Surface(
