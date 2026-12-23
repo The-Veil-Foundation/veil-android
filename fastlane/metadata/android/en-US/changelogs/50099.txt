@@ -1,0 +1,4 @@
+- Full Material 3 Expressive (MD3E) redesign with morphing shapes, spring motion, wavy progress indicators, and expressive buttons
+- Cleaner 4-tab navigation, dedicated first-run onboarding with URL/file/QR import, and compact subscription switcher
+- New Stats tab with 7-day traffic chart, packet loss counters & probe, and quick core logs
+- 7 color themes, 4 switchable app icons, Auto-reconnect, Random local port, and unified Spoofer & HWID settings

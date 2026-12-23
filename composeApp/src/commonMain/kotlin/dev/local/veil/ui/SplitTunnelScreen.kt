@@ -12,7 +12,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,8 +30,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.local.veil.core.SplitMode
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SplitTunnelScreen(
     state: VeilState,
@@ -124,10 +125,10 @@ fun SplitTunnelScreen(
                 trailingIcon = {
                     AnimatedVisibility(
                         visible = query.isNotEmpty(),
-                        enter = scaleIn(tween(180)) + fadeIn(),
-                        exit = scaleOut() + fadeOut(),
+                        enter = scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                        exit = scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
                     ) {
-                        IconButton(onClick = { query = "" }) {
+                        IconButton(onClick = { query = "" }, shapes = IconButtonDefaults.shapes()) {
                             AppIcon(AppIcons.Close, contentDescription = tr("Очистить", "Clear"))
                         }
                     }
@@ -148,18 +149,19 @@ fun SplitTunnelScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FilterChip(
+                ExpressiveToggleChip(
                     selected = showSystem,
                     onClick = { showSystem = !showSystem },
-                    label = { Text(tr("Системные", "System")) },
-                    shape = RoundedCornerShape(12.dp),
+                    label = tr("Системные", "System"),
                 )
+                val countSlide = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+                val countFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
                 AnimatedContent(
                     targetState = settings.splitPackages.size,
                     transitionSpec = {
                         val up = targetState > initialState
-                        (slideInVertically(tween(180)) { if (up) it else -it } + fadeIn()) togetherWith
-                            (slideOutVertically { if (up) -it else it } + fadeOut())
+                        (slideInVertically(countSlide) { if (up) it else -it } + fadeIn(countFade)) togetherWith
+                            (slideOutVertically(countSlide) { if (up) -it else it } + fadeOut(countFade))
                     },
                     modifier = Modifier.weight(1f),
                     label = "count",
@@ -172,8 +174,8 @@ fun SplitTunnelScreen(
                 }
                 AnimatedVisibility(
                     visible = settings.splitPackages.isNotEmpty(),
-                    enter = scaleIn(tween(180)) + fadeIn(),
-                    exit = scaleOut() + fadeOut(),
+                    enter = scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                    exit = scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
                 ) {
                     TextButton(onClick = state::clearSplitPackages) { Text(tr("Сбросить", "Reset")) }
                 }
@@ -286,26 +288,30 @@ private fun ModeSelector(selected: SplitMode, onSelect: (SplitMode) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun InfoCard(icon: ImageVector, text: String, warning: Boolean) {
     val container by animateColorAsState(
         if (warning) MaterialTheme.colorScheme.errorContainer
         else MaterialTheme.colorScheme.surfaceContainer,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "info-bg",
     )
     val content = if (warning) MaterialTheme.colorScheme.onErrorContainer
     else MaterialTheme.colorScheme.onSurfaceVariant
+    val infoSlide = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+    val infoFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = container,
         contentColor = content,
-        modifier = Modifier.animateContentSize(tween(180)),
+        modifier = Modifier.animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec()),
     ) {
         AnimatedContent(
             targetState = icon to text,
             transitionSpec = {
-                (slideInVertically(tween(180)) { it / 3 } + fadeIn()) togetherWith
-                    (slideOutVertically { -it / 3 } + fadeOut())
+                (slideInVertically(infoSlide) { it / 3 } + fadeIn(infoFade)) togetherWith
+                    (slideOutVertically(infoSlide) { -it / 3 } + fadeOut(infoFade))
             },
             label = "info",
         ) { (shownIcon, shownText) ->
@@ -321,6 +327,7 @@ private fun InfoCard(icon: ImageVector, text: String, warning: Boolean) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AppIcon(state: VeilState, packageName: String, label: String, selected: Boolean) {
     val icon by produceState<ImageBitmap?>(initialValue = state.cachedIcon(packageName), key1 = packageName) {
@@ -331,7 +338,7 @@ private fun AppIcon(state: VeilState, packageName: String, label: String, select
     val bitmap = icon
     val corner by animateDpAsState(
         if (selected) 23.dp else 16.dp,
-        tween(180),
+        MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "icon-r",
     )
     Box(
@@ -353,6 +360,7 @@ private fun AppIcon(state: VeilState, packageName: String, label: String, select
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun CheckBadge(checked: Boolean, enabled: Boolean) {
     val active = checked && enabled
@@ -360,6 +368,7 @@ private fun CheckBadge(checked: Boolean, enabled: Boolean) {
     val container by animateColorAsState(
         if (active) MaterialTheme.colorScheme.primary
         else MaterialTheme.colorScheme.outline.copy(alpha = 0.18f),
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "badge-bg",
     )
     Box(
@@ -371,8 +380,8 @@ private fun CheckBadge(checked: Boolean, enabled: Boolean) {
     ) {
         AnimatedVisibility(
             visible = checked,
-            enter = scaleIn(tween(180)) + fadeIn(),
-            exit = scaleOut() + fadeOut(),
+            enter = scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+            exit = scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
         ) {
             AppIcon(
                 AppIcons.Check,

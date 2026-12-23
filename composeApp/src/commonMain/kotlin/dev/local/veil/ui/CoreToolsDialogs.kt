@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -51,9 +50,9 @@ internal fun CoreToolsDialogs(state: VeilState) {
                         Text(phaseText, style = MaterialTheme.typography.bodyMedium)
                         val frac = progress?.fraction?.toFloat()?.coerceIn(0f, 1f)
                         if (frac != null && frac > 0f) {
-                            LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth())
+                            ExpressiveWavyProgress(progress = { frac }, modifier = Modifier.fillMaxWidth())
                         } else {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            ExpressiveWavyProgress(modifier = Modifier.fillMaxWidth())
                         }
                         progress?.server?.takeIf { it.name.isNotBlank() }?.let { srv ->
                             Text(
@@ -112,7 +111,7 @@ internal fun CoreToolsDialogs(state: VeilState) {
                     Text(state.displayName(server), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     if (tools.servicesLoading) {
                         Text(tr("Проверяем ChatGPT, Claude и Gemini…", "Checking ChatGPT, Claude and Gemini…"), style = MaterialTheme.typography.bodyMedium)
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        ExpressiveWavyProgress(modifier = Modifier.fillMaxWidth())
                     } else {
                         val map = tools.servicesResult.orEmpty()
                         if (map.isEmpty()) {
@@ -184,7 +183,7 @@ internal fun CoreToolsDialogs(state: VeilState) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (tools.resolveBusy) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        ExpressiveWavyProgress(modifier = Modifier.fillMaxWidth())
                     }
                     tools.resolveResult?.let { res ->
                         Text(res, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)

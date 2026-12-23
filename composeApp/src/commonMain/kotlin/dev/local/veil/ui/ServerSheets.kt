@@ -6,12 +6,13 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,7 +28,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -100,7 +104,7 @@ internal class SheetController(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ActionsSheet(
     icon: ImageVector,
@@ -169,15 +173,17 @@ private fun ActionsSheet(
         ) {
             SheetHeader(icon = icon, title = title, subtitle = subtitle)
 
+            val sheetSlide = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+            val sheetFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
             AnimatedContent(
                 targetState = page,
                 transitionSpec = {
                     if (targetState.ordinal > initialState.ordinal) {
-                        (slideInHorizontally(tween(180)) { it / 3 } + fadeIn(tween(180))) togetherWith
-                            (slideOutHorizontally(tween(180)) { -it / 3 } + fadeOut(tween(180)))
+                        (slideInHorizontally(sheetSlide) { it / 3 } + fadeIn(sheetFade)) togetherWith
+                            (slideOutHorizontally(sheetSlide) { -it / 3 } + fadeOut(sheetFade))
                     } else {
-                        (slideInHorizontally(tween(180)) { -it / 3 } + fadeIn(tween(180))) togetherWith
-                            (slideOutHorizontally(tween(180)) { it / 3 } + fadeOut(tween(180)))
+                        (slideInHorizontally(sheetSlide) { -it / 3 } + fadeIn(sheetFade)) togetherWith
+                            (slideOutHorizontally(sheetSlide) { it / 3 } + fadeOut(sheetFade))
                     }
                 },
                 label = "sheet-page",
@@ -214,8 +220,8 @@ private fun ActionsSheet(
                         }
                         AnimatedVisibility(
                             visible = confirming != null,
-                            enter = expandVertically(tween(180)) + fadeIn(),
-                            exit = shrinkVertically() + fadeOut(),
+                            enter = expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeIn(sheetFade),
+                            exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(sheetFade),
                         ) {
                             val pending = confirming
                             Surface(
@@ -232,11 +238,11 @@ private fun ActionsSheet(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(
                                             onClick = { pending?.onClick(); confirming = null },
+                                            shapes = ButtonDefaults.shapes(),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = MaterialTheme.colorScheme.error,
                                                 contentColor = MaterialTheme.colorScheme.onError,
                                             ),
-                                            shape = MaterialTheme.shapes.large,
                                         ) { Text(tr("Удалить", "Delete")) }
                                         TextButton(onClick = { confirming = null }) { Text(tr("Отмена", "Cancel")) }
                                     }
@@ -373,7 +379,6 @@ private fun ActionTile(
                 }
             } ?: Modifier)
             .tvFocusRing(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))
-            .staggerIn(seen, "tile-$index", index)
             .graphicsLayer { scaleX = scale; scaleY = scale },
     ) {
         Row(
@@ -402,31 +407,123 @@ private fun ActionTile(
 internal fun languageTitle(language: AppLanguage): String =
     if (language == AppLanguage.SYSTEM) tr("Системный", "System") else language.nativeLabel
 
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun LanguageActionsSheet(
     selectedLanguage: AppLanguage,
     onSelect: (AppLanguage) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ActionsSheet(
-        icon = AppIcons.Global,
-        title = tr("Язык", "Language"),
-        subtitle = tr("Язык интерфейса", "Interface language"),
-        qrText = null,
-        qrCaption = "",
-        onShareQr = null,
-        details = null,
-        buildActions = { sheet ->
-            AppLanguage.entries.map { language ->
-                SheetAction(
-                    icon = if (language == AppLanguage.SYSTEM) AppIcons.Devices else AppIcons.Global,
-                    title = languageTitle(language),
-                    selected = language == selectedLanguage,
-                ) { sheet.close { onSelect(language) } }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
+    val entries = remember { AppLanguage.entries }
+    var closing by remember { mutableStateOf(false) }
+
+    fun dismissSmooth(after: () -> Unit = {}) {
+        if (closing) return
+        closing = true
+        scope.launch {
+            try {
+                sheetState.hide()
+            } finally {
+                onDismiss()
+                after()
             }
-        },
-        onDismiss = onDismiss,
-    )
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!closing) onDismiss() },
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AccentIcon(AppIcons.Global, Accent.PRIMARY, size = 44.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        tr("Язык", "Language"),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        tr("Язык интерфейса", "Interface language"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = { dismissSmooth() }, shapes = IconButtonDefaults.shapes()) {
+                    AppIcon(AppIcons.Close, contentDescription = tr("Закрыть", "Close"), modifier = Modifier.size(20.dp))
+                }
+            }
+
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                entries.forEachIndexed { index, language ->
+                    val isSelected = language == selectedLanguage
+                    val top = if (index == 0) 26.dp else 6.dp
+                    val bottom = if (index == entries.lastIndex) 26.dp else 6.dp
+                    val shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+                    Surface(
+                        onClick = { dismissSmooth { onSelect(language) } },
+                        shape = shape,
+                        color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                        contentColor = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics {
+                                selected = isSelected
+                                role = Role.RadioButton
+                            },
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            AppIcon(
+                                if (language == AppLanguage.SYSTEM) AppIcons.Devices else AppIcons.Global,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                languageTitle(language),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (isSelected) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CachedMaterialShapes.Cookie9Sided)
+                                        .background(scheme.primary),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    AppIcon(AppIcons.Check, tint = scheme.onPrimary, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

@@ -164,11 +164,11 @@ private fun RoutingHome(
                         Text(progress?.let { "${it.file} · ${formatBytes(it.bytes)}" } ?: tr("Соединение…", "Connecting…"))
                         val total = progress?.total
                         if (progress != null && total != null) {
-                            androidx.compose.material3.LinearProgressIndicator(
+                            ExpressiveWavyProgress(
                                 progress = { (progress.bytes.toFloat() / total).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                        } else androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                        } else ExpressiveWavyProgress(Modifier.fillMaxWidth())
                     }
                     Text(
                         tr("GeoIP и GeoSite для геоправил veil-core. Изменения применяются к активному VPN автоматически.",

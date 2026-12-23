@@ -15,6 +15,8 @@ data class TunnelOptions(
     val chainServer: ProxyConfig? = null,
     val proxyOnly: Boolean = false,
     val proxyPort: Int = 10808,
+    val randomLocalPort: Boolean = false,
+    val autoReconnect: Boolean = true,
     val keepalive: Boolean = false,
     val balancerBackgroundProbes: Boolean = false,
     val proxyHosts: List<String> = emptyList(),

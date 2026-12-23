@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -104,15 +103,15 @@ internal fun NodeEditorDialog(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     kinds.forEach { option ->
-                        FilterChip(
+                        ExpressiveToggleChip(
                             selected = kind == option,
                             onClick = {
                                 kind = option
                                 text = NodeRepresentation.text(option, server)
                                 message = null
                             },
-                            label = { Text(kindTitle(option), maxLines = 1) },
-                            modifier = Modifier.tvFocusRing(RoundedCornerShape(8.dp)),
+                            label = kindTitle(option),
+                            modifier = Modifier.tvFocusRing(RoundedCornerShape(12.dp)),
                         )
                     }
                 }

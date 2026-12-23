@@ -1,6 +1,8 @@
 package dev.local.veil.platform
 
+import dev.local.veil.core.AppIconStyle
 import dev.local.veil.core.AppSettings
+import dev.local.veil.core.CoreLiveStats
 import dev.local.veil.core.GeoAssetSource
 import dev.local.veil.core.ImportedCoreRules
 import dev.local.veil.core.PingMode
@@ -12,6 +14,7 @@ import dev.local.veil.core.SpeedtestProgress
 import dev.local.veil.core.SpeedtestReport
 import dev.local.veil.core.Subscription
 import dev.local.veil.core.TunnelOptions
+import dev.local.veil.core.WeeklyStats
 import kotlinx.coroutines.flow.StateFlow
 
 enum class VpnPhase { DISCONNECTED, CONNECTING, CONNECTED, PAUSED, ERROR }
@@ -30,6 +33,8 @@ data class VpnStatus(
     val profileSubscriptionUrls: Set<String> = emptySet(),
     val serverFailing: Boolean = false,
     val proxyEndpoint: String? = null,
+    val reconnecting: Boolean = false,
+    val reconnectAttempt: Int = 0,
 ) {
     val isConnected: Boolean get() = phase == VpnPhase.CONNECTED
     val isPaused: Boolean get() = phase == VpnPhase.PAUSED
@@ -186,7 +191,17 @@ interface UpdateService {
     suspend fun download(release: AppRelease, onProgress: (Float) -> Unit): Result<String>
     suspend fun install(path: String): Result<UpdateInstallResult>
     fun openSource(): Unit
+    fun openUrl(url: String): Unit = Unit
 }
+
+interface StatsStore {
+    fun loadWeekly(): WeeklyStats = WeeklyStats()
+    fun recordDelta(downDelta: Long, upDelta: Long) {}
+    fun readLive(): CoreLiveStats? = null
+    fun clearWeekly() {}
+}
+
+object NoStatsStore : StatsStore
 
 interface AppContainer {
     val vpn: VpnController
@@ -205,6 +220,12 @@ interface AppContainer {
     val openNotificationSettings: (() -> Unit)? get() = null
 
     val transfer: TransferService get() = NoTransferService
+
+    val stats: StatsStore get() = NoStatsStore
+
+    val supportsAppIconSwitch: Boolean get() = false
+
+    fun applyAppIcon(style: AppIconStyle) {}
 
     suspend fun checkNodeConfig(node: ProxyConfig): Result<Unit>? = null
 

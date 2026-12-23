@@ -112,8 +112,8 @@ android {
         applicationId = "org.veil.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 40699
-        versionName = "0.4.6"
+        versionCode = 50099
+        versionName = "0.5.0"
         if (!providers.gradleProperty("abiSplits").isPresent) {
             ndk {
                 abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
@@ -158,6 +158,8 @@ android {
     buildTypes {
         val hasReleaseKeystore = !providers.environmentVariable("VEIL_KEYSTORE").orNull.isNullOrBlank()
         debug {
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appLabel"] = "Veil Dev"
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {
@@ -165,6 +167,7 @@ android {
             }
         }
         release {
+            manifestPlaceholders["appLabel"] = "Veil"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

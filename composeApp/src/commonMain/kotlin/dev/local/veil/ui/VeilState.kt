@@ -68,9 +68,17 @@ class VeilState(
         container.vpn.setCoreEnglish(effective != dev.local.veil.core.AppLanguage.RU)
     }
 
+    private fun syncUserAgent(s: AppSettings) {
+        container.subscriptions.userAgent = when (s.spoofPreset) {
+            dev.local.veil.core.SpoofPreset.HAPP -> ""
+            dev.local.veil.core.SpoofPreset.VEIL -> dev.local.veil.AppVersion.USER_AGENT
+            dev.local.veil.core.SpoofPreset.CUSTOM -> s.userAgent.trim()
+        }
+    }
+
     init {
         syncCoreLanguage(settings.language)
-        container.subscriptions.userAgent = settings.userAgent
+        syncUserAgent(settings)
         scope.launch(Dispatchers.IO) {
 
             val loadedSettings = container.settings.load()
@@ -235,6 +243,81 @@ class VeilState(
     }
 
     val sharing get() = container.sharing
+    val statsStore get() = container.stats
+    val supportsAppIconSwitch get() = container.supportsAppIconSwitch
+
+    var cachedWeeklyStats by mutableStateOf(dev.local.veil.core.WeeklyStats())
+        private set
+    var cachedLiveStats by mutableStateOf<dev.local.veil.core.CoreLiveStats?>(null)
+        private set
+
+    fun updateCachedStats(weekly: dev.local.veil.core.WeeklyStats, live: dev.local.veil.core.CoreLiveStats?) {
+        cachedWeeklyStats = weekly
+        cachedLiveStats = live
+    }
+
+    var packetLossResult by mutableStateOf<dev.local.veil.core.PacketLossProbeResult?>(null)
+        private set
+    var probingPacketLoss by mutableStateOf(false)
+        private set
+    private var packetLossJob: Job? = null
+
+    fun selectAppIcon(style: dev.local.veil.core.AppIconStyle) {
+        if (settings.appIcon == style) return
+        saveSettings(settings.copy(appIcon = style))
+        container.applyAppIcon(style)
+        showBulletin(tr("Иконка обновлена", "App icon updated"), BulletinKind.SUCCESS)
+    }
+
+    fun runPacketLossProbe(server: ProxyConfig? = selected) {
+        if (server == null || server.isPlaceholder) {
+            showBulletin(tr("Сначала выберите сервер", "Select a server first"), BulletinKind.INFO)
+            return
+        }
+        if (probingPacketLoss) return
+        probingPacketLoss = true
+        packetLossJob?.cancel()
+        packetLossJob = scope.launch {
+            try {
+                val attempts = 5
+                var received = 0
+                var sumMs = 0
+                val options = tunnelOptions()
+                val req = ProxyPingRequest(
+                    url = settings.pingUrl.trim().ifEmpty { ProxyPingRequest.DEFAULT.url },
+                    method = if (settings.pingMode == PingMode.PROXY_HEAD) {
+                        dev.local.veil.core.ProxyPingMethod.HEAD
+                    } else {
+                        dev.local.veil.core.ProxyPingMethod.GET
+                    },
+                )
+                repeat(attempts) {
+                    ensureActive()
+                    val ms = if (container.vpn.coreAvailable && settings.pingMode != PingMode.TCP && settings.pingMode != PingMode.ICMP) {
+                        container.vpn.realPing(server, options, req, timeoutMs = 4000)
+                    } else if (settings.pingMode == PingMode.ICMP) {
+                        container.pinger.icmp(server, timeoutMs = 3000)
+                    } else {
+                        container.pinger.ping(server, timeoutMs = 3000)
+                    }
+                    if (ms != null) {
+                        received++
+                        sumMs += ms
+                    }
+                    kotlinx.coroutines.delay(150)
+                }
+                packetLossResult = dev.local.veil.core.PacketLossProbeResult(
+                    sent = attempts,
+                    received = received,
+                    avgPingMs = if (received > 0) sumMs / received else null,
+                    serverName = displayName(server),
+                    timestamp = currentTimeMillis(),
+                )
+            } finally {
+                probingPacketLoss = false
+            }
+        }
+    }
 
     fun saveSettings(next: AppSettings) {
         dev.local.veil.core.AppLog.event("Settings saved")
@@ -242,7 +325,7 @@ class VeilState(
         val languageChanged = settings.language != next.language
         settings = next
         container.settings.save(next)
-        container.subscriptions.userAgent = next.userAgent
+        syncUserAgent(next)
         if (languageChanged) syncCoreLanguage(next.language)
         ensureGeo()
         if (routingChanged) applyRouting()
@@ -790,7 +873,7 @@ class VeilState(
         when (status.phase) {
             VpnPhase.CONNECTED -> scope.launch { container.vpn.disconnect() }
             VpnPhase.PAUSED -> connect()
-            VpnPhase.CONNECTING -> Unit
+            VpnPhase.CONNECTING -> if (status.reconnecting) scope.launch { container.vpn.disconnect() }
             VpnPhase.DISCONNECTED, VpnPhase.ERROR -> connect()
         }
     }

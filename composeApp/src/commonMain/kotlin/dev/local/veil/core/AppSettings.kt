@@ -61,6 +61,32 @@ enum class AppLanguage {
 enum class BackgroundMode { COUNTRY, VEIL, PHOTO }
 
 @Serializable
+enum class ColorTheme {
+    MATERIAL_YOU,
+    DEFAULT,
+    OCEAN,
+    FOREST,
+    SUNSET,
+    LAVENDER,
+    MONOCHROME,
+}
+
+@Serializable
+enum class AppIconStyle {
+    CLASSIC,
+    DARK,
+    LIGHT,
+    MONOCHROME,
+}
+
+@Serializable
+enum class SpoofPreset {
+    HAPP,
+    VEIL,
+    CUSTOM,
+}
+
+@Serializable
 enum class Appearance {
     SYSTEM,
     LIGHT,
@@ -105,6 +131,7 @@ data class AppSettings(
     val dns: List<String> = listOf("1.1.1.1", "1.0.0.1"),
 
     val userAgent: String = "",
+    val spoofPreset: SpoofPreset = SpoofPreset.HAPP,
 
     val sendHwid: Boolean = true,
     val splitMode: SplitMode = SplitMode.OFF,
@@ -112,7 +139,7 @@ data class AppSettings(
     val liveNotification: Boolean = true,
 
     val showSourcesTab: Boolean = false,
-    val showSharingTab: Boolean = true,
+    val showSharingTab: Boolean = false,
 
     val autoRefreshHours: Int = 6,
     val logLevel: String = "warning",
@@ -126,6 +153,8 @@ data class AppSettings(
     val chainServerId: String? = null,
     val proxyOnly: Boolean = false,
     val proxyPort: Int = 10808,
+    val randomLocalPort: Boolean = false,
+    val autoReconnect: Boolean = true,
     val keepalive: Boolean = false,
     val balancerBackgroundProbes: Boolean = false,
     val proxyHosts: List<String> = emptyList(),
@@ -135,6 +164,8 @@ data class AppSettings(
     val language: AppLanguage = AppLanguage.SYSTEM,
 
     val appearance: Appearance = Appearance.SYSTEM,
+    val colorTheme: ColorTheme = ColorTheme.MATERIAL_YOU,
+    val appIcon: AppIconStyle = AppIconStyle.CLASSIC,
     val backgroundMode: BackgroundMode = BackgroundMode.COUNTRY,
     val backgroundPhotoVersion: Long = 0L,
 
@@ -190,6 +221,13 @@ data class AppSettings(
     val effectiveUserAgent: String
         get() = effectiveUserAgent(userAgent)
 
+    val resolvedSpoofUserAgent: String
+        get() = when {
+            spoofPreset == SpoofPreset.CUSTOM && userAgent.trim().isNotEmpty() -> userAgent.trim()
+            spoofPreset == SpoofPreset.HAPP -> SubscriptionPayload.HAPP_USER_AGENT
+            else -> dev.local.veil.AppVersion.USER_AGENT
+        }
+
     val effectiveServerDns: String
         get() = if (serverDns == ServerDnsMode.CUSTOM) {
             val clean = customServerDns.trim()
@@ -208,6 +246,11 @@ data class AppSettings(
                 communityListTarget = if (communityListTarget == RuleTarget.Proxy) RuleTarget.Direct
                 else communityListTarget,
             ).migrated()
+        }
+
+        val cleanUa = userAgent.trim()
+        if (cleanUa.isNotEmpty() && spoofPreset == SpoofPreset.HAPP && cleanUa != SubscriptionPayload.HAPP_USER_AGENT) {
+            return copy(spoofPreset = SpoofPreset.CUSTOM).migrated()
         }
 
         if (bypassRu) {
@@ -246,6 +289,8 @@ data class AppSettings(
             chainServerId = chainServerId,
             proxyOnly = proxyOnly,
             proxyPort = proxyPort,
+            randomLocalPort = randomLocalPort,
+            autoReconnect = autoReconnect,
             keepalive = keepalive,
             balancerBackgroundProbes = balancerBackgroundProbes,
             proxyHosts = proxyHosts,
@@ -277,6 +322,8 @@ data class AppSettings(
             chainServer = chainServer,
             proxyOnly = proxyOnly,
             proxyPort = proxyPort.coerceIn(1024, 65535),
+            randomLocalPort = randomLocalPort,
+            autoReconnect = autoReconnect,
             keepalive = keepalive,
             balancerBackgroundProbes = balancerBackgroundProbes,
             proxyHosts = proxyHosts,
@@ -325,6 +372,8 @@ data class RoutingFingerprint(
     val chainServerId: String? = null,
     val proxyOnly: Boolean = false,
     val proxyPort: Int = 10808,
+    val randomLocalPort: Boolean = false,
+    val autoReconnect: Boolean = true,
     val keepalive: Boolean = false,
     val balancerBackgroundProbes: Boolean = false,
     val proxyHosts: List<String> = emptyList(),

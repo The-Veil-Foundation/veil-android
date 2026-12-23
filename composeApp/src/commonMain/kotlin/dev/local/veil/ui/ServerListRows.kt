@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -25,7 +26,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,7 +60,7 @@ internal data class ServerListGroup(
     val isManual: Boolean = false,
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun GroupHeader(
     group: ServerListGroup,
@@ -70,50 +73,49 @@ internal fun GroupHeader(
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-
+    val reduced = LocalReduceMotion.current || LocalTvMode.current
     val chevron by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (LocalReduceMotion.current || LocalTvMode.current) androidx.compose.animation.core.snap() else VeilMotion.fastSpatial,
+        animationSpec = if (reduced) androidx.compose.animation.core.snap()
+            else MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "chevron",
     )
     val subscription = group.subscription
     val scheme = MaterialTheme.colorScheme
     var showAll by remember { mutableStateOf(false) }
     val cardNow = remember(subscription?.lastFetched) { currentTimeMillis() }
-    val bottom by androidx.compose.animation.core.animateDpAsState(
-        if (expanded) Md3Shapes.xs else 28.dp,
-        animationSpec = tween(180),
+    val bottom by animateDpAsState(
+        targetValue = if (expanded) Md3Shapes.xs else 28.dp,
+        animationSpec = if (reduced) androidx.compose.animation.core.snap()
+            else MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "card-bottom",
+    )
+    val toggleShape = rememberMorphShape(
+        active = expanded,
+        from = MaterialShapePresets.Circle,
+        to = MaterialShapePresets.Cookie,
+        turn = 0.25f,
     )
     Surface(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = bottom, bottomEnd = bottom),
         color = scheme.surfaceContainer,
         modifier = modifier.fillMaxWidth().padding(bottom = 2.dp),
     ) {
-        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = if (subscription != null) 14.dp else 6.dp)) {
+        Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = if (subscription != null) 14.dp else 6.dp)) {
             Row(
                 Modifier.fillMaxWidth().combinedClickable(onClick = onToggle, onLongClick = onMore),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AccentIcon(AppIcons.Layers, Accent.SECONDARY, 40.dp)
-                Spacer(Modifier.size(10.dp))
+                AccentIcon(AppIcons.Layers, Accent.SECONDARY, 42.dp)
+                Spacer(Modifier.size(12.dp))
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            group.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        AppIcon(
-                            AppIcons.ChevronDown,
-                            contentDescription = if (expanded) tr("Свернуть", "Collapse") else tr("Развернуть", "Expand"),
-                            modifier = Modifier.size(20.dp).rotate(chevron),
-                            tint = scheme.primary,
-                        )
-                    }
+                    Text(
+                        group.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         tr("Серверов: ${group.servers.size}", "Servers: ${group.servers.size}") +
                             (subscription?.lastFetched?.takeIf { !narrow && it > 0 }?.let { " · " + formatAgo(it, cardNow) } ?: ""),
@@ -123,7 +125,7 @@ internal fun GroupHeader(
                 }
 
                 if (group.servers.count { !it.isPlaceholder } > 1) {
-                    IconButton(onClick = onPing, enabled = pingEnabled) {
+                    IconButton(onClick = onPing, enabled = pingEnabled, shapes = IconButtonDefaults.shapes()) {
                         if (pinging) {
                             ExpressiveLoader(diameter = 18.dp)
                         } else {
@@ -133,9 +135,25 @@ internal fun GroupHeader(
                 }
 
                 if (group.subscription != null || group.isManual) {
-                    IconButton(onClick = onMore) {
+                    IconButton(onClick = onMore, shapes = IconButtonDefaults.shapes()) {
                         AppIcon(AppIcons.More, contentDescription = tr("Действия", "Actions"), modifier = Modifier.size(20.dp))
                     }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .size(30.dp)
+                        .clip(toggleShape)
+                        .background(if (expanded) scheme.primaryContainer else scheme.surfaceContainerHighest),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AppIcon(
+                        AppIcons.ChevronDown,
+                        contentDescription = if (expanded) tr("Свернуть", "Collapse") else tr("Развернуть", "Expand"),
+                        modifier = Modifier.size(18.dp).rotate(chevron),
+                        tint = if (expanded) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                    )
                 }
             }
 
@@ -191,10 +209,11 @@ internal fun SubscriptionUsage(sub: dev.local.veil.core.Subscription, now: Long,
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ServerRow(
     thumbnail: ImageBitmap?,
+    countryFlag: String = "",
     narrow: Boolean,
     first: Boolean,
     last: Boolean,
@@ -210,37 +229,43 @@ internal fun ServerRow(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-
+    val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = pressScale(interaction, .98f)
     val highlighted = if (selectionMode) checked else selected
+    val reduced = LocalReduceMotion.current || LocalTvMode.current
 
     val corner by animateDpAsState(
-        targetValue = if (pressed) 16.dp else if (highlighted) 28.dp else 24.dp,
-        animationSpec = if (LocalReduceMotion.current || LocalTvMode.current) androidx.compose.animation.core.snap()
-            else spring(dampingRatio = 0.75f, stiffness = 700f),
+        targetValue = if (pressed) 16.dp else if (highlighted) 28.dp else 26.dp,
+        animationSpec = if (reduced) androidx.compose.animation.core.snap()
+            else MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "row-corner",
     )
     val rowColor by animateColorAsState(
-        if (highlighted) MaterialTheme.colorScheme.primaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerLow,
-        animationSpec = spring(dampingRatio = 1f, stiffness = 1600f),
+        targetValue = if (highlighted) scheme.primaryContainer else scheme.surfaceContainerLow,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "row-bg",
     )
     val rowContent by animateColorAsState(
-        if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
-        else MaterialTheme.colorScheme.onSurface,
+        targetValue = if (highlighted) scheme.onPrimaryContainer else scheme.onSurface,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "row-fg",
     )
     val haptics = LocalHapticFeedback.current
-    val topRadius = if (first || pressed) corner else 5.dp
-    val bottomRadius = if (last || pressed) corner else 5.dp
+    val topRadius = if (first || pressed || highlighted) corner else 6.dp
+    val bottomRadius = if (last || pressed || highlighted) corner else 6.dp
     val rowShape = RoundedCornerShape(
         topStart = topRadius,
         topEnd = topRadius,
         bottomStart = bottomRadius,
         bottomEnd = bottomRadius,
+    )
+    val avatarShape = rememberMorphShape(
+        active = selected,
+        from = MaterialShapePresets.SoftSquare,
+        to = MaterialShapePresets.Cookie,
+        turn = .25f,
     )
     Surface(
         shape = rowShape,
@@ -253,7 +278,6 @@ internal fun ServerRow(
                 scaleY = scale
             }
             .clip(rowShape)
-
             .combinedClickable(
                 interactionSource = interaction,
                 indication = LocalIndication.current,
@@ -269,64 +293,88 @@ internal fun ServerRow(
             ),
     ) {
         Row(
-            Modifier.heightIn(min = 68.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+            Modifier.heightIn(min = 72.dp).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (selectionMode) {
-                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                     Checkbox(
                         checked = checked,
                         onCheckedChange = null,
                     )
                 }
             } else Surface(
-                shape = rememberMorphShape(selected, MaterialShapePresets.Cookie, turn = .25f),
-                color = if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                shape = avatarShape,
+                color = when {
+                    selected -> scheme.primary
+                    countryFlag.isNotEmpty() && thumbnail == null && !server.isPlaceholder -> scheme.secondaryContainer
+                    else -> scheme.surfaceContainerHigh
+                },
+                contentColor = when {
+                    selected -> scheme.onPrimary
+                    countryFlag.isNotEmpty() && thumbnail == null && !server.isPlaceholder -> scheme.onSecondaryContainer
+                    else -> scheme.onSurfaceVariant
+                },
             ) {
-                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    if (thumbnail != null && !selected && !server.isPlaceholder) {
-                        Image(
-                            thumbnail, contentDescription = null, modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop, alignment = Alignment.CenterEnd,
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        selected -> AppIcon(
+                            AppIcons.Check,
+                            contentDescription = tr("Выбран", "Selected"),
+                            modifier = Modifier.size(22.dp),
                         )
-                    } else {
-                        AppIcon(
-                            when {
-                                selected -> AppIcons.Check
-                                server.isPlaceholder -> AppIcons.Info
-                                else -> AppIcons.Global
-                            },
-                            contentDescription = if (selected) tr("Выбран", "Selected") else null,
+                        thumbnail != null && !server.isPlaceholder -> Image(
+                            thumbnail,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            alignment = Alignment.CenterEnd,
+                        )
+                        countryFlag.isNotEmpty() && !server.isPlaceholder -> Text(
+                            text = countryFlag,
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        else -> AppIcon(
+                            if (server.isPlaceholder) AppIcons.Info else AppIcons.Global,
+                            contentDescription = null,
                             modifier = Modifier.size(22.dp),
                         )
                     }
                 }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = if (highlighted) FontWeight.Bold else FontWeight.SemiBold,
                     maxLines = if (server.isPlaceholder) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!server.isPlaceholder) {
-                    Text(
-                        text = if (server.balanced > 1) {
-                            tr("${server.proto.wire.uppercase()} · авто (${server.balanced})", "${server.proto.wire.uppercase()} · auto (${server.balanced})")
-                        } else {
-                            server.proto.wire.uppercase()
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (highlighted) scheme.primary.copy(alpha = 0.16f) else scheme.surfaceContainerHigh,
+                            contentColor = if (highlighted) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        ) {
+                            Text(
+                                text = if (server.balanced > 1) {
+                                    tr("${server.proto.wire.uppercase()} · авто (${server.balanced})", "${server.proto.wire.uppercase()} · auto (${server.balanced})")
+                                } else {
+                                    server.proto.wire.uppercase()
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                 }
             }
             if (!server.isPlaceholder) {

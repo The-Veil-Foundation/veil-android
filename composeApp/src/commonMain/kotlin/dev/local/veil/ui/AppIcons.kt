@@ -4,6 +4,8 @@ import androidx.compose.material.icons.rounded.FileUpload
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AltRoute
@@ -63,6 +65,11 @@ import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -135,6 +142,13 @@ object AppIcons {
     val Edit = Icons.Rounded.Edit
     val AutoRefresh = Icons.Rounded.Autorenew
     val Wifi = Icons.Rounded.Wifi
+    val Stats = Icons.Rounded.BarChart
+    val Palette = Icons.Rounded.Palette
+    val Folder = Icons.Rounded.FolderOpen
+    val Shuffle = Icons.Rounded.Shuffle
+    val Send = Icons.AutoMirrored.Rounded.Send
+    val OpenInNew = Icons.AutoMirrored.Rounded.OpenInNew
+    val Terminal = Icons.Rounded.Terminal
 }
 
 @Composable

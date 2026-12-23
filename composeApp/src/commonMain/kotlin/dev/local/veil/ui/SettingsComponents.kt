@@ -2,7 +2,6 @@ package dev.local.veil.ui
 
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
-import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -271,17 +270,12 @@ private fun SegmentCaption(text: String) {
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChipSmall(text: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
+    ExpressiveToggleChip(
         selected = selected,
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        label = { Text(text) },
-        leadingIcon = if (selected) {
-            { AppIcon(AppIcons.Check, modifier = Modifier.size(16.dp)) }
-        } else null,
+        label = text,
     )
 }
 

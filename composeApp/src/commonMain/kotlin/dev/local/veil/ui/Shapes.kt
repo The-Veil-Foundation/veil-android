@@ -13,7 +13,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -55,6 +60,21 @@ object Md3Shapes {
     val sheet = RoundedCornerShape(topStart = xl, topEnd = xl)
     val dialog = RoundedCornerShape(lg)
     val pill = RoundedCornerShape(percent = 50)
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+object CachedMaterialShapes {
+    val Cookie7Sided: Shape @Composable get() = MaterialShapes.Cookie7Sided.toShape()
+    val Cookie9Sided: Shape @Composable get() = MaterialShapes.Cookie9Sided.toShape()
+    val Cookie12Sided: Shape @Composable get() = MaterialShapes.Cookie12Sided.toShape()
+    val Clover4Leaf: Shape @Composable get() = MaterialShapes.Clover4Leaf.toShape()
+    val Clover8Leaf: Shape @Composable get() = MaterialShapes.Clover8Leaf.toShape()
+    val SoftBurst: Shape @Composable get() = MaterialShapes.SoftBurst.toShape()
+    val Sunny: Shape @Composable get() = MaterialShapes.Sunny.toShape()
+    val VerySunny: Shape @Composable get() = MaterialShapes.VerySunny.toShape()
+    val Gem: Shape @Composable get() = MaterialShapes.Gem.toShape()
+    val Flower: Shape @Composable get() = MaterialShapes.Flower.toShape()
+    val Ghostish: Shape @Composable get() = MaterialShapes.Ghostish.toShape()
 }
 
 object MaterialShapePresets {
@@ -108,20 +128,73 @@ class CubicsShape(
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun rememberMorphShape(
     active: Boolean,
     to: RoundedPolygon = MaterialShapePresets.Cookie,
     turn: Float = 0.6f,
+    from: RoundedPolygon = MaterialShapePresets.Circle,
 ): Shape {
     val t by animateFloatAsState(
         targetValue = if (active) 1f else 0f,
         animationSpec = if (LocalReduceMotion.current || LocalTvMode.current) androidx.compose.animation.core.snap()
-            else VeilMotion.defaultSpatial,
+            else MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "morph",
     )
-    val morph = remember(to) { Morph(MaterialShapePresets.Circle, to) }
-    return CubicsShape(morph.asCubics(t.coerceIn(0f, 1f)), rotationDegrees = t * turn * 60f)
+    val morph = remember(from, to) { Morph(from, to) }
+    val clamped = t.coerceIn(0f, 1f)
+    return remember(morph, clamped, turn) {
+        CubicsShape(morph.asCubics(clamped), rotationDegrees = clamped * turn * 60f)
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ExpressiveWavyProgress(
+    modifier: Modifier = Modifier,
+    progress: (() -> Float)? = null,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+) {
+    val reduced = LocalReduceMotion.current || LocalTvMode.current
+    if (progress != null) {
+        LinearWavyProgressIndicator(
+            progress = progress,
+            modifier = modifier,
+            color = color,
+            trackColor = trackColor,
+            waveSpeed = if (reduced) 0.dp else 10.dp,
+        )
+    } else {
+        LinearWavyProgressIndicator(
+            modifier = modifier,
+            color = color,
+            trackColor = trackColor,
+            waveSpeed = if (reduced) 0.dp else 20.dp,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ExpressiveContainedLoader(
+    modifier: Modifier = Modifier,
+    diameter: Dp = 44.dp,
+    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    indicatorColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+) {
+    if (LocalTvMode.current || LocalReduceMotion.current) {
+        Box(modifier.size(diameter).clip(CachedMaterialShapes.Cookie9Sided).background(containerColor), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(diameter * 0.45f)) { drawCircle(indicatorColor) }
+        }
+    } else {
+        ContainedLoadingIndicator(
+            modifier = modifier.size(diameter),
+            containerColor = containerColor,
+            indicatorColor = indicatorColor,
+        )
+    }
 }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
@@ -165,6 +238,7 @@ fun CookieBadge(
     content: @Composable () -> Unit,
 ) {
     if (LocalTvMode.current || LocalReduceMotion.current || !spinning) {
+        val staticCookiePath = remember { cookiePathForBadge() }
         Box(modifier.size(diameter), contentAlignment = Alignment.Center) {
             Canvas(Modifier.matchParentSize()) {
                 val cx = size.width / 2f
@@ -172,7 +246,7 @@ fun CookieBadge(
                 val s = min(size.width, size.height) / 2f
                 translate(left = cx, top = cy) {
                     scale(scale = s, pivot = Offset.Zero) {
-                        drawPath(cookiePathForBadge(), color)
+                        drawPath(staticCookiePath, color)
                     }
                 }
             }
@@ -218,6 +292,7 @@ fun VpnConnectSpinner(
     ExpressiveLoader(modifier = modifier, diameter = diameter, color = color)
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StatusShape(connected: Boolean, working: Boolean, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
@@ -227,7 +302,7 @@ fun StatusShape(connected: Boolean, working: Boolean, modifier: Modifier = Modif
             working -> scheme.tertiary
             else -> scheme.outline
         },
-        animationSpec = tween(180),
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "status-shape-color",
     )
     if (working) {

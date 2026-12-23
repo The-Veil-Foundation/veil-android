@@ -3,10 +3,10 @@ package dev.local.veil.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -17,7 +17,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun RefreshableBox(
     enabled: Boolean,
@@ -28,6 +28,7 @@ fun RefreshableBox(
 ) {
     if (enabled) {
         val state = rememberPullToRefreshState()
+        val reduced = LocalReduceMotion.current || LocalTvMode.current
         PullToRefreshBox(
             state = state,
             isRefreshing = isRefreshing,
@@ -36,23 +37,37 @@ fun RefreshableBox(
             indicator = {
                 Box(
                     Modifier.align(Alignment.TopCenter)
-                        .size(width = 48.dp, height = 160.dp)
+                        .size(width = 56.dp, height = 160.dp)
                         .clipToBounds(),
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    Surface(
-                        modifier = Modifier.size(48.dp).graphicsLayer {
-                            translationY = state.distanceFraction * PullToRefreshDefaults.PositionalThreshold.toPx() - size.height
-                        },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (isRefreshing) {
-                                ExpressiveLoader(diameter = 36.dp, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                            } else {
-                                PullLoadingShape(progress = { state.distanceFraction })
-                            }
+                    val indicatorModifier = Modifier
+                        .size(48.dp)
+                        .graphicsLayer {
+                            val pullPx = state.distanceFraction * PullToRefreshDefaults.PositionalThreshold.toPx()
+                            translationY = pullPx - size.height
+                            val alphaFrac = (state.distanceFraction * 2f).coerceIn(0f, 1f)
+                            alpha = if (isRefreshing) 1f else alphaFrac
                         }
+                    if (isRefreshing) {
+                        if (reduced) {
+                            ExpressiveContainedLoader(modifier = indicatorModifier, diameter = 48.dp)
+                        } else {
+                            ContainedLoadingIndicator(
+                                modifier = indicatorModifier,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                indicatorColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    } else if (!reduced) {
+                        ContainedLoadingIndicator(
+                            progress = { state.distanceFraction.coerceIn(0f, 1f) },
+                            modifier = indicatorModifier,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            indicatorColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    } else {
+                        ExpressiveContainedLoader(modifier = indicatorModifier, diameter = 48.dp)
                     }
                 }
             },

@@ -53,6 +53,8 @@ class VeilVpnService : VpnService() {
         const val EXTRA_SERVER_DNS = "server_dns"
         const val EXTRA_PROXY_ONLY = "proxy_only"
         const val EXTRA_PROXY_PORT = "proxy_port"
+        const val EXTRA_RANDOM_LOCAL_PORT = "random_local_port"
+        const val EXTRA_AUTO_RECONNECT = "auto_reconnect"
         const val EXTRA_KEEPALIVE = "keepalive"
         const val EXTRA_BACKGROUND = "background"
         const val EXTRA_PROXY_HOSTS = "proxy_hosts"
@@ -106,6 +108,8 @@ class VeilVpnService : VpnService() {
             putExtra(EXTRA_SERVER_DNS, options.serverDns)
             putExtra(EXTRA_PROXY_ONLY, options.proxyOnly)
             putExtra(EXTRA_PROXY_PORT, options.proxyPort)
+            putExtra(EXTRA_RANDOM_LOCAL_PORT, options.randomLocalPort)
+            putExtra(EXTRA_AUTO_RECONNECT, options.autoReconnect)
             putExtra(EXTRA_KEEPALIVE, options.keepalive)
             putExtra(EXTRA_BACKGROUND, options.balancerBackgroundProbes)
             putExtra(EXTRA_PROXY_HOSTS, options.proxyHosts.toTypedArray())
@@ -202,6 +206,7 @@ class VeilVpnService : VpnService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var profileJob: Job? = null
+    private var reconnectJob: Job? = null
     private var profileSubscriptionUrls = emptySet<String>()
 
     private fun publish(next: VpnStatus) {
@@ -250,8 +255,87 @@ class VeilVpnService : VpnService() {
 
     // Called on the Rust worker. Stop and join it from the service thread.
     fun onCoreExit(tid: Int, reason: String) {
-        serviceScope.launch { if (VeilCore.isCurrentThread(tid)) fail(reason) }
+        serviceScope.launch {
+            if (!VeilCore.isCurrentThread(tid)) return@launch
+            val currentParams = params
+            if (currentParams != null && currentParams.autoReconnect && !paused && lastConfig.isNotBlank()) {
+                scheduleReconnect(reason)
+            } else {
+                fail(reason)
+            }
+        }
     }
+
+    private fun scheduleReconnect(reason: String) {
+        if (reconnectJob?.isActive == true) return
+        val savedConfig = lastConfig
+        val savedServer = activeServerName
+        val savedParams = params ?: run { fail(reason); return }
+        val savedLive = lastLiveNotification
+        reconnectJob = serviceScope.launch {
+            val delays = longArrayOf(2_000L, 4_000L, 8_000L, 12_000L, 15_000L)
+            for (attempt in 1..delays.size) {
+                publish(
+                    VpnStatus(
+                        phase = VpnPhase.CONNECTING,
+                        serverName = savedServer,
+                        message = reason,
+                        reconnecting = true,
+                        reconnectAttempt = attempt,
+                    ),
+                )
+                notifyState()
+                kotlinx.coroutines.delay(delays[attempt - 1])
+                if (paused) return@launch
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        stopCore(reconnecting = true)
+                        runCatching { tun?.close() }
+                        tun = null
+                        val resolved = savedParams.withResolvedPort()
+                        params = resolved
+                        if (!resolved.proxyOnly) {
+                            tun = openTun(resolved) ?: error("Система не выдала TUN")
+                        }
+                        startCore(savedConfig).getOrThrow()
+                    }.isSuccess
+                }
+                if (ok) {
+                    val activeParams = params ?: savedParams
+                    publish(
+                        VpnStatus(
+                            phase = VpnPhase.CONNECTED,
+                            serverName = savedServer,
+                            coreVersion = VeilCore.version,
+                            connectedSince = session.since,
+                            proxyEndpoint = activeParams.proxyEndpoint,
+                        ),
+                    )
+                    lastLiveNotification = savedLive
+                    notifyState()
+                    return@launch
+                }
+            }
+            fail(reason)
+        }
+    }
+
+    private fun pickAvailableLocalPort(fallback: Int): Int {
+        repeat(8) {
+            val candidate = kotlin.random.Random.nextInt(10_240, 60_000)
+            val free = runCatching {
+                java.net.ServerSocket().use { socket ->
+                    socket.reuseAddress = true
+                    socket.bind(java.net.InetSocketAddress("127.0.0.1", candidate))
+                }
+            }.isSuccess
+            if (free) return candidate
+        }
+        return runCatching { java.net.ServerSocket(0).use { it.localPort } }.getOrDefault(fallback)
+    }
+
+    private fun TunnelParams.withResolvedPort(): TunnelParams =
+        if (proxyOnly && randomLocalPort) copy(proxyPort = pickAvailableLocalPort(proxyPort)) else this
 
     fun onServerFailing() {
         android.util.Log.w("VeilCore", "Server connection is failing")
@@ -289,6 +373,8 @@ class VeilVpnService : VpnService() {
         val serverDns: String = "auto",
         val proxyOnly: Boolean = false,
         val proxyPort: Int = 10808,
+        val randomLocalPort: Boolean = false,
+        val autoReconnect: Boolean = true,
         val keepalive: Boolean = false,
         val background: Boolean = false,
         val proxyHosts: List<String> = emptyList(),
@@ -304,7 +390,7 @@ class VeilVpnService : VpnService() {
                 splitPackages != other.splitPackages ||
                 proxyOnly != other.proxyOnly ||
                 tcpStack != other.tcpStack ||
-                (proxyOnly && proxyPort != other.proxyPort)
+                (proxyOnly && (proxyPort != other.proxyPort || randomLocalPort != other.randomLocalPort))
 
         val proxyEndpoint: String? get() = if (proxyOnly) "127.0.0.1:$proxyPort" else null
     }
@@ -404,6 +490,14 @@ class VeilVpnService : VpnService() {
                 val newPackages = intent.getStringArrayExtra(EXTRA_SPLIT_PACKAGES)?.toSet() ?: prev.splitPackages
                 val hasCore = intent.hasExtra(EXTRA_MTU)
                 if (hasCore) {
+                    val newProxyOnly = intent.getBooleanExtra(EXTRA_PROXY_ONLY, prev.proxyOnly)
+                    val newRandomLocalPort = intent.getBooleanExtra(EXTRA_RANDOM_LOCAL_PORT, prev.randomLocalPort)
+                    val requestedPort = intent.getIntExtra(EXTRA_PROXY_PORT, prev.proxyPort)
+                    val effectivePort = if (prev.proxyOnly && newProxyOnly && prev.randomLocalPort && newRandomLocalPort) {
+                        prev.proxyPort
+                    } else {
+                        requestedPort
+                    }
                     prev.copy(
                         mtu = intent.getIntExtra(EXTRA_MTU, prev.mtu),
                         ipv6 = intent.getBooleanExtra(EXTRA_IPV6, prev.ipv6),
@@ -413,8 +507,10 @@ class VeilVpnService : VpnService() {
                         fakeDns = intent.getBooleanExtra(EXTRA_FAKE_DNS, prev.fakeDns),
                         tcpStack = intent.getStringExtra(EXTRA_TCP_STACK) ?: prev.tcpStack,
                         serverDns = intent.getStringExtra(EXTRA_SERVER_DNS) ?: prev.serverDns,
-                        proxyOnly = intent.getBooleanExtra(EXTRA_PROXY_ONLY, prev.proxyOnly),
-                        proxyPort = intent.getIntExtra(EXTRA_PROXY_PORT, prev.proxyPort),
+                        proxyOnly = newProxyOnly,
+                        proxyPort = effectivePort,
+                        randomLocalPort = newRandomLocalPort,
+                        autoReconnect = intent.getBooleanExtra(EXTRA_AUTO_RECONNECT, prev.autoReconnect),
                         keepalive = intent.getBooleanExtra(EXTRA_KEEPALIVE, prev.keepalive),
                         background = intent.getBooleanExtra(EXTRA_BACKGROUND, prev.background),
                         proxyHosts = intent.getStringArrayExtra(EXTRA_PROXY_HOSTS)?.toList() ?: prev.proxyHosts,
@@ -467,6 +563,8 @@ class VeilVpnService : VpnService() {
             serverDns = intent?.getStringExtra(EXTRA_SERVER_DNS) ?: "auto",
             proxyOnly = intent?.getBooleanExtra(EXTRA_PROXY_ONLY, false) ?: false,
             proxyPort = intent?.getIntExtra(EXTRA_PROXY_PORT, 10808) ?: 10808,
+            randomLocalPort = intent?.getBooleanExtra(EXTRA_RANDOM_LOCAL_PORT, false) ?: false,
+            autoReconnect = intent?.getBooleanExtra(EXTRA_AUTO_RECONNECT, true) ?: true,
             keepalive = intent?.getBooleanExtra(EXTRA_KEEPALIVE, false) ?: false,
             background = intent?.getBooleanExtra(EXTRA_BACKGROUND, false) ?: false,
             proxyHosts = intent?.getStringArrayExtra(EXTRA_PROXY_HOSTS)?.toList().orEmpty(),
@@ -494,6 +592,8 @@ class VeilVpnService : VpnService() {
             serverDns = options.serverDns,
             proxyOnly = options.proxyOnly,
             proxyPort = options.proxyPort,
+            randomLocalPort = options.randomLocalPort,
+            autoReconnect = options.autoReconnect,
             keepalive = options.keepalive,
             background = options.balancerBackgroundProbes,
             proxyHosts = options.proxyHosts,
@@ -513,8 +613,14 @@ class VeilVpnService : VpnService() {
                 // A manual change, pause or stop takes priority while building the new profile.
                 if (status.value !== current || store.loadSelectedId() != before) return@launch
                 profileSubscriptionUrls = profile.options.subscriptionUrlsFor(profile.server)
-                val nextParams = profile.toTunnelParams()
-                val needsRestart = params?.requiresTunRestart(nextParams) ?: true
+                val rawNext = profile.toTunnelParams()
+                val prev = params
+                val nextParams = if (prev != null && prev.proxyOnly && rawNext.proxyOnly && prev.randomLocalPort && rawNext.randomLocalPort) {
+                    rawNext.copy(proxyPort = prev.proxyPort)
+                } else {
+                    rawNext
+                }
+                val needsRestart = prev?.requiresTunRestart(nextParams) ?: true
                 params = nextParams
                 reload(profile.config, profile.server.name, needsRestart)
                 if (status.value.isConnected || status.value.isPaused) store.saveSelectedId(id)
@@ -572,20 +678,23 @@ class VeilVpnService : VpnService() {
             return
         }
 
+        reconnectJob?.cancel()
+        reconnectJob = null
         profileJob?.cancel()
         profileJob = serviceScope.launch {
             try {
-                withContext(Dispatchers.IO) {
+                val resolvedParams = withContext(Dispatchers.IO) {
                     if (tun != null || VeilCore.isRunning) {
                         stopCore()
                         tun?.close()
                         tun = null
                     }
                     session.reset()
-                    params = tunnelParams
+                    val resolved = tunnelParams.withResolvedPort()
+                    params = resolved
 
-                    if (!tunnelParams.proxyOnly) {
-                        val fd = openTun(tunnelParams)
+                    if (!resolved.proxyOnly) {
+                        val fd = openTun(resolved)
                             ?: error("Система не выдала TUN — нет разрешения VPN")
                         tun = fd
                     }
@@ -594,6 +703,7 @@ class VeilVpnService : VpnService() {
                         .getOrElse {
                             error("veil-core не запустился: ${it.message}")
                         }
+                    resolved
                 }
 
                 activeServerName = serverName
@@ -606,7 +716,7 @@ class VeilVpnService : VpnService() {
                         serverName = serverName,
                         coreVersion = VeilCore.version,
                         connectedSince = session.since,
-                        proxyEndpoint = tunnelParams.proxyEndpoint,
+                        proxyEndpoint = resolvedParams.proxyEndpoint,
                     ),
                 )
                 notifyState()
@@ -666,8 +776,11 @@ class VeilVpnService : VpnService() {
             runCatching { tun?.close() }
             tun = null
 
-            if (!tunnelParams.proxyOnly) {
-                val fresh = openTun(tunnelParams)
+            val resolvedParams = tunnelParams.withResolvedPort()
+            params = resolvedParams
+
+            if (!resolvedParams.proxyOnly) {
+                val fresh = openTun(resolvedParams)
                 if (fresh == null) {
                     fail("Не удалось пересоздать TUN при смене узла")
                     return
@@ -691,7 +804,7 @@ class VeilVpnService : VpnService() {
                     coreVersion = VeilCore.version,
                     connectedSince = session.since,
                     serverFailing = false,
-                    proxyEndpoint = tunnelParams.proxyEndpoint,
+                    proxyEndpoint = resolvedParams.proxyEndpoint,
                 ),
             )
             notifyState()
@@ -748,6 +861,8 @@ class VeilVpnService : VpnService() {
     }
 
     private fun teardown(resetStatus: Boolean) {
+        reconnectJob?.cancel()
+        reconnectJob = null
         profileJob?.cancel()
         profileJob = null
         profileSubscriptionUrls = emptySet()
