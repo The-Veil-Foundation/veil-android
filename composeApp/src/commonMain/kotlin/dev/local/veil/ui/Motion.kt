@@ -5,6 +5,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,27 +27,30 @@ internal object VeilMotion {
     val defaultEffects = spring<Float>(dampingRatio = 1f, stiffness = 1600f)
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun pressScale(source: MutableInteractionSource, pressed: Float = 0.95f): Float {
     if (LocalTvMode.current || LocalReduceMotion.current) return 1f
     val isPressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (isPressed) pressed else 1f,
-        animationSpec = VeilMotion.fastSpatial,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "press",
     )
     return scale
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun Modifier.staggerIn(seen: MutableSet<Any>, key: Any, index: Int): Modifier {
     if (LocalTvMode.current || LocalReduceMotion.current) return this
     val already = remember { key in seen }
     val progress = remember { Animatable(if (already) 1f else 0f) }
+    val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     LaunchedEffect(Unit) {
         if (!already) {
             delay(index.coerceIn(0, 6) * 10L)
-            progress.animateTo(1f, VeilMotion.defaultSpatial)
+            progress.animateTo(1f, spec)
             seen += key
         }
     }

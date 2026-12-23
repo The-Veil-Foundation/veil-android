@@ -24,8 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -343,31 +341,19 @@ fun LogsScreen(
 
 @Composable
 private fun LevelChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    FilterChip(
+    ExpressiveToggleChip(
         selected = selected,
         onClick = onClick,
-        shape = CircleShape,
-        label = { Text(label, style = MaterialTheme.typography.labelMedium) },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = scheme.primaryContainer,
-            selectedLabelColor = scheme.onPrimaryContainer,
-        ),
+        label = label,
     )
 }
 
 @Composable
 private fun SourceChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    FilterChip(
+    ExpressiveToggleChip(
         selected = selected,
         onClick = onClick,
-        shape = CircleShape,
-        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = scheme.secondaryContainer,
-            selectedLabelColor = scheme.onSecondaryContainer,
-        ),
+        label = label,
     )
 }
 

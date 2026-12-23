@@ -154,10 +154,12 @@ class AndroidUpdateService(private val activity: ComponentActivity) : UpdateServ
         UpdateInstallResult.STARTED
     }
 
-    override fun openSource() {
+    override fun openSource() = openUrl(SOURCE_URL)
+
+    override fun openUrl(url: String) {
         runCatching {
             context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL))
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }

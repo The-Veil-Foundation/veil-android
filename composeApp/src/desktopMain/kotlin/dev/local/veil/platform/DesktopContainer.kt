@@ -136,7 +136,14 @@ class DesktopUpdateService : UpdateService {
         Result.failure(UnsupportedOperationException("Обновления доступны только на Android"))
     override suspend fun install(path: String): Result<UpdateInstallResult> =
         Result.failure(UnsupportedOperationException("Обновления доступны только на Android"))
-    override fun openSource() = Unit
+    override fun openSource() = openUrl("https://github.com/The-Veil-Foundation/veil-android")
+    override fun openUrl(url: String) {
+        runCatching {
+            if (java.awt.Desktop.isDesktopSupported()) {
+                java.awt.Desktop.getDesktop().browse(java.net.URI(url))
+            }
+        }
+    }
 }
 
 class DesktopContainer : AppContainer {

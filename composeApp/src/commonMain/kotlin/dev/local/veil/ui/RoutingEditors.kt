@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -175,7 +174,7 @@ internal fun AppPickerDialog(
                     onClick = { showSystem = !showSystem },
                 )
                 if (state.appsLoading) {
-                    CircularProgressIndicator(Modifier.padding(16.dp))
+                    ExpressiveLoader(Modifier.padding(16.dp), diameter = 36.dp)
                 } else {
                     LazyColumn(Modifier.heightIn(max = 360.dp)) {
                         items(apps, key = { it.packageName }) { app ->

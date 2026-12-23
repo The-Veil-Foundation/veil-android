@@ -81,7 +81,7 @@ private fun SourcesList(
     val manualCount = state.servers.count { it.source == null }
 
     if (subscriptions.isEmpty() && manualCount == 0) {
-        EmptyServers(onAdd, onOpenReceive, modifier, tv = state.isTv)
+        EmptyServers(state = state, onAdd = onAdd, onOpenReceive = onOpenReceive, modifier = modifier, tv = state.isTv)
         return
     }
 

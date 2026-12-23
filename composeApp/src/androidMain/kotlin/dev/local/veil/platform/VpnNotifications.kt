@@ -45,7 +45,11 @@ internal object VpnNotifications {
                 status.proxyEndpoint != null -> tr("Прокси запущен", "Proxy running")
                 else -> tr("VPN подключён", "VPN connected")
             }
-            VpnPhase.CONNECTING -> tr("Подключение VPN…", "Connecting VPN…")
+            VpnPhase.CONNECTING -> if (status.reconnecting) {
+                tr("Переподключение (${status.reconnectAttempt})…", "Reconnecting (${status.reconnectAttempt})…")
+            } else {
+                tr("Подключение VPN…", "Connecting VPN…")
+            }
             VpnPhase.PAUSED -> tr("VPN на паузе", "VPN paused")
             VpnPhase.ERROR -> tr("Ошибка VPN", "VPN error")
             VpnPhase.DISCONNECTED -> tr("VPN отключён", "VPN disconnected")

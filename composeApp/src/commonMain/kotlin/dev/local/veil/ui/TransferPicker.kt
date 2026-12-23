@@ -119,6 +119,7 @@ private fun PickRow(title: String, subtitle: String, checked: Boolean, onToggle:
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun TransferProgressDialog(state: VeilState) {
     val progress = state.transferProgress ?: return
@@ -184,7 +185,7 @@ internal fun TransferProgressDialog(state: VeilState) {
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
                 if (progress is VeilState.TransferProgress.Receiving && progress.total > 0) {
-                    androidx.compose.material3.LinearProgressIndicator(
+                    ExpressiveWavyProgress(
                         progress = { progress.done.toFloat() / progress.total },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -193,6 +194,7 @@ internal fun TransferProgressDialog(state: VeilState) {
                     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
                     androidx.compose.material3.Button(
                         onClick = state::closeTransferProgress,
+                        shapes = androidx.compose.material3.ButtonDefaults.shapes(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp)

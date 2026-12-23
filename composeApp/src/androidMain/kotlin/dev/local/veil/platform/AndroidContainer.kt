@@ -53,6 +53,7 @@ class AndroidVpnController(
     private val geoDirectory: String,
     private val logFile: String = "",
     private val settingsStore: SettingsStore,
+    private val statsStore: AndroidStatsStore,
 ) : VpnController {
 
     private val isTelevision =
@@ -414,10 +415,13 @@ class AndroidVpnController(
                 val now = android.os.SystemClock.elapsedRealtime()
                 val seconds = if (lastAt == 0L) 1.0
                 else ((now - lastAt) / 1000.0).coerceAtLeast(0.2)
-                val upSpeed = if (lastAt == 0L) 0L
-                else ((up - lastUp).coerceAtLeast(0) / seconds).toLong()
-                val downSpeed = if (lastAt == 0L) 0L
-                else ((down - lastDown).coerceAtLeast(0) / seconds).toLong()
+                val upDelta = if (lastAt == 0L) 0L else (up - lastUp).coerceAtLeast(0L)
+                val downDelta = if (lastAt == 0L) 0L else (down - lastDown).coerceAtLeast(0L)
+                val upSpeed = (upDelta / seconds).toLong()
+                val downSpeed = (downDelta / seconds).toLong()
+                if (downDelta > 0L || upDelta > 0L) {
+                    statsStore.recordDelta(downDelta = downDelta, upDelta = upDelta)
+                }
 
                 _status.update {
                     it.copy(
@@ -437,6 +441,7 @@ class AndroidVpnController(
     private fun stopPolling() {
         pollJob?.cancel()
         pollJob = null
+        statsStore.flush()
     }
 
     private suspend fun ensurePermission(): Boolean {
@@ -632,9 +637,17 @@ class AndroidContainer(activity: ComponentActivity) : AppContainer {
     private val geoDir = AndroidTunnelConfig.geoDirectory(activity).absolutePath
     private val logPath = AndroidTunnelConfig.logFile(activity).absolutePath
 
-    override val store: ServerStore = AndroidServerStore(activity.applicationContext)
-    override val settings: SettingsStore = AndroidSettingsStore(activity.applicationContext)
-    override val vpn: VpnController = AndroidVpnController(activity, geoDir, logPath, settings)
+    private val appContext = activity.applicationContext
+    private val androidStats = AndroidStatsStore(appContext)
+    override val stats: StatsStore = androidStats
+    override val supportsAppIconSwitch: Boolean = true
+    override fun applyAppIcon(style: dev.local.veil.core.AppIconStyle) {
+        AndroidAppIconManager.apply(appContext, style)
+    }
+
+    override val store: ServerStore = AndroidServerStore(appContext)
+    override val settings: SettingsStore = AndroidSettingsStore(appContext)
+    override val vpn: VpnController = AndroidVpnController(activity, geoDir, logPath, settings, androidStats)
 
     override suspend fun checkNodeConfig(node: ProxyConfig): Result<Unit>? {
         if (!Native.available) return null

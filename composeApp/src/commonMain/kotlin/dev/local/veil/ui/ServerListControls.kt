@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,19 +15,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +48,7 @@ import dev.local.veil.core.ProxyConfig
 
 private val ControlHeight = 44.dp
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ServerListControls(
     state: VeilState,
@@ -93,43 +101,47 @@ internal fun ServerListControls(
                     }
                 }
             }
-            Surface(
+            FilledTonalButton(
                 onClick = onOpenFilters,
-                shape = CircleShape,
-                color = if (active) colors.secondaryContainer else colors.surfaceContainerHigh,
-                contentColor = if (active) colors.onSecondaryContainer else colors.onSurface,
+                shapes = ButtonDefaults.shapes(
+                    shape = CircleShape,
+                    pressedShape = RoundedCornerShape(12.dp),
+                ),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = if (active) colors.secondaryContainer else colors.surfaceContainerHigh,
+                    contentColor = if (active) colors.onSecondaryContainer else colors.onSurface,
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                 modifier = (if (showFavoritesToggle) Modifier else Modifier.weight(1f)).height(ControlHeight).tvFocusRing(CircleShape),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    AppIcon(AppIcons.Tuning, modifier = Modifier.size(18.dp))
-                    Text(
-                        text = if (narrowingCount > 0) tr("Фильтры · $narrowingCount", "Filters · $narrowingCount")
-                        else tr("Вид и фильтры", "View & filters"),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                AppIcon(AppIcons.Tuning, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(6.dp))
+                Text(
+                    text = if (narrowingCount > 0) tr("Фильтры · $narrowingCount", "Filters · $narrowingCount")
+                    else tr("Вид и фильтры", "View & filters"),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (showSelectButton) {
-                Surface(
+                FilledTonalIconButton(
                     onClick = onStartSelect,
-                    shape = CircleShape,
-                    color = colors.surfaceContainerHigh,
-                    contentColor = colors.onSurface,
+                    shapes = IconButtonDefaults.shapes(
+                        shape = CircleShape,
+                        pressedShape = RoundedCornerShape(12.dp),
+                    ),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = colors.surfaceContainerHigh,
+                        contentColor = colors.onSurface,
+                    ),
                     modifier = Modifier.size(ControlHeight).tvFocusRing(CircleShape),
                 ) {
-                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                        AppIcon(
-                            AppIcons.Check,
-                            contentDescription = tr("Выбрать несколько", "Select multiple"),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                    AppIcon(
+                        AppIcons.Check,
+                        contentDescription = tr("Выбрать несколько", "Select multiple"),
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
             ServerPingControl(state, targets)
@@ -169,32 +181,32 @@ private fun ActiveFiltersStrip(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (aliveOnly) {
-            FilterChip(
+            ExpressiveToggleChip(
                 selected = true,
                 onClick = onToggleAlive,
-                shape = CircleShape,
-                label = { Text(tr("Ответившие", "Alive"), style = MaterialTheme.typography.labelMedium) },
-                trailingIcon = { AppIcon(AppIcons.Close, modifier = Modifier.size(14.dp)) },
+                label = tr("Ответившие", "Alive"),
+                trailingIcon = AppIcons.Close,
+                showCheckmark = false,
             )
         }
         countries.sorted().forEach { code ->
             val flag = NodeFacets.flag(code)
             val label = NodeFacets.countryName(code, russian)
-            FilterChip(
+            ExpressiveToggleChip(
                 selected = true,
                 onClick = { onToggleCountry(code) },
-                shape = CircleShape,
-                label = { Text(if (flag.isNotEmpty()) "$flag $label" else label, style = MaterialTheme.typography.labelMedium) },
-                trailingIcon = { AppIcon(AppIcons.Close, modifier = Modifier.size(14.dp)) },
+                label = if (flag.isNotEmpty()) "$flag $label" else label,
+                trailingIcon = AppIcons.Close,
+                showCheckmark = false,
             )
         }
         tags.sorted().forEach { tag ->
-            FilterChip(
+            ExpressiveToggleChip(
                 selected = true,
                 onClick = { onToggleTag(tag) },
-                shape = CircleShape,
-                label = { Text(tag, style = MaterialTheme.typography.labelMedium) },
-                trailingIcon = { AppIcon(AppIcons.Close, modifier = Modifier.size(14.dp)) },
+                label = tag,
+                trailingIcon = AppIcons.Close,
+                showCheckmark = false,
             )
         }
         TextButton(onClick = onClear) {
@@ -203,7 +215,7 @@ private fun ActiveFiltersStrip(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun FiltersSheet(
     state: VeilState,
@@ -228,16 +240,22 @@ internal fun FiltersSheet(
     val canClear = byPing || aliveOnly || countries.isNotEmpty() || tags.isNotEmpty() || grouping != ListGrouping.SUBSCRIPTION
     val pingModes = remember { PingMode.entries }
 
+    var closing by remember { mutableStateOf(false) }
+
     fun dismissSmooth() {
+        if (closing) return
+        closing = true
         scope.launch {
-            sheetState.hide()
-        }.invokeOnCompletion {
-            if (!sheetState.isVisible) onDismiss()
+            try {
+                sheetState.hide()
+            } finally {
+                onDismiss()
+            }
         }
     }
 
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!closing) onDismiss() },
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
     ) {
@@ -269,7 +287,7 @@ internal fun FiltersSheet(
                         Text(tr("Сбросить", "Reset"))
                     }
                 }
-                IconButton(onClick = { dismissSmooth() }) {
+                IconButton(onClick = { dismissSmooth() }, shapes = IconButtonDefaults.shapes()) {
                     AppIcon(AppIcons.Close, contentDescription = tr("Закрыть", "Close"), modifier = Modifier.size(20.dp))
                 }
             }
@@ -296,15 +314,10 @@ internal fun FiltersSheet(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     ListGrouping.entries.forEach { option ->
-                        FilterChip(
+                        ExpressiveToggleChip(
                             selected = grouping == option,
                             onClick = { onGrouping(option) },
-                            shape = CircleShape,
-                            label = { Text(listGroupingLabel(option)) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            ),
+                            label = listGroupingLabel(option),
                         )
                     }
                 }
@@ -332,15 +345,10 @@ internal fun FiltersSheet(
                         availableCountries.forEach { code ->
                             val flag = NodeFacets.flag(code)
                             val name = NodeFacets.countryName(code, russian)
-                            FilterChip(
+                            ExpressiveToggleChip(
                                 selected = code in countries,
                                 onClick = { onCountry(code) },
-                                shape = CircleShape,
-                                label = { Text(if (flag.isNotEmpty()) "$flag $name" else name) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                ),
+                                label = if (flag.isNotEmpty()) "$flag $name" else name,
                             )
                         }
                     }
@@ -355,15 +363,10 @@ internal fun FiltersSheet(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         availableTags.forEach { tag ->
-                            FilterChip(
+                            ExpressiveToggleChip(
                                 selected = tag in tags,
                                 onClick = { onTag(tag) },
-                                shape = CircleShape,
-                                label = { Text(tag) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                ),
+                                label = tag,
                             )
                         }
                     }
@@ -414,6 +417,7 @@ internal fun listGroupingLabel(grouping: ListGrouping): String = when (grouping)
     ListGrouping.NONE -> tr("Без групп", "None")
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ServerPingControl(state: VeilState, targets: List<ProxyConfig>) {
     val pinging = state.ping.pinging
@@ -421,25 +425,28 @@ private fun ServerPingControl(state: VeilState, targets: List<ProxyConfig>) {
     val enabled = hasRealTargets || pinging
     val colors = MaterialTheme.colorScheme
 
-    Surface(
+    Button(
         onClick = { if (pinging) state.ping.cancelPing() else state.ping.pingTargets(targets) },
+        shapes = ButtonDefaults.shapes(
+            shape = if (pinging) RoundedCornerShape(12.dp) else CircleShape,
+            pressedShape = RoundedCornerShape(10.dp),
+        ),
         enabled = enabled,
-        shape = RoundedCornerShape(if (pinging) 12.dp else 24.dp),
-        color = if (pinging) colors.errorContainer else if (enabled) colors.primary else colors.surfaceContainerHigh,
-        contentColor = if (pinging) colors.onErrorContainer else if (enabled) colors.onPrimary else colors.onSurfaceVariant,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (pinging) colors.errorContainer else colors.primary,
+            contentColor = if (pinging) colors.onErrorContainer else colors.onPrimary,
+            disabledContainerColor = colors.surfaceContainerHigh,
+            disabledContentColor = colors.onSurfaceVariant,
+        ),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
         modifier = Modifier.height(ControlHeight).tvFocusRing(CircleShape),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (pinging) ExpressiveLoader(diameter = 18.dp, color = colors.onErrorContainer)
-            else AppIcon(AppIcons.Stopwatch, modifier = Modifier.size(18.dp))
-            Text(
-                if (pinging) tr("Стоп", "Stop") else tr("Пинг", "Ping"),
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
+        if (pinging) ExpressiveLoader(diameter = 18.dp, color = colors.onErrorContainer)
+        else AppIcon(AppIcons.Stopwatch, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.size(6.dp))
+        Text(
+            if (pinging) tr("Стоп", "Stop") else tr("Пинг", "Ping"),
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }

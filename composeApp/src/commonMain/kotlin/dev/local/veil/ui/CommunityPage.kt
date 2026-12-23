@@ -177,7 +177,10 @@ private fun CommunityRow(
 
 private val FEATURED_LISTS = listOf("ru-inside")
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(
+    androidx.compose.foundation.layout.ExperimentalLayoutApi::class,
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+)
 @Composable
 internal fun CommunityFeature(state: VeilState, onOpen: () -> Unit) {
     val settings = state.settings
@@ -230,28 +233,16 @@ internal fun CommunityFeature(state: VeilState, onOpen: () -> Unit) {
             ) {
                 FEATURED_LISTS.mapNotNull { state.community.communityList(it) }.forEach { list ->
                     val on = list.id in selected
-                    androidx.compose.material3.FilterChip(
+                    ExpressiveToggleChip(
                         selected = on,
                         onClick = { state.community.toggleCommunityList(list.id) },
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        leadingIcon = if (on) {
-                            { AppIcon(AppIcons.Check, modifier = Modifier.size(16.dp)) }
-                        } else null,
-                        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                            containerColor = scheme.surface.copy(alpha = 0.5f),
-                            labelColor = scheme.onSecondaryContainer,
-                            selectedContainerColor = scheme.primary,
-                            selectedLabelColor = scheme.onPrimary,
-                            selectedLeadingIconColor = scheme.onPrimary,
-                        ),
-                        border = null,
-                        label = { Text(list.title(language)) },
+                        label = list.title(language),
                     )
                 }
             }
             androidx.compose.material3.FilledTonalButton(
                 onClick = onOpen,
-                shape = androidx.compose.foundation.shape.CircleShape,
+                shapes = androidx.compose.material3.ButtonDefaults.shapes(),
                 colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
                     containerColor = scheme.surface.copy(alpha = 0.6f),
                     contentColor = scheme.onSurface,

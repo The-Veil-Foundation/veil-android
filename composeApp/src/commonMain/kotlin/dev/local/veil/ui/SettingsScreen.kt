@@ -1,12 +1,29 @@
 package dev.local.veil.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Arrangement
@@ -29,13 +46,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import dev.local.veil.core.AppIconStyle
 import dev.local.veil.core.Appearance
+import dev.local.veil.core.ColorTheme
 import dev.local.veil.core.ServerDnsMode
 import dev.local.veil.core.SplitMode
+import dev.local.veil.core.SpoofPreset
+import dev.local.veil.core.SubscriptionPayload
 import dev.local.veil.core.TcpStack
 import dev.local.veil.platform.VpnPhase
 import dev.local.veil.platform.VpnStatus
@@ -52,10 +76,10 @@ private val VpnPhase.label: String
 internal enum class SettingsPage(val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     HOME(AppIcons.Settings),
     CONNECTION(AppIcons.Power),
-    APPEARANCE(AppIcons.Moon),
+    APPEARANCE(AppIcons.Palette),
+    SPOOFER(AppIcons.Incognito),
     SUBSCRIPTIONS(AppIcons.Layers),
     NETWORK(AppIcons.Global),
-    DEVICE(AppIcons.Transfer),
     DIAGNOSTICS(AppIcons.Note),
     ABOUT(AppIcons.Info);
 
@@ -63,9 +87,9 @@ internal enum class SettingsPage(val icon: androidx.compose.ui.graphics.vector.I
         HOME -> tr("Настройки", "Settings")
         CONNECTION -> tr("Подключение", "Connection")
         APPEARANCE -> tr("Оформление", "Appearance")
+        SPOOFER -> tr("Спуфер", "Spoofer")
         SUBSCRIPTIONS -> tr("Подписки", "Subscriptions")
         NETWORK -> tr("Сеть туннеля", "Tunnel network")
-        DEVICE -> tr("Устройство", "Device")
         DIAGNOSTICS -> tr("Диагностика", "Diagnostics")
         ABOUT -> tr("О приложении", "About")
     }
@@ -92,10 +116,13 @@ private fun SettingsIndex(state: VeilState, status: VpnStatus, onPage: (Settings
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(SettingsPage.APPEARANCE.title(), style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                Text(tr("Фон, язык и вкладки", "Background, language and tabs"),
-                    style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                Text(
+                    colorThemeTitle(settings.colorTheme) + " · " + languageTitle(settings.language),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                )
             }
-            AccentIcon(AppIcons.Edit, Accent.SECONDARY, size = 52.dp)
+            AccentIcon(AppIcons.Palette, Accent.SECONDARY, size = 52.dp)
         }
     }
     ConnectedChoices(
@@ -118,14 +145,22 @@ private fun SettingsIndex(state: VeilState, status: VpnStatus, onPage: (Settings
     fun entry(page: SettingsPage, summary: String): @Composable () -> Unit = {
         SegmentAction(page.title(), summary, { onPage(page) }, page.icon)
     }
+    val spoofSummary = buildString {
+        append(spoofPresetTitle(settings.spoofPreset))
+        append(" · HWID ")
+        append(if (settings.sendHwid) tr("вкл", "on") else tr("выкл", "off"))
+    }
     SegmentedGroup(rows = listOf(
-        entry(SettingsPage.CONNECTION, tr("Раздельный туннель, уведомления", "Split tunneling, notifications")),
-        entry(SettingsPage.SUBSCRIPTIONS, tr("Подписок: ${state.subscriptions.size}", "Subscriptions: ${state.subscriptions.size}")),
+        entry(
+            SettingsPage.CONNECTION,
+            tr("Автопереподключение, порт, раздача", "Auto-reconnect, port, sharing"),
+        ),
+        entry(SettingsPage.SPOOFER, spoofSummary),
         entry(SettingsPage.NETWORK, "DNS · IPv6 · MTU ${settings.mtu}"),
     ))
     Spacer(Modifier.height(4.dp))
     SegmentedGroup(rows = listOf(
-        entry(SettingsPage.DEVICE, tr("ID устройства", "Device ID")),
+        entry(SettingsPage.SUBSCRIPTIONS, tr("Подписок: ${state.subscriptions.size}", "Subscriptions: ${state.subscriptions.size}")),
         entry(SettingsPage.DIAGNOSTICS, tr("Туннель: ${status.phase.label}", "Tunnel: ${status.phase.label}")),
         entry(SettingsPage.ABOUT, "Veil ${state.updates.appVersion}"),
     ))
@@ -146,7 +181,6 @@ internal fun SettingsScreen(
 ) {
     val settings = state.settings
     val clipboard = LocalClipboardManager.current
-    var showAbout by remember { mutableStateOf(false) }
     var confirmNewHwid by remember { mutableStateOf(false) }
     var editingHwid by remember { mutableStateOf(false) }
     var choosingLanguage by remember { mutableStateOf(false) }
@@ -178,6 +212,15 @@ internal fun SettingsScreen(
                                     checked = settings.autoConnect,
                                     onCheckedChange = { state.saveSettings(settings.copy(autoConnect = it)) },
                                     icon = AppIcons.Power,
+                                )
+                            },
+                            {
+                                SegmentSwitch(
+                                    title = tr("Автопереподключение", "Auto-reconnect"),
+                                    subtitle = tr("Восстанавливать туннель при обрыве соединения", "Automatically restore the tunnel after drops"),
+                                    checked = settings.autoReconnect,
+                                    onCheckedChange = { state.saveSettings(settings.copy(autoReconnect = it)) },
+                                    icon = AppIcons.AutoRefresh,
                                 )
                             },
                             {
@@ -220,17 +263,36 @@ internal fun SettingsScreen(
                             {
                                 SegmentSwitch(
                                     title = tr("Только локальный прокси", "Proxy-only mode"),
-                                    subtitle = tr(
-                                        "Без VPN-интерфейса: SOCKS/HTTP на 127.0.0.1:${settings.proxyPort}",
-                                        "No TUN interface: local SOCKS/HTTP on 127.0.0.1:${settings.proxyPort}",
-                                    ),
+                                    subtitle = if (settings.randomLocalPort) {
+                                        tr(
+                                            "Без VPN-интерфейса: SOCKS/HTTP на случайном порту",
+                                            "No TUN interface: local SOCKS/HTTP on a random port",
+                                        )
+                                    } else {
+                                        tr(
+                                            "Без VPN-интерфейса: SOCKS/HTTP на 127.0.0.1:${settings.proxyPort}",
+                                            "No TUN interface: local SOCKS/HTTP on 127.0.0.1:${settings.proxyPort}",
+                                        )
+                                    },
                                     checked = settings.proxyOnly,
                                     onCheckedChange = { state.saveSettings(settings.copy(proxyOnly = it)) },
                                     icon = AppIcons.Server,
                                 )
                             },
+                            {
+                                SegmentSwitch(
+                                    title = tr("Случайный локальный порт", "Random local port"),
+                                    subtitle = tr(
+                                        "Выбирать свободный порт при каждом подключении",
+                                        "Pick a free local port on every connection",
+                                    ),
+                                    checked = settings.randomLocalPort,
+                                    onCheckedChange = { state.saveSettings(settings.copy(randomLocalPort = it)) },
+                                    icon = AppIcons.Shuffle,
+                                )
+                            },
                         ) + listOfNotNull<@Composable () -> Unit>(
-                            if (settings.proxyOnly) {
+                            if (settings.proxyOnly && !settings.randomLocalPort) {
                                 @Composable {
                                     PortInput(
                                         value = settings.proxyPort,
@@ -279,7 +341,21 @@ internal fun SettingsScreen(
                     SharingSettings(state)
                 }
                 SettingsPage.APPEARANCE -> {
-                    BackgroundSettings(state)
+                    ColorThemePicker(
+                        selected = settings.colorTheme,
+                        dark = when (settings.appearance) {
+                            Appearance.LIGHT -> false
+                            Appearance.DARK -> true
+                            Appearance.SYSTEM -> isSystemInDarkTheme()
+                        } || settings.pitchBlack,
+                        onSelect = { state.saveSettings(state.settings.copy(colorTheme = it)) },
+                    )
+                    if (state.supportsAppIconSwitch) {
+                        AppIconPicker(
+                            selected = settings.appIcon,
+                            onSelect = { state.selectAppIcon(it) },
+                        )
+                    }
                     SettingsGroup(
                         title = tr("Оформление", "Appearance"),
                         icon = AppIcons.Moon,
@@ -303,6 +379,7 @@ internal fun SettingsScreen(
                             },
                         ),
                     )
+                    BackgroundSettings(state)
 
                     SettingsGroup(
                         title = tr("Кастомизация", "Customization"),
@@ -362,21 +439,9 @@ internal fun SettingsScreen(
                                     } else {
                                         tr("Подписок: ${state.subscriptions.size}", "Subscriptions: ${state.subscriptions.size}")
                                     },
-                                    subtitle = tr("Обновить, добавить, удалить", "Refresh, add, remove"),
+                                    subtitle = tr("Открыть список источников", "Open sources overview"),
                                     onClick = onOpenSubscriptions,
                                     icon = AppIcons.Layers,
-                                )
-                            },
-                            {
-                                SegmentSwitch(
-                                    title = tr("Показывать вкладку «Источники»", "Show the Sources tab"),
-                                    subtitle = tr(
-                                        "Откуда взялись серверы и что вернул каждый источник. Без вкладки страница открывается рядом выше.",
-                                        "Where the servers came from and what each source returned. Without the tab, the row above opens it.",
-                                    ),
-                                    checked = settings.showSourcesTab,
-                                    onCheckedChange = { state.saveSettings(state.settings.copy(showSourcesTab = it)) },
-                                    icon = AppIcons.Eye,
                                 )
                             },
                             {
@@ -400,12 +465,6 @@ internal fun SettingsScreen(
                                     subtitle = tr("QR-код для переноса подписок", "QR code to transfer subscriptions"),
                                     onClick = onOpenReceive,
                                     icon = AppIcons.Qr,
-                                )
-                            },
-                            {
-                                UserAgentInput(
-                                    stored = settings.userAgent,
-                                    onCommit = { state.saveSettings(state.settings.copy(userAgent = it)) },
                                 )
                             },
                         ),
@@ -522,9 +581,64 @@ internal fun SettingsScreen(
                     )
                     PingSettings(state)
                 }
-                SettingsPage.DEVICE -> {
+                SettingsPage.SPOOFER -> {
                     SettingsGroup(
-                        title = tr("Устройство", "Device"),
+                        title = tr("Маскировка клиента", "Client spoofing"),
+                        icon = AppIcons.Incognito,
+                        rows = listOf(
+                            {
+                                SegmentChoice(
+                                    title = tr("Spoof as", "Spoof as"),
+                                    subtitle = tr(
+                                        "Каким клиентом Veil представляется при загрузке подписок",
+                                        "Which client Veil identifies as when fetching subscriptions",
+                                    ),
+                                    options = listOf(
+                                        SpoofPreset.HAPP to "Happ",
+                                        SpoofPreset.VEIL to "Veil",
+                                        SpoofPreset.CUSTOM to tr("Свой", "Custom"),
+                                    ).map { (preset, label) ->
+                                        SegmentOption(label, settings.spoofPreset == preset) {
+                                            val updatedUa = when (preset) {
+                                                SpoofPreset.HAPP -> ""
+                                                SpoofPreset.VEIL -> ""
+                                                SpoofPreset.CUSTOM -> settings.userAgent.ifBlank { SubscriptionPayload.HAPP_USER_AGENT }
+                                            }
+                                            state.saveSettings(
+                                                state.settings.copy(
+                                                    spoofPreset = preset,
+                                                    userAgent = updatedUa,
+                                                ),
+                                            )
+                                        }
+                                    },
+                                    icon = AppIcons.Incognito,
+                                )
+                            },
+                            {
+                                SpooferUserAgentInput(
+                                    preset = settings.spoofPreset,
+                                    stored = settings.userAgent,
+                                    onCommit = { raw ->
+                                        val clean = raw.trim()
+                                        val nextPreset = when (clean) {
+                                            SubscriptionPayload.HAPP_USER_AGENT -> SpoofPreset.HAPP
+                                            dev.local.veil.AppVersion.USER_AGENT -> SpoofPreset.VEIL
+                                            else -> SpoofPreset.CUSTOM
+                                        }
+                                        state.saveSettings(
+                                            state.settings.copy(
+                                                spoofPreset = nextPreset,
+                                                userAgent = if (nextPreset == SpoofPreset.CUSTOM) clean else "",
+                                            ),
+                                        )
+                                    },
+                                )
+                            },
+                        ),
+                    )
+                    SettingsGroup(
+                        title = tr("Идентичность (HWID)", "Identity (HWID)"),
                         icon = AppIcons.Transfer,
                         rows = buildList<@Composable () -> Unit> {
                             add {
@@ -539,7 +653,7 @@ internal fun SettingsScreen(
                             if (settings.sendHwid) {
                                 add {
                                     SegmentAction(
-                                        title = tr("ID устройства", "Device ID"),
+                                        title = tr("Identity (HWID)", "Identity (HWID)"),
                                         subtitle = state.deviceId + " · " + tr("нажмите, чтобы скопировать", "tap to copy"),
                                         onClick = {
                                             clipboard.setText(AnnotatedString(state.deviceId))
@@ -550,16 +664,16 @@ internal fun SettingsScreen(
                                 }
                                 add {
                                     SegmentAction(
-                                        title = tr("Новый ID", "New ID"),
-                                        subtitle = tr("Для провайдера это новое устройство", "Your provider will see a new device"),
+                                        title = tr("Перегенерировать identity", "Regenerate identity"),
+                                        subtitle = tr("Выпустить новый HWID (провайдер увидит новое устройство)", "Issue a new HWID (provider will see a new device)"),
                                         onClick = { confirmNewHwid = true },
                                         icon = AppIcons.Refresh,
                                     )
                                 }
                                 add {
                                     SegmentAction(
-                                        title = tr("Задать вручную", "Set by hand"),
-                                        subtitle = tr("ID, который выдал провайдер", "The ID your provider issued"),
+                                        title = tr("Редактировать вручную", "Edit manually"),
+                                        subtitle = tr("Задать HWID, который выдал провайдер", "Set a custom HWID issued by your provider"),
                                         onClick = { editingHwid = true },
                                         icon = AppIcons.Edit,
                                     )
@@ -682,36 +796,32 @@ internal fun SettingsScreen(
                     val coreLabel = state.coreVersion?.takeIf { it.isNotBlank() }
                         ?.let { if (it.startsWith("veil-core", ignoreCase = true)) it else "veil-core $it" }
                         ?: tr("veil-core недоступно", "veil-core unavailable")
-                    Surface(
-                        shape = RoundedCornerShape(32.dp, 32.dp, 12.dp, 12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            Modifier.padding(20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            VeilMark(
-                                56.dp,
-                                background = MaterialTheme.colorScheme.primary,
-                                foreground = MaterialTheme.colorScheme.onPrimary,
-                            )
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Veil", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                                Text(
-                                    tr("Версия ${state.updates.appVersion}", "Version ${state.updates.appVersion}"),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    AboutHeroCard(
+                        appVersion = state.updates.appVersion,
+                        coreLabel = coreLabel,
+                    )
+                    SettingsGroup(
+                        title = tr("Ссылки", "Links"),
+                        icon = AppIcons.Link,
+                        rows = listOf(
+                            {
+                                SegmentAction(
+                                    title = tr("Telegram-канал", "Telegram channel"),
+                                    subtitle = "t.me/veilclient",
+                                    onClick = { state.updates.openUrl(TELEGRAM_CHANNEL_URL) },
+                                    icon = AppIcons.Send,
                                 )
-                                Text(
-                                    coreLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
+                            },
+                            {
+                                SegmentAction(
+                                    title = tr("GitHub · Veil Android", "GitHub · Veil Android"),
+                                    subtitle = "The-Veil-Foundation/veil-android",
+                                    onClick = { state.updates.openSource() },
+                                    icon = AppIcons.OpenInNew,
                                 )
-                            }
-                        }
-                    }
+                            },
+                        ),
+                    )
                     SettingsGroup(
                         title = tr("Сведения", "Details"),
                         icon = AppIcons.Info,
@@ -722,30 +832,20 @@ internal fun SettingsScreen(
                             { SegmentInfo(tr("Туннель", "Tunnel"), status.phase.label) },
                         ),
                     )
-                    SettingsGroup(
-                        title = tr("Обновления и код", "Updates & source"),
-                        icon = AppIcons.Update,
-                        rows = buildList<@Composable () -> Unit> {
-                            if (dev.local.veil.AppVersion.SELF_UPDATE_ENABLED) {
-                                add {
-                                    SegmentAction(
-                                        title = tr("Проверить обновления", "Check for updates"),
-                                        subtitle = tr("Текущая версия ${state.updates.appVersion} · GitHub Releases", "Current version ${state.updates.appVersion} · GitHub Releases"),
-                                        onClick = { state.updates.checkUpdates() },
-                                        icon = AppIcons.Update,
-                                    )
-                                }
-                            }
-                            add {
+                    if (dev.local.veil.AppVersion.SELF_UPDATE_ENABLED) {
+                        SettingsGroup(
+                            title = tr("Обновления", "Updates"),
+                            icon = AppIcons.Update,
+                            rows = listOf {
                                 SegmentAction(
-                                    title = tr("Исходный код", "Source code"),
-                                    subtitle = "The-Veil-Foundation/veil-android",
-                                    onClick = { state.updates.openSource() },
-                                    icon = AppIcons.Document,
+                                    title = tr("Проверить обновления", "Check for updates"),
+                                    subtitle = tr("Текущая версия ${state.updates.appVersion} · GitHub Releases", "Current version ${state.updates.appVersion} · GitHub Releases"),
+                                    onClick = { state.updates.checkUpdates() },
+                                    icon = AppIcons.Update,
                                 )
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(20.dp))
@@ -822,36 +922,6 @@ internal fun SettingsScreen(
             },
         )
     }
-
-    if (showAbout) {
-        val coreLabel = state.coreVersion?.takeIf { it.isNotBlank() }
-            ?.let { if (it.startsWith("veil-core", ignoreCase = true)) it else "veil-core $it" }
-            ?: tr("veil-core недоступно", "veil-core unavailable")
-        AlertDialog(
-            onDismissRequest = { showAbout = false },
-            title = { Text("Veil", fontWeight = FontWeight.Black) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(tr("Версия ${state.updates.appVersion}", "Version ${state.updates.appVersion}"), style = MaterialTheme.typography.bodyMedium)
-                    Text(coreLabel, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        tr("Узлов: ${state.servers.size} · подписок: ${state.subscriptions.size}", "Servers: ${state.servers.size} · subscriptions: ${state.subscriptions.size}"),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        tr("Туннель: ${status.phase.label}", "Tunnel: ${status.phase.label}"),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAbout = false }) { Text(tr("Закрыть", "Close")) }
-            },
-            dismissButton = {
-                TextButton(onClick = { state.updates.openSource() }) { Text(tr("Исходный код", "Source code")) }
-            },
-        )
-    }
 }
 
 @Composable
@@ -910,15 +980,291 @@ private fun PortInput(value: Int, label: String, onCommit: (Int) -> Unit) {
 }
 
 @Composable
-private fun UserAgentInput(stored: String, onCommit: (String) -> Unit) {
-    var text by remember { mutableStateOf(dev.local.veil.core.effectiveUserAgent(stored)) }
+private fun SpooferUserAgentInput(
+    preset: SpoofPreset,
+    stored: String,
+    onCommit: (String) -> Unit,
+) {
+    val activeValue = when (preset) {
+        SpoofPreset.HAPP -> SubscriptionPayload.HAPP_USER_AGENT
+        SpoofPreset.VEIL -> dev.local.veil.AppVersion.USER_AGENT
+        SpoofPreset.CUSTOM -> stored
+    }
+    var text by remember(preset) { mutableStateOf(activeValue) }
     SegmentInput(
         value = text,
         onValueChange = { raw ->
             text = raw
-            val trimmed = raw.trim()
-            onCommit(if (trimmed == dev.local.veil.AppVersion.USER_AGENT) "" else trimmed)
+            onCommit(raw)
         },
-        label = tr("User-Agent подписки", "Subscription User-Agent"),
+        label = tr("User-Agent (можно редактировать)", "User-Agent (editable)"),
+        icon = AppIcons.Edit,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
     )
+}
+
+private const val TELEGRAM_CHANNEL_URL = "https://t.me/veilclient"
+
+@Composable
+private fun colorThemeTitle(theme: ColorTheme): String = when (theme) {
+    ColorTheme.MATERIAL_YOU -> "Material You"
+    ColorTheme.DEFAULT -> tr("Стандартная", "Default")
+    ColorTheme.OCEAN -> tr("Океан", "Ocean")
+    ColorTheme.FOREST -> tr("Лес", "Forest")
+    ColorTheme.SUNSET -> tr("Закат", "Sunset")
+    ColorTheme.LAVENDER -> tr("Лаванда", "Lavender")
+    ColorTheme.MONOCHROME -> tr("Монохром", "Monochrome")
+}
+
+@Composable
+private fun spoofPresetTitle(preset: SpoofPreset): String = when (preset) {
+    SpoofPreset.HAPP -> "Happ"
+    SpoofPreset.VEIL -> "Veil"
+    SpoofPreset.CUSTOM -> tr("Свой", "Custom")
+}
+
+@Composable
+private fun appIconTitle(style: AppIconStyle): String = when (style) {
+    AppIconStyle.CLASSIC -> tr("Классическая", "Classic")
+    AppIconStyle.DARK -> tr("Тёмная", "Dark")
+    AppIconStyle.LIGHT -> tr("Светлая", "Light")
+    AppIconStyle.MONOCHROME -> tr("Монохром", "Mono")
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ColorThemePicker(
+    selected: ColorTheme,
+    dark: Boolean,
+    onSelect: (ColorTheme) -> Unit,
+) {
+    val dynamic = dynamicColorScheme(dark)
+    val scheme = MaterialTheme.colorScheme
+    SettingsGroup(
+        title = tr("Цветовая тема", "Color theme"),
+        icon = AppIcons.Palette,
+        rows = listOf {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ColorTheme.entries.forEach { theme ->
+                    val palette = paletteScheme(theme, dark, if (theme == ColorTheme.MATERIAL_YOU) dynamic else null)
+                    val isSelected = selected == theme
+                    val swatchShape = rememberMorphShape(isSelected, MaterialShapePresets.Cookie, turn = 0.25f)
+                    val interaction = remember { MutableInteractionSource() }
+                    val scale = pressScale(interaction, 0.94f)
+                    val cardBg by animateColorAsState(
+                        if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                        MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "theme-bg",
+                    )
+                    val cardFg by animateColorAsState(
+                        if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
+                        MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "theme-fg",
+                    )
+                    Surface(
+                        onClick = { onSelect(theme) },
+                        interactionSource = interaction,
+                        shape = RoundedCornerShape(22.dp),
+                        color = cardBg,
+                        contentColor = cardFg,
+                        modifier = Modifier.width(96.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+                    ) {
+                        Column(
+                            Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(swatchShape)
+                                    .background(palette.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.primary),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isSelected) {
+                                        AppIcon(
+                                            AppIcons.Check,
+                                            tint = palette.onPrimary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                colorThemeTitle(theme),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AppIconPicker(
+    selected: AppIconStyle,
+    onSelect: (AppIconStyle) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    SettingsGroup(
+        title = tr("Иконка приложения", "App icon"),
+        icon = AppIcons.Shield,
+        rows = listOf {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AppIconStyle.entries.forEach { style ->
+                    val isSelected = selected == style
+                    val (bg, fg) = when (style) {
+                        AppIconStyle.CLASSIC -> Color(0xFFDCE8D5) to Color(0xFF304E40)
+                        AppIconStyle.DARK -> Color(0xFF0B0C12) to Color(0xFFC5BDFF)
+                        AppIconStyle.LIGHT -> Color(0xFFF4F3FF) to Color(0xFF4944B9)
+                        AppIconStyle.MONOCHROME -> Color(0xFF1E1E22) to Color(0xFFF5F5F7)
+                    }
+                    val interaction = remember { MutableInteractionSource() }
+                    val scale = pressScale(interaction, 0.94f)
+                    val badgeShape = rememberMorphShape(isSelected, MaterialShapePresets.Cookie, turn = 0.25f)
+                    val cardBg by animateColorAsState(
+                        if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                        MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "icon-bg",
+                    )
+                    val cardFg by animateColorAsState(
+                        if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
+                        MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "icon-fg",
+                    )
+                    Surface(
+                        onClick = { onSelect(style) },
+                        interactionSource = interaction,
+                        shape = RoundedCornerShape(20.dp),
+                        color = cardBg,
+                        contentColor = cardFg,
+                        modifier = Modifier.weight(1f).graphicsLayer { scaleX = scale; scaleY = scale },
+                    ) {
+                        Column(
+                            Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(badgeShape)
+                                    .background(if (isSelected) scheme.primary else Color.Transparent)
+                                    .padding(3.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                VeilMark(size = 38.dp, background = bg, foreground = fg)
+                            }
+                            Text(
+                                appIconTitle(style),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AboutHeroCard(
+    appVersion: String,
+    coreLabel: String,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val reduced = LocalReduceMotion.current || LocalTvMode.current
+    val orbit = if (!reduced) {
+        val spin = rememberInfiniteTransition(label = "about-orbit")
+        val deg by spin.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(26000, easing = LinearEasing)),
+            label = "about-orbit-deg",
+        )
+        deg
+    } else 0f
+    Surface(
+        shape = RoundedCornerShape(32.dp),
+        color = scheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier.size(88.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { rotationZ = orbit }
+                        .clip(CachedMaterialShapes.Cookie9Sided)
+                        .background(scheme.primaryContainer),
+                )
+                VeilMark(
+                    size = 58.dp,
+                    background = scheme.primary,
+                    foreground = scheme.onPrimary,
+                )
+            }
+            Text("Veil", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(shape = CircleShape, color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer) {
+                    Text(
+                        "v$appVersion",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
+                }
+                Surface(shape = CircleShape, color = scheme.secondaryContainer, contentColor = scheme.onSecondaryContainer) {
+                    Text(
+                        coreLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
+                }
+            }
+        }
+    }
 }

@@ -11,6 +11,11 @@ import androidx.compose.material3.toShape
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -137,6 +142,7 @@ private fun rememberConnectedSeconds(
 
 private fun phaseLabel(status: VpnStatus, checking: Boolean): String = when {
     checking -> tr("Проверяем…", "Checking…")
+    status.reconnecting -> tr("Переподключение (${status.reconnectAttempt})…", "Reconnecting (${status.reconnectAttempt})…")
     status.isConnected -> tr("Защищено", "Protected")
     status.isPaused -> tr("Пауза", "Paused")
     status.phase == VpnPhase.CONNECTING -> tr("Подключаем…", "Connecting…")
@@ -145,6 +151,7 @@ private fun phaseLabel(status: VpnStatus, checking: Boolean): String = when {
 }
 
 private fun toggleLabel(status: VpnStatus) = when {
+    status.reconnecting -> tr("Отменить", "Cancel")
     status.isPaused -> tr("Возобновить", "Resume")
     status.isConnected -> tr("Отключить", "Disconnect")
     else -> tr("Подключить", "Connect")
@@ -158,6 +165,7 @@ fun StatusCard(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     background: androidx.compose.ui.graphics.ImageBitmap? = null,
+    countryFlag: String = "",
     checkingServer: ProxyConfig? = null,
     now: Long = 0L,
     active: Boolean = true,
@@ -184,7 +192,7 @@ fun StatusCard(
             Crossfade(
                 targetState = background,
                 modifier = Modifier.matchParentSize(),
-                animationSpec = if (reduced) androidx.compose.animation.core.snap() else tween(280),
+                animationSpec = if (reduced) androidx.compose.animation.core.snap() else MaterialTheme.motionScheme.defaultEffectsSpec(),
                 label = "server landscape",
             ) { image ->
                 val art = if (image == null) Modifier.valley(scheme.primaryContainer, scheme.primary)
@@ -210,27 +218,43 @@ fun StatusCard(
                         .padding(horizontal = 6.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = when {
-                            error -> scheme.errorContainer
-                            connected -> scheme.secondaryContainer
-                            else -> scheme.surfaceContainerHigh
-                        },
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Row(
-                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                        Surface(
+                            shape = CircleShape,
+                            color = when {
+                                error -> scheme.errorContainer
+                                connected -> scheme.secondaryContainer
+                                else -> scheme.surfaceContainerHigh
+                            },
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         ) {
-                            AppIcon(when {
-                                connected -> AppIcons.ShieldCheck
-                                status.isPaused -> AppIcons.Pause
-                                working -> AppIcons.Clock
-                                else -> AppIcons.ShieldOff
-                            }, modifier = Modifier.size(16.dp))
-                            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AppIcon(when {
+                                    connected -> AppIcons.ShieldCheck
+                                    status.isPaused -> AppIcons.Pause
+                                    working -> AppIcons.Clock
+                                    else -> AppIcons.ShieldOff
+                                }, modifier = Modifier.size(16.dp))
+                                Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (background == null && countryFlag.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CachedMaterialShapes.Cookie9Sided)
+                                    .background(scheme.surfaceContainerHigh.copy(alpha = 0.9f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(countryFlag, style = MaterialTheme.typography.titleSmall)
+                            }
                         }
                     }
                     Text(
@@ -246,8 +270,16 @@ fun StatusCard(
                         if (connected && !LocalTvMode.current) {
                             val seconds = rememberConnectedSeconds(true, status.connectedSince, now, active)
                             AppIcon(AppIcons.Clock, tint = Color.White, modifier = Modifier.size(18.dp))
-                            Text(formatDuration(seconds), color = Color.White,
-                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
+                            Text(
+                                buildString {
+                                    append(formatDuration(seconds))
+                                    status.proxyEndpoint?.let { append(" · $it") }
+                                },
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         } else {
                             Text(if (working || connected) current?.proto?.wire?.uppercase().orEmpty() else action,
                                 color = Color.White, style = MaterialTheme.typography.titleMedium)
@@ -255,7 +287,7 @@ fun StatusCard(
                         }
                     }
                 }
-                ConnectionSwitch(connected, working, status.isPaused, small, action, onToggle)
+                ConnectionSwitch(connected, working, status.isPaused, small, action, onToggle, cancellable = status.reconnecting)
             }
         }
         AnimatedVisibility(
@@ -282,31 +314,75 @@ private fun ConnectionSwitch(
     small: Boolean,
     action: String,
     onClick: () -> Unit,
+    cancellable: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
-    val scale = pressScale(source, .87f)
-    val angle by androidx.compose.animation.core.animateFloatAsState(
-        if (connected) 30f else 0f,
-        if (LocalReduceMotion.current || LocalTvMode.current) androidx.compose.animation.core.snap()
-        else MaterialTheme.motionScheme.defaultSpatialSpec(), label = "power turn",
+    val scale = pressScale(source, .86f)
+    val reduced = LocalReduceMotion.current || LocalTvMode.current
+    val baseAngle by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (connected) 30f else 0f,
+        animationSpec = if (reduced) androidx.compose.animation.core.snap()
+        else MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "power turn",
     )
-    val flower = androidx.compose.material3.MaterialShapes.Cookie12Sided.toShape()
-    val buttonShape = if (connected) RoundedCornerShape(26.dp) else CircleShape
+    val orbitAngle = if (!reduced && (connected || busy)) {
+        val spin = rememberInfiniteTransition(label = "power-orbit")
+        val duration = if (busy) 3200 else 24000
+        val value by spin.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(duration, easing = LinearEasing)),
+            label = "power-orbit-deg",
+        )
+        value
+    } else 0f
+
+    val innerSize = if (small) 66.dp else 82.dp
+    val innerCorner by animateDpAsState(
+        targetValue = when {
+            busy -> innerSize * 0.34f
+            connected -> if (small) 20.dp else 24.dp
+            else -> innerSize / 2f
+        },
+        animationSpec = if (reduced) androidx.compose.animation.core.snap()
+        else MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "power-corner",
+    )
+    val haloColor by animateColorAsState(
+        targetValue = if (connected) scheme.secondaryContainer else scheme.primaryContainer,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "power-halo",
+    )
+    val coreColor by animateColorAsState(
+        targetValue = if (connected) scheme.secondary else scheme.primary,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "power-core",
+    )
+    val coreFg by animateColorAsState(
+        targetValue = if (connected) scheme.onSecondary else scheme.onPrimary,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "power-fg",
+    )
+    val buttonShape = RoundedCornerShape(innerCorner)
     Box(
         Modifier.size(if (small) 90.dp else 110.dp).graphicsLayer { scaleX = scale; scaleY = scale },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.matchParentSize().graphicsLayer { rotationZ = angle }
-            .background(if (connected) scheme.secondaryContainer else scheme.primaryContainer, flower))
+        Box(
+            Modifier.matchParentSize()
+                .graphicsLayer { rotationZ = baseAngle + orbitAngle }
+                .background(haloColor, CachedMaterialShapes.Cookie12Sided),
+        )
         Surface(
-            onClick = onClick, interactionSource = source, enabled = !busy,
+            onClick = onClick, interactionSource = source, enabled = !busy || cancellable,
             shape = buttonShape,
-            color = if (connected) scheme.secondary else scheme.primary,
-            modifier = Modifier.size(if (small) 66.dp else 82.dp).tvFocusRing(buttonShape),
+            color = coreColor,
+            contentColor = coreFg,
+            modifier = Modifier.size(innerSize).tvFocusRing(buttonShape),
         ) {
             Box(contentAlignment = Alignment.Center) {
-                if (busy) ExpressiveLoader(diameter = 42.dp, color = scheme.onPrimary)
+                if (busy) ExpressiveLoader(diameter = 42.dp, color = coreFg)
                 else AppIcon(if (paused) AppIcons.Play else AppIcons.Power,
                     contentDescription = action, modifier = Modifier.size(if (small) 36.dp else 44.dp))
             }
@@ -336,6 +412,7 @@ private fun RowScope.ConnectionMetric(download: Boolean, speed: Long) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CompactStatusBar(
     status: VpnStatus,
@@ -346,24 +423,140 @@ fun CompactStatusBar(
     now: Long = 0L,
     active: Boolean = true,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val busy = checkingServer != null || status.phase == VpnPhase.CONNECTING
+    val connected = status.isConnected && !busy
+    val reduced = LocalReduceMotion.current || LocalTvMode.current
+    val source = remember { MutableInteractionSource() }
+    val scale = pressScale(source, 0.86f)
+    val angle by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (connected) 30f else 0f,
+        animationSpec = if (reduced) androidx.compose.animation.core.snap()
+            else MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "compact-power-turn",
+    )
+    val orbitAngle = if (!reduced && (connected || busy)) {
+        val spin = rememberInfiniteTransition(label = "compact-orbit")
+        val duration = if (busy) 3000 else 24000
+        val value by spin.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(duration, easing = LinearEasing)),
+            label = "compact-orbit-deg",
+        )
+        value
+    } else 0f
+    val innerCorner by animateDpAsState(
+        targetValue = when {
+            busy -> 12.dp
+            connected -> 11.dp
+            else -> 18.dp
+        },
+        animationSpec = if (reduced) androidx.compose.animation.core.snap()
+            else MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "compact-power-corner",
+    )
+    val outerColor by animateColorAsState(
+        targetValue = when {
+            status.phase == VpnPhase.ERROR -> scheme.errorContainer
+            connected -> scheme.secondaryContainer
+            else -> scheme.primaryContainer
+        },
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "compact-outer-color",
+    )
+    val innerColor by animateColorAsState(
+        targetValue = when {
+            status.phase == VpnPhase.ERROR -> scheme.error
+            connected -> scheme.secondary
+            else -> scheme.primary
+        },
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "compact-inner-color",
+    )
+    val innerContent by animateColorAsState(
+        targetValue = when {
+            status.phase == VpnPhase.ERROR -> scheme.onError
+            connected -> scheme.onSecondary
+            else -> scheme.onPrimary
+        },
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "compact-inner-fg",
+    )
+
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        FilledIconButton(onClick = onToggle, enabled = !busy, modifier = Modifier.size(48.dp)) {
-            if (busy) ExpressiveLoader(diameter = 22.dp)
-            else AppIcon(AppIcons.Power, contentDescription = toggleLabel(status))
+        Box(
+            Modifier
+                .size(48.dp)
+                .graphicsLayer { scaleX = scale; scaleY = scale },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer { rotationZ = angle + orbitAngle }
+                    .background(outerColor, CachedMaterialShapes.Cookie12Sided),
+            )
+            Surface(
+                onClick = onToggle,
+                interactionSource = source,
+                enabled = !busy || status.reconnecting,
+                shape = RoundedCornerShape(innerCorner),
+                color = innerColor,
+                contentColor = innerContent,
+                modifier = Modifier.size(35.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (busy) ExpressiveLoader(diameter = 18.dp, color = innerContent)
+                    else AppIcon(
+                        if (status.isPaused) AppIcons.Play else AppIcons.Power,
+                        contentDescription = toggleLabel(status),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
-        Column(Modifier.weight(1f)) {
-            Text((checkingServer ?: server)?.name ?: status.serverName.ifBlank { "Veil" },
-                style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                (checkingServer ?: server)?.name ?: status.serverName.ifBlank { "Veil" },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             val seconds = rememberConnectedSeconds(status.isConnected, status.connectedSince, now, active)
-            Text(phaseLabel(status, checkingServer != null) +
-                if (status.isConnected && !LocalTvMode.current) " · " + formatDuration(seconds) else "",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                status.phase == VpnPhase.ERROR -> scheme.error
+                                connected -> scheme.primary
+                                busy -> scheme.tertiary
+                                else -> scheme.outline
+                            },
+                        ),
+                )
+                Text(
+                    phaseLabel(status, checkingServer != null) +
+                        if (status.isConnected && !LocalTvMode.current) " · " + formatDuration(seconds) else "",
+                    color = if (connected) scheme.primary else scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = if (connected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PingPill(ms: Int?, measured: Boolean, pinging: Boolean) {
     val scheme = MaterialTheme.colorScheme
@@ -376,29 +569,31 @@ fun PingPill(ms: Int?, measured: Boolean, pinging: Boolean) {
         else -> scheme.secondaryContainer to scheme.onSecondaryContainer
     }
 
-    val bg by animateColorAsState(bgTarget, label = "ping-bg")
-    val fg by animateColorAsState(fgTarget, label = "ping-fg")
-    Surface(shape = RoundedCornerShape(10.dp), color = bg, contentColor = fg) {
+    val bg by animateColorAsState(bgTarget, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "ping-bg")
+    val fg by animateColorAsState(fgTarget, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "ping-fg")
+    Surface(shape = CircleShape, color = bg, contentColor = fg) {
         Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             if (pinging && !measured) {
                 ExpressiveLoader(diameter = 12.dp, color = fg)
             } else {
                 AppIcon(AppIcons.Bolt, modifier = Modifier.size(12.dp))
-                Spacer(Modifier.size(2.dp))
+                val pingSlide = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+                val pingFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
                 AnimatedContent(
                     targetState = ms,
                     transitionSpec = {
-                        (slideInVertically(tween(180)) { it } + fadeIn()) togetherWith
-                            (slideOutVertically { -it } + fadeOut())
+                        (slideInVertically(pingSlide) { it } + fadeIn(pingFade)) togetherWith
+                            (slideOutVertically(pingSlide) { -it } + fadeOut(pingFade))
                     },
                     label = "ping-value",
                 ) { value ->
                     Text(
                         text = value?.let { tr("$it мс", "$it ms") } ?: "—",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                         fontWeight = FontWeight.Bold,
                     )
                 }

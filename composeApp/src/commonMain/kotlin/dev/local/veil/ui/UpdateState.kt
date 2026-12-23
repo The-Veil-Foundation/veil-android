@@ -92,4 +92,6 @@ internal class UpdateState(
 
     fun openSource() = container.update.openSource()
 
+    fun openUrl(url: String) = container.update.openUrl(url)
+
 }

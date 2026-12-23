@@ -2,7 +2,6 @@ package dev.local.veil.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,7 +21,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -51,6 +53,7 @@ import dev.local.veil.core.Pairing
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun AddSheet(
     state: VeilState,
@@ -64,6 +67,18 @@ internal fun AddSheet(
     var error by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
     var readingImage by remember { mutableStateOf(false) }
+    val pickConfigFile = rememberConfigFilePicker { result ->
+        when (result) {
+            is ConfigFileResult.Loaded -> {
+                text = result.text
+                if (name.isBlank()) name = result.name.substringBeforeLast('.').trim()
+                error = null
+            }
+            ConfigFileResult.Cancelled -> Unit
+            ConfigFileResult.TooLarge -> error = tr("Файл слишком большой (до 4 МБ).", "File is too large (up to 4 MB).")
+            ConfigFileResult.Unreadable -> error = tr("Не удалось прочитать файл конфига.", "Could not read the config file.")
+        }
+    }
     val pickQrImage = rememberQrImagePicker { result ->
         readingImage = false
         when (result) {
@@ -125,18 +140,21 @@ internal fun AddSheet(
             )
         }
 
-        if (onScan != null || onReceive != null || pickQrImage != null) {
+        if (onScan != null || onReceive != null || pickQrImage != null || pickConfigFile != null) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (pickConfigFile != null) {
+                    SecondaryAction(AppIcons.Folder, Accent.PRIMARY, tr("Из файла", "From file"), pickConfigFile, Modifier.weight(1f), enabled = !working && !readingImage)
+                }
                 if (onScan != null) {
-                    SecondaryAction(AppIcons.Scan, Accent.PRIMARY, tr("Сканировать QR", "Scan QR"), onScan, Modifier.weight(1f), enabled = !working && !readingImage)
+                    SecondaryAction(AppIcons.Scan, Accent.SECONDARY, tr("QR-код", "Scan QR"), onScan, Modifier.weight(1f), enabled = !working && !readingImage)
                 }
                 if (onReceive != null) {
-                    SecondaryAction(AppIcons.Transfer, Accent.SECONDARY, tr("С устройства", "From device"), onReceive, Modifier.weight(1f), enabled = !working && !readingImage)
+                    SecondaryAction(AppIcons.Transfer, Accent.TERTIARY, tr("С устройства", "Device"), onReceive, Modifier.weight(1f), enabled = !working && !readingImage)
                 }
                 if (pickQrImage != null) {
                     SecondaryAction(
-                        AppIcons.Document, Accent.TERTIARY,
-                        if (readingImage) tr("Читаю QR из изображения…", "Reading QR from image…") else tr("QR из изображения", "QR from image"),
+                        AppIcons.Qr, Accent.PRIMARY,
+                        if (readingImage) tr("Читаю…", "Reading…") else tr("QR фото", "QR photo"),
                         onClick = { readingImage = true; error = null; pickQrImage() },
                         modifier = Modifier.weight(1f),
                         enabled = !working && !readingImage,
@@ -167,17 +185,23 @@ internal fun AddSheet(
             colors = veilFieldColors(),
             trailingIcon = {
                 if (text.isEmpty()) {
-                    IconButton(onClick = {
-                        clipboard.getText()?.text?.takeIf { it.isNotBlank() }?.let { text = it.trim() }
-                    }) {
+                    IconButton(
+                        onClick = {
+                            clipboard.getText()?.text?.takeIf { it.isNotBlank() }?.let { text = it.trim() }
+                        },
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
                         AppIcon(AppIcons.Paste, contentDescription = tr("Вставить", "Paste"))
                     }
                 } else {
-                    IconButton(onClick = {
-                        text = ""
-                        name = ""
-                        error = null
-                    }) {
+                    IconButton(
+                        onClick = {
+                            text = ""
+                            name = ""
+                            error = null
+                        },
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
                         AppIcon(AppIcons.Close, contentDescription = tr("Очистить", "Clear"))
                     }
                 }
@@ -188,8 +212,8 @@ internal fun AddSheet(
 
         AnimatedVisibility(
             visible = kind is AddInput.Kind.Subscription,
-            enter = fadeIn(tween(150)) + expandVertically(tween(180)),
-            exit = fadeOut(tween(100)) + shrinkVertically(tween(150)),
+            enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
         ) {
             OutlinedTextField(
                 colors = veilFieldColors(),
@@ -203,7 +227,11 @@ internal fun AddSheet(
             )
         }
 
-        AnimatedVisibility(visible = error != null, enter = fadeIn(tween(150)), exit = fadeOut(tween(100))) {
+        AnimatedVisibility(
+            visible = error != null,
+            enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+        ) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.errorContainer,
@@ -226,8 +254,8 @@ internal fun AddSheet(
 
         Button(
             onClick = ::submit,
+            shapes = ButtonDefaults.shapes(),
             enabled = canAdd,
-            shape = CircleShape,
             modifier = Modifier.fillMaxWidth().height(56.dp),
         ) {
             if (working) {
@@ -275,6 +303,7 @@ private fun SecondaryAction(icon: ImageVector, accent: Accent, label: String, on
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Detection(kind: AddInput.Kind, pairing: Boolean) {
     val scheme = MaterialTheme.colorScheme
@@ -294,9 +323,10 @@ private fun Detection(kind: AddInput.Kind, pairing: Boolean) {
         kind is AddInput.Kind.Invalid -> Line(AppIcons.Danger, tr("Не похоже на ссылку или адрес подписки", "Not a link or subscription URL"), scheme.error)
         else -> Line(null, "vless · vmess · trojan · ss · hy2 · tuic · anytls · wireguard · socks · http · https", scheme.onSurfaceVariant)
     }
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     AnimatedContent(
         targetState = line,
-        transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(90)) },
+        transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
         label = "detection",
     ) { current ->
         Row(

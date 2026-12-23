@@ -126,7 +126,7 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                     }
                     AccentIcon(AppIcons.Wifi, if (status.active) Accent.SECONDARY else Accent.PRIMARY, 60.dp)
                 }
-                if (status.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (status.busy) ExpressiveWavyProgress(Modifier.fillMaxWidth())
                 ExpressiveActionButton(
                     onClick = {
                         when {

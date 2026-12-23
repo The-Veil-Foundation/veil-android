@@ -68,6 +68,7 @@ internal fun <T> TabNavigation(
     val latestTabs by rememberUpdatedState(tabs)
     val latestOnSelect by rememberUpdatedState(onSelect)
     var animatingTo by remember { mutableStateOf<Int?>(null) }
+    val pageSpec = remember { spring<Float>(dampingRatio = 0.94f, stiffness = 460f) }
 
     LaunchedEffect(page, tabs, reduced) {
         val target = tabs.indexOf(page)
@@ -82,7 +83,7 @@ internal fun <T> TabNavigation(
             } else {
                 pagerState.animateScrollToPage(
                     target,
-                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 420f),
+                    animationSpec = pageSpec,
                 )
             }
         } finally {
@@ -105,7 +106,7 @@ internal fun <T> TabNavigation(
     HorizontalPager(
         state = pagerState,
         userScrollEnabled = swipeEnabled && !LocalTvMode.current && backProgress < 0f,
-        beyondViewportPageCount = 0,
+        beyondViewportPageCount = 1,
         key = { index -> tabs.getOrNull(index) ?: index },
         modifier = modifier.fillMaxSize().graphicsLayer {
             if (backProgress > 0f && !reduced) {

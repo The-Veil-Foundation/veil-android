@@ -5,6 +5,26 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-24
+
+### Русский
+
+- **Полный редизайн в стиле Material 3 Expressive (MD3E)**: все экраны переведены на `MaterialExpressiveTheme`, пружинную физику `MotionScheme.expressive()`, официальные формы `MaterialShapes` (`Cookie9Sided`, `Cookie12Sided`, `Clover4Leaf`, `Gem`), морфящиеся кнопки (`ButtonDefaults.shapes()`, `IconButtonDefaults.shapes()`, `TonalToggleButton`), волновые индикаторы прогресса (`LinearWavyProgressIndicator`) и `ContainedLoadingIndicator` для pull-to-refresh.
+- **Чистая навигация и первый запуск**: в нижней панели остались 4 основные вкладки (`Главная · Статистика · Маршрут · Настройки`); при первом запуске без серверов нижний докбар скрывается, оставляя экран приветствия с полем URL, вставкой из буфера, импортом конфига из файла (SAF), сканером QR и быстрым доступом к Spoofer/HWID и настройкам.
+- **Главный экран**: добавлен компактный переключатель подписок с MD3E-шейпом и шторкой выбора, обновлённая строка поиска (`SearchPill`) с морфингом и счётчиком совпадений, живая анимированная кнопка подключения (в том числе при прокрутке списка) и отображение флагов стран внутри MD3E-шейпов, когда нет фонового пейзажа.
+- **Новый раздел «Статистика» (`Stats`)**: столбчатый график трафика за 7 дней с детализацией по дням, плитки загрузки/отдачи, показатели потерь пакетов и счётчики ядра (`veil-stats`) в реальном времени + активная проверка потерь и быстрый переход к логам ядра.
+- **Темы и иконки приложения**: добавлены 7 цветовых тем (`Material You`, `Стандартная`, `Океан`, `Лес`, `Закат`, `Лаванда`, `Монохром`) и 4 переключаемые иконки приложения (`Классическая`, `Тёмная`, `Светлая`, `Монохром`).
+- **Подключение и Спуфер**: добавлены автопереподключение при обрыве (`Auto-reconnect` с экспоненциальной паузой и возможностью отмены), случайный локальный порт (`Random local port`), объединённый экран **Спуфер** (`Happ` / `Veil` / свой User-Agent + `Send HWID`, копирование и перегенерация Identity) и обновлённый экран **О приложении** со ссылками на Telegram-канал и GitHub.
+
+### English
+
+- **Full Material 3 Expressive (MD3E) redesign**: migrated every screen to `MaterialExpressiveTheme`, spring physics via `MotionScheme.expressive()`, official `MaterialShapes` (`Cookie9Sided`, `Cookie12Sided`, `Clover4Leaf`, `Gem`), morphing buttons (`ButtonDefaults.shapes()`, `IconButtonDefaults.shapes()`, `TonalToggleButton`), wavy progress indicators (`LinearWavyProgressIndicator`), and `ContainedLoadingIndicator` pull-to-refresh.
+- **Cleaner navigation & first-run experience**: streamlined the bottom bar to 4 core tabs (`Home · Stats · Routing · Settings`); on first launch with no servers, the bottom bar stays hidden to focus on the welcome screen with direct URL input, clipboard paste, config file import (SAF), QR scan, and quick Spoofer/HWID and Settings access.
+- **Home screen upgrades**: added a compact MD3E subscription switcher and bottom sheet, expressive `SearchPill` with morphing badge and live result count, animated power controls (both full and compact on scroll), and country flags inside MD3E shapes whenever no scenery illustration is available.
+- **New Stats tab**: 7-day interactive bar chart with daily breakdown, download/upload cards, real-time packet loss and core health counters (`veil-stats`), an active 5-packet loss probe, and one-tap access to core logs.
+- **Themes & app icons**: added 7 color themes (`Material You`, `Default`, `Ocean`, `Forest`, `Sunset`, `Lavender`, `Monochrome`) and 4 switchable launcher icons (`Classic`, `Dark`, `Light`, `Monochrome`).
+- **Connection & Spoofer**: added automatic reconnect with backoff and cancel support, random local proxy port, a unified **Spoofer** screen (`Happ` / `Veil` / custom User-Agent + `Send HWID`, copy and regenerate identity), and a refreshed **About** screen with Telegram and GitHub links.
+
 ## [0.4.6] — 2026-12-21
 
 ### Русский

@@ -11,19 +11,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
-import androidx.compose.material3.toShape
+import androidx.compose.material3.TonalToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -37,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ExpressiveActionButton(
     onClick: () -> Unit,
@@ -46,31 +51,72 @@ internal fun ExpressiveActionButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val reduceMotion = LocalReduceMotion.current || LocalTvMode.current
-    val corner by animateDpAsState(
-        targetValue = when {
-            pressed -> 16.dp
-            active -> 24.dp
-            else -> 36.dp
-        },
-        animationSpec = if (reduceMotion) snap() else spring(dampingRatio = .75f, stiffness = 700f),
-        label = "action-shape",
-    )
     val scale = pressScale(source, .97f)
-    val shape = RoundedCornerShape(corner)
+    val baseShape = if (active) RoundedCornerShape(22.dp) else CircleShape
+    val shapes = ButtonDefaults.shapes(
+        shape = baseShape,
+        pressedShape = RoundedCornerShape(16.dp),
+    )
     Button(
         onClick = onClick,
+        shapes = shapes,
         enabled = enabled,
         interactionSource = source,
-        shape = shape,
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
         modifier = modifier
             .heightIn(min = 64.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .tvFocusRing(shape),
+            .tvFocusRing(baseShape),
         content = content,
     )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun ExpressiveToggleChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    trailingIcon: ImageVector? = null,
+    showCheckmark: Boolean = leadingIcon == null && trailingIcon == null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    TonalToggleButton(
+        checked = selected,
+        onCheckedChange = { onClick() },
+        shapes = ToggleButtonDefaults.shapes(
+            shape = CircleShape,
+            pressedShape = RoundedCornerShape(10.dp),
+            checkedShape = RoundedCornerShape(12.dp),
+        ),
+        colors = ToggleButtonDefaults.tonalToggleButtonColors(
+            containerColor = scheme.surfaceContainerHigh,
+            contentColor = scheme.onSurface,
+            checkedContainerColor = scheme.primaryContainer,
+            checkedContentColor = scheme.onPrimaryContainer,
+        ),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        modifier = modifier.heightIn(min = 38.dp),
+    ) {
+        if (leadingIcon != null) {
+            AppIcon(leadingIcon, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+        } else if (selected && showCheckmark) {
+            AppIcon(AppIcons.Check, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+        )
+        if (trailingIcon != null) {
+            Spacer(Modifier.width(6.dp))
+            AppIcon(trailingIcon, modifier = Modifier.size(14.dp))
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -111,15 +157,14 @@ internal fun ConnectedChoices(
 
 internal enum class Accent { PRIMARY, SECONDARY, TERTIARY }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun AccentIcon(icon: ImageVector, accent: Accent, size: Dp = 44.dp) {
     val colors = MaterialTheme.colorScheme
     val shape = when (accent) {
-        Accent.PRIMARY -> MaterialShapes.Cookie9Sided
-        Accent.SECONDARY -> MaterialShapes.Clover4Leaf
-        Accent.TERTIARY -> MaterialShapes.Gem
-    }.toShape()
+        Accent.PRIMARY -> CachedMaterialShapes.Cookie9Sided
+        Accent.SECONDARY -> CachedMaterialShapes.Clover4Leaf
+        Accent.TERTIARY -> CachedMaterialShapes.Gem
+    }
     val (bg, fg) = when (accent) {
         Accent.PRIMARY -> colors.primaryContainer to colors.onPrimaryContainer
         Accent.SECONDARY -> colors.secondaryContainer to colors.onSecondaryContainer
