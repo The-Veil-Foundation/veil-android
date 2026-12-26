@@ -303,21 +303,33 @@ fun ServersScreen(
     val allManualIds = remember(state.servers) { state.servers.filter { it.source == null }.map { it.id }.toSet() }
     val filtersActive = activeSourceKey != null || byPing || aliveOnly || countries.isNotEmpty() || tags.isNotEmpty() || grouping != dev.local.veil.core.ListGrouping.SUBSCRIPTION
     LaunchedEffect(filtersActive) { onFilterActiveChange(filtersActive) }
+    var handledFiltersSignal by remember { mutableStateOf(openFiltersSignal) }
+    var handledSourcesSignal by remember { mutableStateOf(openSourcesSignal) }
+    var handledManualSelectSignal by remember { mutableStateOf(startManualSelectSignal) }
     LaunchedEffect(openFiltersSignal) {
-        if (openFiltersSignal > 0) showFiltersSheet = true
+        if (openFiltersSignal > handledFiltersSignal) {
+            handledFiltersSignal = openFiltersSignal
+            showFiltersSheet = true
+        }
     }
     LaunchedEffect(openSourcesSignal) {
-        if (openSourcesSignal > 0) showSubscriptionsSheet = true
+        if (openSourcesSignal > handledSourcesSignal) {
+            handledSourcesSignal = openSourcesSignal
+            showSubscriptionsSheet = true
+        }
     }
     LaunchedEffect(startManualSelectSignal) {
-        if (startManualSelectSignal > 0 && allManualIds.isNotEmpty()) {
-            if (state.settings.listGrouping != dev.local.veil.core.ListGrouping.SUBSCRIPTION) {
-                state.saveSettings(state.settings.copy(listGrouping = dev.local.veil.core.ListGrouping.SUBSCRIPTION))
+        if (startManualSelectSignal > handledManualSelectSignal) {
+            handledManualSelectSignal = startManualSelectSignal
+            if (allManualIds.isNotEmpty()) {
+                if (state.settings.listGrouping != dev.local.veil.core.ListGrouping.SUBSCRIPTION) {
+                    state.saveSettings(state.settings.copy(listGrouping = dev.local.veil.core.ListGrouping.SUBSCRIPTION))
+                }
+                collapsed = collapsed - "manual"
+                searchCollapsed = searchCollapsed - "manual"
+                selectedForDelete = emptySet()
+                selectingManual = true
             }
-            collapsed = collapsed - "manual"
-            searchCollapsed = searchCollapsed - "manual"
-            selectedForDelete = emptySet()
-            selectingManual = true
         }
     }
     LaunchedEffect(allManualIds) {
