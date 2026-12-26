@@ -5,6 +5,16 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.5.2] — 2026-12-26
+
+### Changed
+
+- Updated bundled `veil-core` to **v0.2.8** (upstream ryNet v1.25.0 sync, Yggdrasil outbound support, shared routing outbounds/balancers, exit-country probe and streaming speedtest improvements).
+
+### Fixed
+
+- Fixed a bug where the Filters sheet, Sources sheet, or manual selection mode could reopen on their own when swiping back to the Home tab after previously opening them.
+
 ## [0.5.1] — 2026-12-26
 
 ### Changed

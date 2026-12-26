@@ -3,10 +3,10 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-version="${VEIL_CORE_VERSION:-0.2.4}"
+version="${VEIL_CORE_VERSION:-0.2.8}"
 repo="${VEIL_CORE_REPO:-The-Veil-Foundation/veil-core}"
 asset="veil-core-android-jniLibs.zip"
-pinned_sha256="e014f397da45a02eb0b0041f67ca18f8f0c0347b9f4bc736b7c49e92aa0b2b7e"
+pinned_sha256="6f36e2c66bf853e493e7614a4bb3f29d45b0b908a73284535414d2d1063936b0"
 output="$root/composeApp/build/generated/veilJniLibs"
 stamp="$output/.veil-core-stamp"
 abis=(arm64-v8a armeabi-v7a x86_64)
@@ -19,7 +19,7 @@ if [[ -n "${VEIL_CORE_DIR:-}" ]]; then
 fi
 
 expected_stamp="${repo}@v${version}"
-if [[ "$version" == "0.2.4" && "$repo" == "The-Veil-Foundation/veil-core" ]]; then
+if [[ "$version" == "0.2.8" && "$repo" == "The-Veil-Foundation/veil-core" ]]; then
     expected_stamp="${expected_stamp} ${pinned_sha256}"
 fi
 
@@ -46,7 +46,7 @@ trap 'rm -rf "$tmp"' EXIT
 echo "Fetching ${asset} (v${version}) from ${repo}..."
 curl -fsSL --retry 3 "${base_url}/${asset}" -o "${tmp}/${asset}"
 
-if [[ "$version" == "0.2.4" && "$repo" == "The-Veil-Foundation/veil-core" ]]; then
+if [[ "$version" == "0.2.8" && "$repo" == "The-Veil-Foundation/veil-core" ]]; then
     expected="$pinned_sha256"
 else
     curl -fsSL --retry 3 "${base_url}/SHA256SUMS" -o "${tmp}/SHA256SUMS"

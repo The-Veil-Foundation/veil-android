@@ -1,0 +1,2 @@
+- Updated veil-core to v0.2.8 (ryNet v1.25.0 sync, Yggdrasil support, shared routing outbounds, and probe/speedtest improvements)
+- Fixed Filters, Sources, and manual select unexpectedly reopening when swiping back to the Home tab
