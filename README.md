@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://faustyu1.github.io/veil/">Website</a> ·
+  <a href="https://veil.faustyu.xyz">Website</a> ·
   <a href="https://github.com/The-Veil-Foundation/veil-macos">macOS</a> ·
   <a href="https://github.com/The-Veil-Foundation/veil-ios">iOS</a> ·
   <a href="https://github.com/The-Veil-Foundation/veil-android/releases">Download</a> ·
@@ -40,167 +40,64 @@
 
 ---
 
-Veil for Android is a Kotlin Multiplatform + Jetpack Compose port of
-[veil-ios](https://github.com/The-Veil-Foundation/veil-ios) using [veil-core](https://github.com/The-Veil-Foundation/veil-core) for the VPN, server probes and internet sharing.
-
-> Device testing for the previous Android runtime is documented in the [0.3.1 release notes](docs/releases/v0.3.1.md).
+Veil for Android is a native Kotlin Multiplatform + Jetpack Compose client powered by **[veil-core](https://github.com/The-Veil-Foundation/veil-core)** (a single Rust proxy & TUN engine based on [yzewe/ryNet](https://github.com/yzewe/ryNet)). It brings a Material 3 Expressive experience to phones, tablets, and Android TV — with subscription profiles, split routing, real-time traffic stats, and zero proprietary dependencies.
 
 > **Disclaimer.** Veil is a client for proxy protocols intended for privacy, development,
 > and lawful circumvention of censorship. You are responsible for complying with the laws
 > and terms of service that apply to you. The bundled core is third-party software under
 > its own licence.
 
-## Development updates
-
-- Experimental [internet sharing](docs/internet-sharing.md) through Shizuku or an
-  authenticated proxy. Active sharing retains the hotspot and credentials during
-  VPN server/core switches; traffic pauses briefly. Disconnect, pause or VPN failure
-  stops sharing. Reconnection behavior still needs hardware validation.
-- Android TV: server action buttons for remotes, improved text scrolling, focus
-  entry in settings and theme-colored screen margins. ARMv7 builds have been
-  installed on an Android 11 TV box; final visual validation is pending.
-- Subscription refresh preserves stable node IDs, isolates sources and updates
-  imported groups. Translation dictionaries load on demand; unchanged logs skip
-  repeated masking, with masking performed off the UI thread.
-- Release APKs use code/resource shrinking and ABI splits. Optional extra ZIP
-  compression via `Scripts/recompress-apk.py` produces an **unsigned** APK that
-  must be aligned and signed again; gains are modest because native cores dominate.
-
 ## Install
 
-Grab an APK from the [latest release](https://github.com/The-Veil-Foundation/veil-android/releases/latest):
+Download an APK from the [latest release](https://github.com/The-Veil-Foundation/veil-android/releases/latest):
 
-| File | For |
+| File | Architecture |
 | --- | --- |
-| `veil-<version>-armeabi-v7a.apk` | 32-bit ARMv7 phones and Android TV boxes |
-| `veil-<version>-arm64-v8a.apk` | phones and most Android TV boxes — the one you need |
-| `veil-<version>-x86_64.apk` | emulators and x86 devices |
+| `veil-<version>-arm64-v8a.apk` | Modern Android phones, tablets, and most TV boxes (recommended) |
+| `veil-<version>-armeabi-v7a.apk` | 32-bit ARMv7 phones and older Android TV boxes |
+| `veil-<version>-x86_64.apk` | Emulators and x86 devices |
 
-Allow installing from unknown sources when Android asks. Requires Android 7.0 (API 24) or
-later; 32-bit ARMv7 devices are supported. The app checks GitHub Releases for updates
-itself (*Settings → Check for updates*).
+Requires Android 7.0 (API 24) or later. In-app updates are available under **Settings → Check for updates**.
 
 ## Features
 
 ### Protocols
+A single Rust engine (**[veil-core](https://github.com/The-Veil-Foundation/veil-core)**) handles **VLESS** (REALITY, TLS, Vision, XHTTP, gRPC, WebSocket, HTTPUpgrade), **VMess**, **Trojan**, **Shadowsocks**, **Hysteria2**, **TUIC**, **AnyTLS**, **WireGuard**, **SOCKS**, and **HTTP/HTTPS**.
 
-The Rust engine handles VLESS, VMess, Trojan, Shadowsocks, WireGuard, Hysteria2, TUIC and AnyTLS.
+### Subscriptions & import
+- **Formats** — plain share links, base64 subscription lists, Xray JSON configs, Mihomo / Clash YAML, plus `happ://` and `incy://` links.
+- **Panel headers** — parses `Subscription-Userinfo` (traffic & expiry), `Profile-Title`, `Announce`, `Support-Url`, and `Profile-Web-Page-Url`.
+- **Spoofer & HWID** — switchable User-Agent (`Happ` / `Veil` / custom) and device ID management.
+- **QR & transfer** — built-in camera QR scanner (no Google Play Services), QR import from image files, and local-network Phone → Android TV transfer.
 
-### Subscriptions
+### Routing, DNS & network
+- **Split tunneling** — route all apps, exclude selected apps, or tunnel only selected apps.
+- **Routing rules & presets** — Global, Bypass LAN, Bypass Russia, and custom ordered rules with `geosite` / `geoip` databases and community lists.
+- **Tunnel controls** — pause/resume without dropping the session, auto-reconnect, IPv6, custom MTU, FakeDNS, and TLS fragmentation (`finalmask`).
+- **Internet sharing** — share your VPN connection over local proxy or Shizuku hotspot.
 
-- Plain share links, base64 lists, ready-made Xray config arrays and **Mihomo / Clash YAML**
-  (`proxies:` plus simple `select` / `url-test` groups). Nested groups, built-in
-  `DIRECT`/`REJECT` members and provider/filter-based groups are reported as unsupported;
-  Mihomo routing rules are not imported. Imported groups are available in Routing → Groups;
-  importing them does not automatically change your default route.
-- **Happ** (`happ://`) and **INCY** (`incy://`) share links.
-- Xray configs with a balancer show how many outbounds the panel folded into the node.
-- Manual, per-group and scheduled refresh.
-- Reads `subscription-userinfo`, so each subscription card shows traffic used and expiry.
-- Rename servers and subscriptions from their action sheets. Custom names are stored
-  separately from panel data and retained across subscription refreshes.
-
-### Node verification and failover
-
-- Before connecting, a second, independent core instance performs a **real HTTPS request**
-  through the node — catching dead ports *and* bad credentials.
-- If the selected node fails, the fastest alternatives from the same subscription are probed
-  and used automatically.
-- Switching servers keeps the live tunnel up while the candidate is tested; the session timer
-  survives.
-
-### Servers
-
-- **Action sheet** per server and subscription — connect, ping, copy or share the link, show a
-  QR, refresh or delete the subscription.
-- **Node details** — protocol, address, transport and security, with keys hidden until you tap
-  *Show keys*.
-- **Three ping modes** — TCP handshake (fast), ICMP (like `ping`), or a **real** request through
-  the server (what apps actually feel). Ping one node or a whole group.
-
-### Share and transfer
-
-- **Share links and QR codes** for any node, rebuilt from its config (`ShareLink`, the inverse
-  of the parser).
-- **QR from image** — Add → QR from image opens Android's file picker. The decoded text
-  is placed in the input for review; nothing is imported or fetched until you confirm.
-  Supports normal, inverted and transparent-background QR images. Files are limited to
-  16 MB and downsampled to at most 2048 pixels per side; crop around small codes if needed.
-  Does not require camera or broad gallery access.
-- **Phone → TV transfer.** The TV box shows a QR with its LAN address; the phone scans it and
-  sends its subscriptions and manual servers over the local network. Only private
-  (`10/8`, `172.16/12`, `192.168/16`) addresses are accepted, so a forged QR cannot make the
-  phone send them to a server on the internet.
-- **System share sheet** for sending anything to another app.
-
-### Network
-
-- **Split tunneling** — everything through VPN, everything *except* selected apps, or *only*
-  selected apps, with search.
-- **Pause** — closes the tunnel so traffic goes directly, while the app, notification and
-  session stay alive; resume recreates the TUN and reconnects.
-- **IPv6** in the tunnel or around it, adjustable **MTU**.
-- **RU bypass** — `.ru` / `.su` / `.рф` go direct.
-- **DPI fragmentation** — TLS ClientHello fragmentation via the profile’s `finalmask` settings.
-- **Routing and DNS editors** — presets, ordered rules, server groups, community lists
-  and geo-database management. Engine-specific behavior still needs broader device testing.
-
-### Everything else
-
-- **Material 3 Expressive** — spring motion, emphasized typography, pill chips and a floating
-  navigation bar in portrait that becomes a side rail in landscape and on TV. Content is kept
-  clear of display cutouts.
-- **Live UI** — download/upload speed, session time, pulsing connection state, floating toasts.
-- **Cleaner server screen** — animated search, no Veil logo/title in the header, larger
-  button logos and a compact connection card without a duplicate left-hand logo.
-- **Predictive back** — gesture-driven transitions with a previous-screen preview for tabs,
-  routing subpages, subscription details, logs, split tunneling and transfer screens.
-  Uses Android's predictive-back events; gesture behavior still needs device validation.
-- **Settings** — one scrollable list, with app/core logs and a privacy-safe diagnostic summary.
-- **Notification / Live Updates** — session timer, pause/resume and disconnect. Requests an
-  Android 16+ status chip; Samsung Now Bar / ColorOS Live Alerts availability depends on
-  firmware, permissions and OEM eligibility rules. Falls back to a regular notification.
-- **QR scanner** — camera2 + ZXing, no Google Play Services required; autofocus, torch and
-  high-resolution analysis for small codes.
-- **Android TV** — launcher entry, banner, full D-pad navigation and a *Receive from another
-  device* screen.
-- **Pitch Black** — true-black theme for OLED screens.
-- **App and core logs** — separate App, Tunnel and Checks views, filtering, copy and clear.
-  The app log is an in-memory session log, capped at 500 events; it is not a crash archive.
-- **12 language choices** — RU/EN plus the macOS translation tables for Chinese, Spanish,
-  Hindi, Arabic, French, Portuguese, German, Japanese, Indonesian and Turkish. Arabic uses
-  RTL layout. Android-only or dynamic strings without a matching translation fall back to
-  English; see [translation coverage](docs/translations.md).
-- **Over-the-air updates** — straight from GitHub Releases.
+### Interface & diagnostics
+- **Material 3 Expressive** — spring motion, 7 color themes (including Material You and Pitch Black), 4 switchable app icons, and full Android TV D-pad support.
+- **Stats & probes** — 7-day traffic history, live upload/download counters, packet-loss checks, TCP / ICMP / HTTP latency testing, and speedtest.
+- **Logs & privacy** — separate App, Tunnel, and Core log views with automatic secret masking.
+- **12 languages** — English, Русский, 中文, Español, हिन्दी, العربية (RTL), Français, Português, Deutsch, 日本語, Bahasa Indonesia, Türkçe.
 
 ## How it works
 
 ```
-apps ──► Android routing ──► TUN (VpnService.establish())
-                                │ fd
-                                ▼
-                       veil-core userspace TUN
-                                │ rules, sniffing, DNS
-                                ▼
+Android apps ──► Android routing ──► TUN (VpnService.establish())
+                                        │ fd
+                                        ▼
+                               veil-core userspace TUN
+                                        │ rules, sniffing, DNS
+                                        ▼
    VLESS / VMess / Trojan / SS / WireGuard / Hysteria2 / TUIC / AnyTLS
-                                │
-                                ▼
-                              server
+                                        │
+                                        ▼
+                                      server
 ```
 
-The VPN service passes its TUN descriptor to veil-core through JNI. The core protects outgoing sockets through Android VpnService.
-
-<details>
-<summary>Details</summary>
-
-- The core runs inside the app process, so the package is excluded from the tunnel
-  (`Builder.addDisallowedApplication`) — otherwise its sockets to the server would loop back
-  into the same TUN.
-- On a server switch the service recreates the TUN. The Rust worker owns a duplicate of its descriptor.
-- Pause closes the TUN and stops the core, so traffic goes out directly while the foreground
-  service keeps running; resume creates a fresh interface and starts the core again.
-
-</details>
+The VPN service passes the TUN file descriptor to `veil-core` via JNI and protects outgoing sockets through `VpnService.protect`, while excluding the Veil package itself to prevent routing loops.
 
 ## Build from source
 
@@ -209,68 +106,29 @@ Requires JDK 21 and Android SDK 36.
 ```bash
 git clone https://github.com/The-Veil-Foundation/veil-android.git && cd veil-android
 
-./gradlew :composeApp:assembleDebug    # APK
+./gradlew :composeApp:assembleDebug
 ```
 
-Gradle downloads [veil-core libraries](docs/veil-core.md) for all three ABIs and verifies SHA-256.
+Gradle automatically downloads pinned `veil-core` libraries for all ABIs and verifies their SHA-256 checksums.
 
 ```bash
 ./gradlew :composeApp:desktopTest
-./gradlew :composeApp:compileDebugKotlinAndroid
 ./gradlew :composeApp:assembleRelease -PabiSplits
 ```
 
-Release APKs are written to `composeApp/build/outputs/apk/release/` as
-`composeApp-<abi>-release.apk`. Published release assets use `veil-<version>-<abi>.apk`.
-Updating an existing installation requires the same signing key; do not uninstall if
-you need to preserve its data.
-
-<details>
-<summary>Releases and signing</summary>
-
-Releases are built **manually**: *Actions → Release → Run workflow*, with a tag such as
-`v0.1.1` that must match the `VERSION` file (the single source of the app version). Nothing runs on push or tags. A build-only check
-runs the same way via *Actions → CI*.
-
-ABI splits are enabled with `-PabiSplits`, so a plain `assembleDebug` still builds one APK.
-The core ships for `armeabi-v7a`, `arm64-v8a`, and `x86_64`.
-
-For a release key set `VEIL_KEYSTORE`, `VEIL_KEYSTORE_PASSWORD`, `VEIL_KEY_ALIAS` and
-`VEIL_KEY_PASSWORD` (or the matching repository secrets); otherwise the debug key is used.
-
-Step-by-step guide: [`docs/release.md`](docs/release.md) (Russian).
-
-</details>
-
-<details>
-<summary>Logs</summary>
-
-In the app: *Settings → App and core logs*. App events are kept only for the current process.
-The core writes to `Android/data/org.veil.app/files/core.log`.
-The log viewer and its copy action mask known credentials, URLs, hosts and IP addresses.
-Original core files and config exports are not rewritten and can still contain secrets.
-Masking is best-effort: review any diagnostic material before sharing.
-*Share diagnostics* exports only aggregate server/protocol counts and the app
-version, not raw logs, profiles, URLs or device IDs.
-
-</details>
+For signed release builds, provide `VEIL_KEYSTORE`, `VEIL_KEYSTORE_PASSWORD`, `VEIL_KEY_ALIAS`, and `VEIL_KEY_PASSWORD` environment variables.
 
 ## Project layout
 
 ```
-composeApp/
-└── src/
-    ├── commonMain/kotlin/dev/local/veil/
-    │   ├── core/      ProxyConfig, LinkParser, TunnelProfile, AppSettings
-    │   ├── platform/  AppContainer, VpnController, LogProvider, UpdateService, Device
-    │   └── ui/        App, screens, components, theme, motion
-    ├── androidMain/kotlin/
-    │   ├── dev/local/veil/MainActivity.kt
-    │   └── dev/local/veil/platform/  VeilVpnService, VeilCore, AndroidUpdateService
-    ├── desktopMain/   desktop stubs (no core)
-    └── commonTest/    parser and config builder tests
-Scripts/           core download and packaging
-docs/              veil-core integration, release guide
+composeApp/src/
+  commonMain/kotlin/dev/local/veil/
+    core/        ProxyConfig, LinkParser, TunnelProfile, AppSettings
+    platform/    AppContainer, VpnController, LogProvider, UpdateService
+    ui/          App, screens, components, theme, motion
+  androidMain/   MainActivity, VeilVpnService, VeilCore, AndroidUpdateService
+  commonTest/    parser and config builder tests
+Scripts/         core download and packaging scripts
 ```
 
 ## Other platforms
@@ -280,9 +138,9 @@ docs/              veil-core integration, release guide
 
 ## Acknowledgements
 
-- [The Veil Foundation/veil-core](https://github.com/The-Veil-Foundation/veil-core) and [yzewe/ryNet](https://github.com/yzewe/ryNet) — native VPN engine
+- [The-Veil-Foundation/veil-core](https://github.com/The-Veil-Foundation/veil-core) (based on [yzewe/ryNet](https://github.com/yzewe/ryNet)) — native Rust proxy & TUN engine
 - [ZXing](https://github.com/zxing/zxing) — QR decoding
-- [JetBrains Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) — UI
+- [JetBrains Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) — UI framework
 
 ## Star History
 
@@ -296,6 +154,4 @@ docs/              veil-core integration, release guide
 
 ## License
 
-Veil for Android is free software, licensed under the **GNU Affero General Public License
-v3.0** — see [LICENSE](LICENSE). It inherits the licence of the original project.
-See the [veil-core source and license](https://github.com/The-Veil-Foundation/veil-core/tree/v0.2.4) for upstream attribution.
+Veil for Android is free software, licensed under the **GNU Affero General Public License v3.0** — see [LICENSE](LICENSE). The bundled [veil-core](https://github.com/The-Veil-Foundation/veil-core) library (based on [yzewe/ryNet](https://github.com/yzewe/ryNet)) is licensed under **GPL-3.0-or-later**.
