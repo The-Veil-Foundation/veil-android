@@ -32,6 +32,12 @@
   <a href="CHANGELOG.md">Что нового</a>
 </p>
 
+<p align="center">
+  <img src=".github/assets/screenshot-dark.ru.png" width="280" alt="Veil для Android (тёмная тема)">
+  &nbsp;&nbsp;
+  <img src=".github/assets/screenshot-light.ru.png" width="280" alt="Veil для Android (светлая тема)">
+</p>
+
 ---
 
 Veil для Android — порт [veil-ios](https://github.com/The-Veil-Foundation/veil-ios) на
