@@ -558,58 +558,39 @@ internal fun SearchPill(
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     }
     val borderColor by animateColorAsState(
-        targetValue = if (hasQuery) scheme.primary.copy(alpha = 0.55f) else scheme.outlineVariant.copy(alpha = 0.35f),
+        targetValue = if (hasQuery) scheme.primary.copy(alpha = 0.45f) else scheme.outlineVariant.copy(alpha = 0f),
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "search-border",
     )
-    val badgeBg by animateColorAsState(
-        targetValue = if (hasQuery) scheme.primaryContainer else scheme.surfaceContainerHigh,
+    val iconTint by animateColorAsState(
+        targetValue = if (hasQuery) scheme.primary else scheme.onSurfaceVariant,
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-        label = "search-badge-bg",
-    )
-    val badgeFg by animateColorAsState(
-        targetValue = if (hasQuery) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-        label = "search-badge-fg",
-    )
-    val badgeShape = rememberMorphShape(
-        active = hasQuery,
-        from = MaterialShapePresets.Circle,
-        to = MaterialShapePresets.Cookie,
-        turn = 0.25f,
+        label = "search-icon-tint",
     )
 
     Surface(
         shape = CircleShape,
-        color = scheme.surfaceContainerHighest,
-        border = BorderStroke(1.2.dp, borderColor),
+        color = scheme.surfaceContainer,
+        border = if (hasQuery) BorderStroke(1.dp, borderColor) else null,
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(
             Modifier
-                .heightIn(min = 52.dp)
-                .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                .heightIn(min = 46.dp)
+                .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(badgeShape)
-                    .background(badgeBg),
-                contentAlignment = Alignment.Center,
-            ) {
-                AppIcon(
-                    AppIcons.Search,
-                    tint = badgeFg,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+            AppIcon(
+                AppIcons.Search,
+                tint = iconTint,
+                modifier = Modifier.size(18.dp),
+            )
             androidx.compose.foundation.text.BasicTextField(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
                     color = scheme.onSurface,
                     fontWeight = FontWeight.Medium,
                 ),
@@ -619,7 +600,7 @@ internal fun SearchPill(
                     if (query.isEmpty()) {
                         Text(
                             tr("Поиск серверов…", "Search servers…"),
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

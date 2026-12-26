@@ -2,6 +2,9 @@ package dev.local.veil.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -9,6 +12,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,17 +34,20 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.shape.CircleShape
@@ -51,9 +59,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -63,6 +77,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.AppLanguage
@@ -152,38 +167,58 @@ private fun ActionsSheet(
     )
 
     LaunchedEffect(page) {
-        if (page != SheetPage.ACTIONS && sheetState.isVisible) {
+        if (page != SheetPage.ACTIONS && sheetState.isVisible && sheetState.currentValue != SheetValue.Expanded) {
             delay(220)
             runCatching { sheetState.expand() }
         }
     }
 
+    val blockUpwardPull = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset = if (available.y < 0f) Offset(0f, available.y) else Offset.Zero
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity,
+            ): Velocity = if (available.y < 0f) Velocity(0f, available.y) else Velocity.Zero
+        }
+    }
+
+    CompositionLocalProvider(LocalOverscrollFactory provides null) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
     ) {
-
+        CompositionLocalProvider(LocalOverscrollFactory provides null) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .nestedScroll(blockUpwardPull)
+                .verticalScroll(rememberScrollState(), overscrollEffect = null)
                 .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             SheetHeader(icon = icon, title = title, subtitle = subtitle)
 
-            val sheetSlide = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
-            val sheetFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            val sheetSlide = remember { tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 220, easing = FastOutSlowInEasing) }
+            val sheetFade = remember { tween<Float>(durationMillis = 180, easing = FastOutSlowInEasing) }
             AnimatedContent(
                 targetState = page,
                 transitionSpec = {
-                    if (targetState.ordinal > initialState.ordinal) {
-                        (slideInHorizontally(sheetSlide) { it / 3 } + fadeIn(sheetFade)) togetherWith
-                            (slideOutHorizontally(sheetSlide) { -it / 3 } + fadeOut(sheetFade))
+                    val contentTransform = if (targetState.ordinal > initialState.ordinal) {
+                        (slideInHorizontally(sheetSlide) { it / 4 } + fadeIn(sheetFade)) togetherWith
+                            (slideOutHorizontally(sheetSlide) { -it / 4 } + fadeOut(sheetFade))
                     } else {
-                        (slideInHorizontally(sheetSlide) { -it / 3 } + fadeIn(sheetFade)) togetherWith
-                            (slideOutHorizontally(sheetSlide) { it / 3 } + fadeOut(sheetFade))
+                        (slideInHorizontally(sheetSlide) { -it / 4 } + fadeIn(sheetFade)) togetherWith
+                            (slideOutHorizontally(sheetSlide) { it / 4 } + fadeOut(sheetFade))
+                    }
+                    contentTransform using SizeTransform(clip = false) { _, _ ->
+                        tween(durationMillis = 220, easing = FastOutSlowInEasing)
                     }
                 },
                 label = "sheet-page",
@@ -228,14 +263,32 @@ private fun ActionsSheet(
                                 shape = RoundedCornerShape(24.dp),
                                 color = MaterialTheme.colorScheme.errorContainer,
                                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
                                     Text(
                                         pending?.confirmText.orEmpty(),
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        FilledTonalButton(
+                                            onClick = { confirming = null },
+                                            shapes = ButtonDefaults.shapes(),
+                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                            ),
+                                            modifier = Modifier.weight(1f).height(46.dp),
+                                        ) {
+                                            Text(tr("Отмена", "Cancel"), fontWeight = FontWeight.SemiBold)
+                                        }
                                         Button(
                                             onClick = { pending?.onClick(); confirming = null },
                                             shapes = ButtonDefaults.shapes(),
@@ -243,8 +296,12 @@ private fun ActionsSheet(
                                                 containerColor = MaterialTheme.colorScheme.error,
                                                 contentColor = MaterialTheme.colorScheme.onError,
                                             ),
-                                        ) { Text(tr("Удалить", "Delete")) }
-                                        TextButton(onClick = { confirming = null }) { Text(tr("Отмена", "Cancel")) }
+                                            modifier = Modifier.weight(1f).height(46.dp),
+                                        ) {
+                                            AppIcon(AppIcons.Trash, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.size(6.dp))
+                                            Text(tr("Удалить", "Delete"), fontWeight = FontWeight.SemiBold)
+                                        }
                                     }
                                 }
                             }
@@ -273,31 +330,121 @@ private fun ActionsSheet(
                         }
                     }
 
-                    SheetPage.QR -> Column(
-                        Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        PageBar(title = tr("QR-код", "QR code"), onBack = { page = SheetPage.ACTIONS }) {}
-                        if (qrText != null) QrCode(text = qrText, side = 260.dp)
-                        Text(
-                            qrCaption,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                        )
-                        if (onShareQr != null) {
-                            TextButton(onClick = onShareQr) {
-                                AppIcon(AppIcons.Share, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.size(6.dp))
-                                Text(tr("Поделиться ссылкой", "Share link"))
+                    SheetPage.QR -> {
+                        val clipboard = LocalClipboardManager.current
+                        val haptic = LocalHapticFeedback.current
+                        var copied by remember(qrText) { mutableStateOf(false) }
+                        val protocolBadge = remember(qrText) {
+                            val raw = qrText?.substringBefore("://")?.trim().orEmpty()
+                            when (raw.lowercase()) {
+                                "vless", "vmess", "trojan", "ss", "hysteria2", "hy2", "tuic", "anytls", "wireguard", "wg" -> raw.uppercase()
+                                "http", "https" -> "SUBSCRIPTION"
+                                else -> null
                             }
+                        }
+
+                        LaunchedEffect(copied) {
+                            if (copied) {
+                                delay(1500)
+                                copied = false
+                            }
+                        }
+
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            PageBar(title = tr("QR-код", "QR code"), onBack = { page = SheetPage.ACTIONS }) {}
+
+                            if (qrText != null) {
+                                QrCode(
+                                    text = qrText,
+                                    side = 244.dp,
+                                    badge = protocolBadge,
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(qrText))
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            copied = true
+                                        },
+                                        shapes = ButtonDefaults.shapes(),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        AnimatedContent(
+                                            targetState = copied,
+                                            label = "qr-copy",
+                                        ) { isCopied ->
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                AppIcon(
+                                                    if (isCopied) AppIcons.Check else AppIcons.Copy,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Text(
+                                                    if (isCopied) tr("Скопировано", "Copied") else tr("Копировать", "Copy"),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (onShareQr != null) {
+                                        Button(
+                                            onClick = onShareQr,
+                                            shapes = ButtonDefaults.shapes(),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            AppIcon(AppIcons.Share, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.size(6.dp))
+                                            Text(
+                                                tr("Поделиться", "Share"),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = qrText,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    )
+                                }
+                            }
+
+                            Text(
+                                qrCaption,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                            )
                         }
                     }
                 }
             }
         }
+        }
+    }
     }
 }
 

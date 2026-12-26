@@ -212,17 +212,21 @@ internal fun SourceDetail(
 
             if (subscription != null || nodes.isNotEmpty()) {
                 item(key = "delete") {
-                    TextButton(
+                    androidx.compose.material3.FilledTonalButton(
                         onClick = { confirmRemove = true },
                         modifier = Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp),
-                        shape = CircleShape,
+                        shape = RoundedCornerShape(20.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        ),
                     ) {
-                        AppIcon(AppIcons.Trash, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                        AppIcon(AppIcons.Trash, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
                         Text(
                             if (subscription != null) tr("Удалить", "Remove") else tr("Удалить все вручную", "Delete all manual"),
-                            color = MaterialTheme.colorScheme.error,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }

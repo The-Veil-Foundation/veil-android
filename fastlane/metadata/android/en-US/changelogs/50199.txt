@@ -1,0 +1,4 @@
+- Streamlined Home screen: inline search pill with quick Favorites toggle, top-bar Add, View & filters (with source chips), and expressive overflow menu
+- Redesigned QR cards with rounded modules, Veil shield badge (Level-H), async cached rendering, and quick Copy/Share actions
+- Disabled Live notification by default on fresh installs
+- Smoother bottom sheets without upward stretch, memoized theme/shape rendering, and refined predictive back transitions

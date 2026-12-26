@@ -8,7 +8,7 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 actual fun encodeQr(text: String): QrMatrix? = runCatching {
     val hints = mapOf(
         EncodeHintType.MARGIN to 0,
-        EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
+        EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H,
         EncodeHintType.CHARACTER_SET to "UTF-8",
     )
 

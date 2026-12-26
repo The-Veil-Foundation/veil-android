@@ -5,6 +5,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,7 +66,7 @@ import kotlinx.coroutines.launch
 
 internal val ServerSplitWidth = 720.dp
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ServersScreen(
     state: VeilState,
@@ -77,7 +80,11 @@ fun ServersScreen(
     onAdd: () -> Unit = {},
     onScanQr: (() -> Unit)? = null,
     query: String = "",
-    searchOpen: Boolean = false,
+    onQueryChange: (String) -> Unit = {},
+    openFiltersSignal: Int = 0,
+    openSourcesSignal: Int = 0,
+    startManualSelectSignal: Int = 0,
+    onFilterActiveChange: (Boolean) -> Unit = {},
 ) {
 
     if (state.servers.isEmpty()) {
@@ -169,6 +176,7 @@ fun ServersScreen(
     }
     val tags = selectedTags.intersect(availableTags.toSet())
     val needle = query.trim()
+    val searchOpen = needle.isNotEmpty()
     var searchCollapsed by remember(searchOpen, needle) { mutableStateOf<Set<String>>(emptySet()) }
     val matchingServers = remember(visibleServers, state.settings.annotations, needle, tags, countries, countryByServer, favoritesOnly) {
         visibleServers.filter { server ->
@@ -293,6 +301,25 @@ fun ServersScreen(
     val manualGroupServers = groups.firstOrNull { it.isManual }?.servers.orEmpty()
     val manualGroupIds = remember(manualGroupServers) { manualGroupServers.map { it.id }.toSet() }
     val allManualIds = remember(state.servers) { state.servers.filter { it.source == null }.map { it.id }.toSet() }
+    val filtersActive = activeSourceKey != null || byPing || aliveOnly || countries.isNotEmpty() || tags.isNotEmpty() || grouping != dev.local.veil.core.ListGrouping.SUBSCRIPTION
+    LaunchedEffect(filtersActive) { onFilterActiveChange(filtersActive) }
+    LaunchedEffect(openFiltersSignal) {
+        if (openFiltersSignal > 0) showFiltersSheet = true
+    }
+    LaunchedEffect(openSourcesSignal) {
+        if (openSourcesSignal > 0) showSubscriptionsSheet = true
+    }
+    LaunchedEffect(startManualSelectSignal) {
+        if (startManualSelectSignal > 0 && allManualIds.isNotEmpty()) {
+            if (state.settings.listGrouping != dev.local.veil.core.ListGrouping.SUBSCRIPTION) {
+                state.saveSettings(state.settings.copy(listGrouping = dev.local.veil.core.ListGrouping.SUBSCRIPTION))
+            }
+            collapsed = collapsed - "manual"
+            searchCollapsed = searchCollapsed - "manual"
+            selectedForDelete = emptySet()
+            selectingManual = true
+        }
+    }
     LaunchedEffect(allManualIds) {
         if (allManualIds.isEmpty()) {
             selectingManual = false
@@ -326,7 +353,7 @@ fun ServersScreen(
         ) {
             val allSelected = manualGroupIds.isNotEmpty() && manualGroupIds.all { it in selectedForDelete }
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(28.dp),
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier
@@ -336,15 +363,16 @@ fun ServersScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                        .padding(start = 6.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     androidx.compose.material3.IconButton(
                         onClick = {
                             selectingManual = false
                             selectedForDelete = emptySet()
                         },
+                        modifier = Modifier.size(40.dp),
                     ) {
                         AppIcon(AppIcons.Close, contentDescription = tr("Отмена", "Cancel"), modifier = Modifier.size(20.dp))
                     }
@@ -370,17 +398,17 @@ fun ServersScreen(
                     Button(
                         onClick = { confirmDeleteSelected = true },
                         enabled = selectedForDelete.isNotEmpty(),
+                        shapes = ButtonDefaults.shapes(),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.error,
                             contentColor = MaterialTheme.colorScheme.onError,
                         ),
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        modifier = Modifier.height(36.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                        modifier = Modifier.height(40.dp),
                     ) {
                         AppIcon(AppIcons.Trash, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.size(6.dp))
-                        Text(tr("Удалить", "Delete"), style = MaterialTheme.typography.labelLarge)
+                        Text(tr("Удалить", "Delete"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -397,7 +425,7 @@ fun ServersScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-        if (withStatus && !searchOpen) {
+        if (withStatus) {
             item(key = "status") {
                 StatusCard(
                     status = status,
@@ -408,80 +436,80 @@ fun ServersScreen(
                     checkingServer = state.checkingServer,
                     now = now,
                     active = active,
-                    modifier = Modifier.padding(bottom = 6.dp),
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
         }
-        if (!searchOpen && (orderedSubs.isNotEmpty() || hasManualServers)) {
-            item(key = "subscription-switcher") {
-                SubscriptionSwitcherCard(
-                    activeSourceKey = activeSourceKey,
-                    activeSubscription = activeSub,
-                    subscriptionCount = orderedSubs.size,
-                    serverCount = visibleServers.size,
-                    busy = state.busy,
-                    onOpenPicker = { showSubscriptionsSheet = true },
-                    onRefresh = {
-                        if (activeSub != null) state.refreshSubscription(activeSub)
-                        else if (orderedSubs.isNotEmpty()) state.refreshAll()
-                    },
-                    onMore = activeSub?.let { sub ->
-                        {
-                            sheetGroup = ServerListGroup(
-                                key = sub.url,
-                                title = sub.displayName,
-                                source = sub.url,
-                                servers = state.servers.filter { it.source == sub.url },
-                                subscription = sub,
+        item(key = "server-search-and-filters") {
+            val activeSourceLabel = when {
+                activeSub != null -> activeSub.displayName
+                activeSourceKey == MANUAL_SOURCE_KEY -> tr("Вручную", "Manual")
+                else -> null
+            }
+            val showActiveStrip = activeSourceLabel != null || aliveOnly || countries.isNotEmpty() || tags.isNotEmpty()
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SearchPill(
+                        query = query,
+                        onQueryChange = onQueryChange,
+                        autoFocus = false,
+                        resultCount = if (needle.isNotEmpty()) matchingServers.size else null,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (hasFavorites || favoritesOnly) {
+                        val scheme = MaterialTheme.colorScheme
+                        FilledTonalIconButton(
+                            onClick = { favoritesOnly = !favoritesOnly },
+                            shapes = IconButtonDefaults.shapes(
+                                shape = CircleShape,
+                                pressedShape = RoundedCornerShape(14.dp),
+                            ),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = if (favoritesOnly) scheme.primaryContainer else scheme.surfaceContainer,
+                                contentColor = if (favoritesOnly) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                            ),
+                            modifier = Modifier.size(46.dp).tvFocusRing(CircleShape),
+                        ) {
+                            AppIcon(
+                                if (favoritesOnly) AppIcons.Favorite else AppIcons.NotFavorite,
+                                contentDescription = tr("Избранное", "Favorites"),
+                                modifier = Modifier.size(20.dp),
                             )
                         }
-                    },
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
+                    }
+                }
+                if (showActiveStrip) {
+                    ActiveFiltersStrip(
+                        activeSourceLabel = activeSourceLabel,
+                        onClearSource = { activeSourceKey = null },
+                        aliveOnly = aliveOnly,
+                        countries = countries,
+                        tags = tags,
+                        russian = russian,
+                        onToggleAlive = { aliveOnly = false },
+                        onToggleCountry = { code ->
+                            selectedCountries = if (code in countries) countries - code else countries + code
+                        },
+                        onToggleTag = { tag ->
+                            selectedTags = if (tag in tags) tags - tag else tags + tag
+                        },
+                        onClear = {
+                            activeSourceKey = null
+                            favoritesOnly = false
+                            aliveOnly = false
+                            selectedTags = emptySet()
+                            selectedCountries = emptySet()
+                        },
+                    )
+                }
             }
-        }
-        item(key = "server-controls") {
-            ServerListControls(
-                state = state,
-                targets = matchingServers,
-                byPing = byPing,
-                aliveOnly = aliveOnly,
-                favoritesOnly = favoritesOnly,
-                showFavoritesToggle = hasFavorites || favoritesOnly,
-                onFavoritesOnly = { favoritesOnly = it },
-                grouping = grouping,
-                countries = countries,
-                onCountry = { code ->
-                    selectedCountries = if (code in countries) countries - code else countries + code
-                },
-                tags = tags,
-                onAliveOnly = {
-                    aliveOnly = it
-                    if (it && matchingServers.none { server -> !server.isPlaceholder && server.id in state.ping.pings }) {
-                        state.ping.pingTargets(matchingServers)
-                    }
-                },
-                onTag = { tag ->
-                    selectedTags = if (tag in tags) tags - tag else tags + tag
-                },
-                onClearFilters = {
-                    favoritesOnly = false
-                    aliveOnly = false
-                    selectedTags = emptySet()
-                    selectedCountries = emptySet()
-                },
-                onOpenFilters = { showFiltersSheet = true },
-                showSelectButton = allManualIds.isNotEmpty() && !selectingManual,
-                onStartSelect = {
-                    if (state.settings.listGrouping != dev.local.veil.core.ListGrouping.SUBSCRIPTION) {
-                        state.saveSettings(state.settings.copy(listGrouping = dev.local.veil.core.ListGrouping.SUBSCRIPTION))
-                    }
-                    collapsed = collapsed - "manual"
-                    searchCollapsed = searchCollapsed - "manual"
-                    selectedForDelete = emptySet()
-                    selectingManual = true
-                },
-            )
         }
 
         if (groups.isEmpty()) {
@@ -639,6 +667,11 @@ fun ServersScreen(
     if (showFiltersSheet) {
         FiltersSheet(
             state = state,
+            subscriptions = orderedSubs,
+            hasManualServers = hasManualServers,
+            activeSourceKey = activeSourceKey,
+            manualSourceKey = MANUAL_SOURCE_KEY,
+            onSelectSource = { activeSourceKey = it },
             byPing = byPing,
             aliveOnly = aliveOnly,
             grouping = grouping,
@@ -749,139 +782,6 @@ fun ServersScreen(
 
 private const val MANUAL_SOURCE_KEY = "__manual__"
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SubscriptionSwitcherCard(
-    activeSourceKey: String?,
-    activeSubscription: Subscription?,
-    subscriptionCount: Int,
-    serverCount: Int,
-    busy: Boolean,
-    onOpenPicker: () -> Unit,
-    onRefresh: () -> Unit,
-    onMore: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val isSpecific = activeSourceKey != null
-    val isManual = activeSourceKey == MANUAL_SOURCE_KEY
-    val badgeShape = rememberMorphShape(
-        active = isSpecific,
-        to = MaterialShapePresets.Clover,
-        turn = 0.25f,
-    )
-    val now = remember(activeSubscription?.lastFetched) { currentTimeMillis() }
-
-    val title = when {
-        activeSubscription != null -> activeSubscription.displayName
-        isManual -> tr("Вручную", "Manual")
-        else -> tr("Все подписки", "All subscriptions")
-    }
-    val subtitle = when {
-        activeSubscription != null -> {
-            val ago = activeSubscription.lastFetched.takeIf { it > 0L }?.let { " · " + formatAgo(it, now) }.orEmpty()
-            tr("Серверов: $serverCount", "$serverCount servers") + ago
-        }
-        isManual -> tr("Серверов: $serverCount", "$serverCount servers")
-        else -> tr(
-            "Подписок: $subscriptionCount · серверов: $serverCount",
-            "$subscriptionCount subscriptions · $serverCount servers",
-        )
-    }
-
-    Surface(
-        onClick = onOpenPicker,
-        shape = RoundedCornerShape(28.dp),
-        color = scheme.surfaceContainer,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(
-            Modifier.padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // Expressive MD3E shape badge instead of a plain arrow
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(badgeShape)
-                        .background(if (isSpecific) scheme.primaryContainer else scheme.secondaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AppIcon(
-                        if (isManual) AppIcons.Box else AppIcons.Layers,
-                        tint = if (isSpecific) scheme.onPrimaryContainer else scheme.onSecondaryContainer,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        if (isSpecific) tr("Подписка", "Subscription") else tr("Источники", "Sources"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.primary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                if (subscriptionCount > 0 && !isManual) {
-                    IconButton(onClick = onRefresh, enabled = !busy, shapes = IconButtonDefaults.shapes()) {
-                        if (busy) ExpressiveLoader(diameter = 18.dp)
-                        else AppIcon(AppIcons.Refresh, contentDescription = tr("Обновить", "Refresh"), modifier = Modifier.size(20.dp))
-                    }
-                }
-
-                if (onMore != null) {
-                    IconButton(onClick = onMore, shapes = IconButtonDefaults.shapes()) {
-                        AppIcon(AppIcons.More, contentDescription = tr("Действия", "Actions"), modifier = Modifier.size(20.dp))
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CachedMaterialShapes.Cookie9Sided)
-                        .background(scheme.surfaceContainerHighest),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AppIcon(
-                        AppIcons.Layers,
-                        contentDescription = tr("Выбрать подписку", "Switch subscription"),
-                        tint = scheme.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-
-            if (activeSubscription != null) {
-                SubscriptionUsage(
-                    sub = activeSubscription,
-                    now = now,
-                    modifier = Modifier.padding(end = 6.dp),
-                )
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SubscriptionsSwitcherSheet(
@@ -915,15 +815,19 @@ private fun SubscriptionsSwitcherSheet(
         }
     }
 
+    val blockUpwardPull = rememberNoUpwardPullNestedScroll()
+    CompositionLocalProvider(LocalOverscrollFactory provides null) {
     ModalBottomSheet(
         onDismissRequest = { if (!closing) onDismiss() },
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
     ) {
+        CompositionLocalProvider(LocalOverscrollFactory provides null) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .nestedScroll(blockUpwardPull)
+                .verticalScroll(rememberScrollState(), overscrollEffect = null)
                 .padding(start = 16.dp, end = 16.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1032,6 +936,8 @@ private fun SubscriptionsSwitcherSheet(
                 }
             }
         }
+        }
+    }
     }
 }
 

@@ -134,7 +134,7 @@ class VeilVpnService : VpnService() {
             geoDirectory: String,
             splitMode: SplitMode = SplitMode.OFF,
             splitPackages: Set<String> = emptySet(),
-            liveNotification: Boolean = true,
+            liveNotification: Boolean = false,
             bootstrapHostsJson: String = "{}",
         ) {
             val intent = Intent(context, VeilVpnService::class.java).apply {
@@ -435,7 +435,7 @@ class VeilVpnService : VpnService() {
     private var paused = false
 
     private var lastConfig: String = ""
-    private var lastLiveNotification: Boolean = true
+    private var lastLiveNotification: Boolean = false
     private var notificationDismissed = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -447,7 +447,7 @@ class VeilVpnService : VpnService() {
             if (intent.action == ACTION_DISMISS_NOTIFICATION) {
                 notificationDismissed = true
             } else {
-                lastLiveNotification = intent.getBooleanExtra(EXTRA_LIVE_NOTIFICATION, true)
+                lastLiveNotification = intent.getBooleanExtra(EXTRA_LIVE_NOTIFICATION, false)
                 notificationDismissed = false
                 notifyState()
             }
@@ -533,7 +533,7 @@ class VeilVpnService : VpnService() {
 
         profileJob?.cancel()
         notificationDismissed = false
-        lastLiveNotification = intent?.getBooleanExtra(EXTRA_LIVE_NOTIFICATION, true) ?: true
+        lastLiveNotification = intent?.getBooleanExtra(EXTRA_LIVE_NOTIFICATION, false) ?: false
         startForeground(
             VpnNotifications.ID,
             VpnNotifications.build(
@@ -550,7 +550,7 @@ class VeilVpnService : VpnService() {
             SplitMode.valueOf(intent?.getStringExtra(EXTRA_SPLIT_MODE) ?: SplitMode.OFF.name)
         }.getOrDefault(SplitMode.OFF)
         val splitPackages = intent?.getStringArrayExtra(EXTRA_SPLIT_PACKAGES)?.toSet().orEmpty()
-        val liveNotification = intent?.getBooleanExtra(EXTRA_LIVE_NOTIFICATION, true) ?: true
+        val liveNotification = intent?.getBooleanExtra(EXTRA_LIVE_NOTIFICATION, false) ?: false
         profileSubscriptionUrls = intent?.getStringArrayExtra(EXTRA_SUBSCRIPTION_URLS).orEmpty().toSet()
         val tunnelParams = TunnelParams(
             mtu = intent?.getIntExtra(EXTRA_MTU, 1500) ?: 1500,

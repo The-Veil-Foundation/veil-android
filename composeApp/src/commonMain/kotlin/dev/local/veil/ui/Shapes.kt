@@ -144,8 +144,14 @@ fun rememberMorphShape(
     )
     val morph = remember(from, to) { Morph(from, to) }
     val clamped = t.coerceIn(0f, 1f)
-    return remember(morph, clamped, turn) {
-        CubicsShape(morph.asCubics(clamped), rotationDegrees = clamped * turn * 60f)
+    val startShape = remember(morph) { CubicsShape(morph.asCubics(0f), rotationDegrees = 0f) }
+    val endShape = remember(morph, turn) { CubicsShape(morph.asCubics(1f), rotationDegrees = turn * 60f) }
+    return when {
+        clamped <= 0.001f -> startShape
+        clamped >= 0.999f -> endShape
+        else -> remember(morph, clamped, turn) {
+            CubicsShape(morph.asCubics(clamped), rotationDegrees = clamped * turn * 60f)
+        }
     }
 }
 

@@ -3,8 +3,12 @@ package dev.local.veil.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -23,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.unit.IntOffset
 import dev.local.veil.platform.PlatformBackHandler
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -37,31 +42,34 @@ internal fun <T> PredictiveNavigation(
     val seek = remember { SeekableTransitionState(page) }
     var progress by remember { mutableStateOf(-1f) }
     val reduced = LocalReduceMotion.current || LocalTvMode.current
-    val navSpatial = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
-    val navScale = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-    val navEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val navSpatial = remember { tween<IntOffset>(durationMillis = 240, easing = FastOutSlowInEasing) }
+    val navScale = remember { tween<Float>(durationMillis = 240, easing = FastOutSlowInEasing) }
+    val navEffects = remember { tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing) }
+    val seekSpec = remember { spring<Float>(dampingRatio = 0.96f, stiffness = 520f) }
     PlatformBackHandler(enabled = previous != null, onProgress = { progress = it }, onBack = onBack)
-    LaunchedEffect(page, previous, progress, reduced) {
+    LaunchedEffect(page, progress, reduced) {
         if (progress >= 0f && previous != null && !reduced) {
             seek.seekTo(progress, previous)
         } else if (reduced) {
-            seek.snapTo(page)
-        } else {
-            seek.animateTo(page, navScale)
+            if (seek.currentState != page || seek.targetState != page) {
+                seek.snapTo(page)
+            }
+        } else if (seek.currentState != page || seek.targetState != page) {
+            seek.animateTo(page, seekSpec)
         }
     }
     val transition = rememberTransition(seek, label = "predictive-navigation")
     transition.AnimatedContent(
         modifier = modifier,
         transitionSpec = {
-            if (reduced) EnterTransition.None togetherWith ExitTransition.None
+            (if (reduced) EnterTransition.None togetherWith ExitTransition.None
             else if (targetState == previous) {
-                (slideInHorizontally(navSpatial) { -it / 4 } + fadeIn(navEffects) + scaleIn(navScale, initialScale = .94f)) togetherWith
+                (slideInHorizontally(navSpatial) { -it / 4 } + fadeIn(navEffects) + scaleIn(navScale, initialScale = .96f)) togetherWith
                     (slideOutHorizontally(navSpatial) { it } + fadeOut(navEffects))
             } else {
                 (slideInHorizontally(navSpatial) { it } + fadeIn(navEffects)) togetherWith
-                    (slideOutHorizontally(navSpatial) { -it / 4 } + fadeOut(navEffects) + scaleOut(navScale, targetScale = .94f))
-            }
+                    (slideOutHorizontally(navSpatial) { -it / 4 } + fadeOut(navEffects) + scaleOut(navScale, targetScale = .96f))
+            }) using SizeTransform(clip = false)
         },
     ) { destination ->
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

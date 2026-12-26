@@ -11,6 +11,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -390,6 +391,11 @@ private fun pitchBlackScheme(base: ColorScheme): ColorScheme = base.copy(
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private val OrbitMotionScheme = MotionScheme.expressive()
+private val OrbitTypography = orbitTypography()
+private val OrbitShapes = orbitShapes()
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun OrbitTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -399,14 +405,16 @@ fun OrbitTheme(
 ) {
     val dark = darkTheme || pitchBlack
     val dynamic = if (colorTheme == ColorTheme.MATERIAL_YOU) dynamicColorScheme(dark) else null
-    val base = paletteScheme(colorTheme, dark, dynamic)
-    val scheme = if (pitchBlack) pitchBlackScheme(base) else base
+    val scheme = remember(colorTheme, dark, pitchBlack, dynamic) {
+        val base = paletteScheme(colorTheme, dark, dynamic)
+        if (pitchBlack) pitchBlackScheme(base) else base
+    }
 
     MaterialExpressiveTheme(
-        motionScheme = MotionScheme.expressive(),
+        motionScheme = OrbitMotionScheme,
         colorScheme = scheme,
-        typography = orbitTypography(),
-        shapes = orbitShapes(),
+        typography = OrbitTypography,
+        shapes = OrbitShapes,
         content = content,
     )
 }

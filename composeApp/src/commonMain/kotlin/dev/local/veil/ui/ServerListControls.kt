@@ -1,5 +1,6 @@
 package dev.local.veil.ui
 
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -29,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,134 +39,26 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import dev.local.veil.core.AppLanguage
 import dev.local.veil.core.ListGrouping
 import dev.local.veil.core.NodeFacets
 import dev.local.veil.core.PingMode
 import dev.local.veil.core.ProxyConfig
-
-private val ControlHeight = 44.dp
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun ServerListControls(
-    state: VeilState,
-    targets: List<ProxyConfig>,
-    byPing: Boolean,
-    aliveOnly: Boolean,
-    favoritesOnly: Boolean,
-    showFavoritesToggle: Boolean,
-    onFavoritesOnly: (Boolean) -> Unit,
-    grouping: ListGrouping,
-    countries: Set<String>,
-    onCountry: (String) -> Unit,
-    tags: Set<String>,
-    onTag: (String) -> Unit,
-    onAliveOnly: (Boolean) -> Unit,
-    onClearFilters: () -> Unit,
-    onOpenFilters: () -> Unit,
-    showSelectButton: Boolean = false,
-    onStartSelect: () -> Unit = {},
-) {
-    val narrowingCount = (if (aliveOnly) 1 else 0) + countries.size + tags.size
-    val active = byPing || grouping != ListGrouping.SUBSCRIPTION || narrowingCount > 0
-    val colors = MaterialTheme.colorScheme
-    val russian = LocalLanguage.current == AppLanguage.RU
-
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (showFavoritesToggle) {
-                ConnectedChoices(
-                    count = 2,
-                    selected = if (favoritesOnly) 1 else 0,
-                    onSelect = { onFavoritesOnly(it == 1) },
-                    modifier = Modifier.weight(1f).height(ControlHeight),
-                ) { index ->
-                    if (index == 1) {
-                        AppIcon(
-                            if (favoritesOnly) AppIcons.Favorite else AppIcons.NotFavorite,
-                            contentDescription = tr("Избранное", "Favorites"),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    } else {
-                        Text(tr("Все", "All"), style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
-            FilledTonalButton(
-                onClick = onOpenFilters,
-                shapes = ButtonDefaults.shapes(
-                    shape = CircleShape,
-                    pressedShape = RoundedCornerShape(12.dp),
-                ),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = if (active) colors.secondaryContainer else colors.surfaceContainerHigh,
-                    contentColor = if (active) colors.onSecondaryContainer else colors.onSurface,
-                ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                modifier = (if (showFavoritesToggle) Modifier else Modifier.weight(1f)).height(ControlHeight).tvFocusRing(CircleShape),
-            ) {
-                AppIcon(AppIcons.Tuning, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(6.dp))
-                Text(
-                    text = if (narrowingCount > 0) tr("Фильтры · $narrowingCount", "Filters · $narrowingCount")
-                    else tr("Вид и фильтры", "View & filters"),
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (showSelectButton) {
-                FilledTonalIconButton(
-                    onClick = onStartSelect,
-                    shapes = IconButtonDefaults.shapes(
-                        shape = CircleShape,
-                        pressedShape = RoundedCornerShape(12.dp),
-                    ),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = colors.surfaceContainerHigh,
-                        contentColor = colors.onSurface,
-                    ),
-                    modifier = Modifier.size(ControlHeight).tvFocusRing(CircleShape),
-                ) {
-                    AppIcon(
-                        AppIcons.Check,
-                        contentDescription = tr("Выбрать несколько", "Select multiple"),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-            ServerPingControl(state, targets)
-        }
-
-        if (narrowingCount > 0) {
-            ActiveFiltersStrip(
-                aliveOnly = aliveOnly,
-                countries = countries,
-                tags = tags,
-                russian = russian,
-                onToggleAlive = { onAliveOnly(false) },
-                onToggleCountry = onCountry,
-                onToggleTag = onTag,
-                onClear = onClearFilters,
-            )
-        }
-    }
-}
+import dev.local.veil.core.Subscription
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActiveFiltersStrip(
+internal fun ActiveFiltersStrip(
+    activeSourceLabel: String? = null,
+    onClearSource: () -> Unit = {},
     aliveOnly: Boolean,
     countries: Set<String>,
     tags: Set<String>,
@@ -180,6 +74,15 @@ private fun ActiveFiltersStrip(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (activeSourceLabel != null) {
+            ExpressiveToggleChip(
+                selected = true,
+                onClick = onClearSource,
+                label = activeSourceLabel,
+                trailingIcon = AppIcons.Close,
+                showCheckmark = false,
+            )
+        }
         if (aliveOnly) {
             ExpressiveToggleChip(
                 selected = true,
@@ -219,6 +122,11 @@ private fun ActiveFiltersStrip(
 @Composable
 internal fun FiltersSheet(
     state: VeilState,
+    subscriptions: List<Subscription> = emptyList(),
+    hasManualServers: Boolean = false,
+    activeSourceKey: String? = null,
+    manualSourceKey: String = "__manual__",
+    onSelectSource: (String?) -> Unit = {},
     byPing: Boolean,
     aliveOnly: Boolean,
     grouping: ListGrouping,
@@ -237,7 +145,7 @@ internal fun FiltersSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    val canClear = byPing || aliveOnly || countries.isNotEmpty() || tags.isNotEmpty() || grouping != ListGrouping.SUBSCRIPTION
+    val canClear = activeSourceKey != null || byPing || aliveOnly || countries.isNotEmpty() || tags.isNotEmpty() || grouping != ListGrouping.SUBSCRIPTION
     val pingModes = remember { PingMode.entries }
 
     var closing by remember { mutableStateOf(false) }
@@ -254,15 +162,33 @@ internal fun FiltersSheet(
         }
     }
 
+    val blockUpwardPull = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset = if (available.y < 0f) Offset(0f, available.y) else Offset.Zero
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity,
+            ): Velocity = if (available.y < 0f) Velocity(0f, available.y) else Velocity.Zero
+        }
+    }
+
+    CompositionLocalProvider(LocalOverscrollFactory provides null) {
     ModalBottomSheet(
         onDismissRequest = { if (!closing) onDismiss() },
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
     ) {
+        CompositionLocalProvider(LocalOverscrollFactory provides null) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .nestedScroll(blockUpwardPull)
+                .verticalScroll(rememberScrollState(), overscrollEffect = null)
                 .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -280,6 +206,7 @@ internal fun FiltersSheet(
                 )
                 if (canClear) {
                     TextButton(onClick = {
+                        onSelectSource(null)
                         onSort(false)
                         onGrouping(ListGrouping.SUBSCRIPTION)
                         onClearFilters()
@@ -289,6 +216,36 @@ internal fun FiltersSheet(
                 }
                 IconButton(onClick = { dismissSmooth() }, shapes = IconButtonDefaults.shapes()) {
                     AppIcon(AppIcons.Close, contentDescription = tr("Закрыть", "Close"), modifier = Modifier.size(20.dp))
+                }
+            }
+
+            if (subscriptions.size + (if (hasManualServers) 1 else 0) > 1) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SheetSectionLabel(tr("Источники", "Sources"))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        ExpressiveToggleChip(
+                            selected = activeSourceKey == null,
+                            onClick = { onSelectSource(null) },
+                            label = tr("Все", "All"),
+                        )
+                        subscriptions.forEach { sub ->
+                            ExpressiveToggleChip(
+                                selected = activeSourceKey == sub.url,
+                                onClick = { onSelectSource(sub.url) },
+                                label = sub.displayName,
+                            )
+                        }
+                        if (hasManualServers) {
+                            ExpressiveToggleChip(
+                                selected = activeSourceKey == manualSourceKey,
+                                onClick = { onSelectSource(manualSourceKey) },
+                                label = tr("Вручную", "Manual"),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -395,6 +352,8 @@ internal fun FiltersSheet(
 
             Spacer(Modifier.height(4.dp))
         }
+        }
+    }
     }
 }
 
@@ -415,38 +374,4 @@ internal fun listGroupingLabel(grouping: ListGrouping): String = when (grouping)
     ListGrouping.COUNTRY -> tr("Страна", "Country")
     ListGrouping.PROTOCOL -> tr("Протокол", "Protocol")
     ListGrouping.NONE -> tr("Без групп", "None")
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ServerPingControl(state: VeilState, targets: List<ProxyConfig>) {
-    val pinging = state.ping.pinging
-    val hasRealTargets = targets.any { !it.isPlaceholder }
-    val enabled = hasRealTargets || pinging
-    val colors = MaterialTheme.colorScheme
-
-    Button(
-        onClick = { if (pinging) state.ping.cancelPing() else state.ping.pingTargets(targets) },
-        shapes = ButtonDefaults.shapes(
-            shape = if (pinging) RoundedCornerShape(12.dp) else CircleShape,
-            pressedShape = RoundedCornerShape(10.dp),
-        ),
-        enabled = enabled,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (pinging) colors.errorContainer else colors.primary,
-            contentColor = if (pinging) colors.onErrorContainer else colors.onPrimary,
-            disabledContainerColor = colors.surfaceContainerHigh,
-            disabledContentColor = colors.onSurfaceVariant,
-        ),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-        modifier = Modifier.height(ControlHeight).tvFocusRing(CircleShape),
-    ) {
-        if (pinging) ExpressiveLoader(diameter = 18.dp, color = colors.onErrorContainer)
-        else AppIcon(AppIcons.Stopwatch, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.size(6.dp))
-        Text(
-            if (pinging) tr("Стоп", "Stop") else tr("Пинг", "Ping"),
-            style = MaterialTheme.typography.labelLarge,
-        )
-    }
 }

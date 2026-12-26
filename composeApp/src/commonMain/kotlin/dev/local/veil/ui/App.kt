@@ -11,7 +11,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -65,13 +70,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import dev.local.veil.platform.AppContainer
@@ -148,7 +158,11 @@ fun App(container: AppContainer) {
     var showSplit by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
 
-    var serverQuery by remember { mutableStateOf<String?>(null) }
+    var serverQuery by remember { mutableStateOf("") }
+    var openFiltersSignal by remember { mutableStateOf(0) }
+    var openSourcesSignal by remember { mutableStateOf(0) }
+    var startManualSelectSignal by remember { mutableStateOf(0) }
+    var serversFilterActive by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
     var showReceive by remember { mutableStateOf(false) }
@@ -181,16 +195,16 @@ fun App(container: AppContainer) {
         }
 
         LaunchedEffect(tab, state.servers.isEmpty()) {
-            if (tab != Tab.SERVERS || state.servers.isEmpty()) serverQuery = null
+            if (tab != Tab.SERVERS || state.servers.isEmpty()) serverQuery = ""
         }
-        PlatformBackHandler(enabled = showQr || showAdd || showLogs || showSplit || showReceive || serverQuery != null || (isFirstSetup && tab == Tab.SETTINGS)) {
+        PlatformBackHandler(enabled = showQr || showAdd || showLogs || showSplit || showReceive || serverQuery.isNotEmpty() || (isFirstSetup && tab == Tab.SETTINGS)) {
             when {
                 showQr -> showQr = false
                 showAdd -> showAdd = false
                 showLogs -> showLogs = false
                 showSplit -> showSplit = false
                 showReceive -> showReceive = false
-                serverQuery != null && tab == Tab.SERVERS -> serverQuery = null
+                serverQuery.isNotEmpty() && tab == Tab.SERVERS -> serverQuery = ""
                 isFirstSetup && tab == Tab.SETTINGS && settingsPage != SettingsPage.HOME -> settingsPage = SettingsPage.HOME
                 else -> tab = Tab.SERVERS
             }
@@ -265,14 +279,6 @@ fun App(container: AppContainer) {
                 Tab.SUBS -> state.servers.isNotEmpty() || state.subscriptions.isNotEmpty()
                 else -> false
             }
-            val searchResultCount = remember(serverQuery, state.servers, state.settings.annotations) {
-                val needle = serverQuery?.trim().orEmpty()
-                if (needle.isEmpty()) null
-                else state.visibleServers.count { server ->
-                    state.displayName(server).contains(needle, ignoreCase = true) ||
-                        server.endpoint.contains(needle, ignoreCase = true)
-                }
-            }
 
             Scaffold(
             modifier = Modifier
@@ -307,7 +313,6 @@ fun App(container: AppContainer) {
                 label = "topbar",
               ) { bar ->
                 val servers = bar == Tab.SERVERS.ordinal
-                val searching = servers && serverQuery != null
                 val compact = servers && compactStatus && !splitServers && state.servers.isNotEmpty()
                 val nestedSettings = bar == Tab.SETTINGS.ordinal && settingsPage != SettingsPage.HOME
                 val onboardingSettings = isFirstSetup && bar == Tab.SETTINGS.ordinal
@@ -318,7 +323,7 @@ fun App(container: AppContainer) {
                         scrolledContainerColor = MaterialTheme.colorScheme.background,
                     ),
                     navigationIcon = {
-                        if (bar >= 100 || searching || hiddenSources || nestedSettings || onboardingSettings) {
+                        if (bar >= 100 || hiddenSources || nestedSettings || onboardingSettings) {
                             IconButton(
                                 onClick = {
                                     when (bar) {
@@ -326,22 +331,24 @@ fun App(container: AppContainer) {
                                         100 -> showLogs = false
                                         101 -> showSplit = false
                                         102 -> showReceive = false
-                                        else -> if (searching) serverQuery = null else tab = Tab.SETTINGS
+                                        else -> tab = Tab.SETTINGS
                                     }
                                 },
                                 shapes = IconButtonDefaults.shapes(),
                             ) { AppIcon(AppIcons.ArrowLeft, tr("Назад", "Back")) }
+                        } else if (showAddButton && servers && !state.isTv) {
+                            FilledTonalIconButton(
+                                onClick = { showAdd = true },
+                                shapes = IconButtonDefaults.shapes(
+                                    shape = RoundedCornerShape(16.dp),
+                                    pressedShape = RoundedCornerShape(10.dp),
+                                ),
+                                modifier = Modifier.padding(start = 8.dp, end = 4.dp).size(42.dp),
+                            ) { AppIcon(AppIcons.Add, tr("Добавить", "Add")) }
                         }
                     },
                     title = {
                         when {
-                            searching -> SearchPill(
-                                query = serverQuery.orEmpty(),
-                                onQueryChange = { serverQuery = it },
-                                autoFocus = true,
-                                resultCount = searchResultCount,
-                                modifier = Modifier.padding(end = 8.dp),
-                            )
                             compact -> CompactStatusBar(
                                 status = status,
                                 server = state.selected?.let { it.copy(name = state.displayName(it)) },
@@ -407,44 +414,144 @@ fun App(container: AppContainer) {
                         }
                     },
                     actions = {
-                        if (!searching) {
-                            if (servers && isFirstSetup && !showSplit && !showLogs && !showReceive) {
-                                FilledTonalIconButton(
-                                    onClick = {
-                                        settingsPage = SettingsPage.HOME
-                                        tab = Tab.SETTINGS
-                                    },
-                                    shapes = IconButtonDefaults.shapes(
-                                        shape = RoundedCornerShape(16.dp),
-                                        pressedShape = RoundedCornerShape(10.dp),
-                                    ),
-                                    modifier = Modifier.padding(end = 8.dp).size(44.dp),
-                                ) {
-                                    AppIcon(AppIcons.Settings, tr("Настройки", "Settings"))
-                                }
+                        if (servers && isFirstSetup && !showSplit && !showLogs && !showReceive) {
+                            FilledTonalIconButton(
+                                onClick = {
+                                    settingsPage = SettingsPage.HOME
+                                    tab = Tab.SETTINGS
+                                },
+                                shapes = IconButtonDefaults.shapes(
+                                    shape = RoundedCornerShape(16.dp),
+                                    pressedShape = RoundedCornerShape(10.dp),
+                                ),
+                                modifier = Modifier.padding(end = 8.dp).size(44.dp),
+                            ) {
+                                AppIcon(AppIcons.Settings, tr("Настройки", "Settings"))
                             }
-                            if (servers && !state.isTv && state.servers.isNotEmpty()) {
+                        }
+                        if (servers && !state.isTv && state.servers.isNotEmpty()) {
+                            val scheme = MaterialTheme.colorScheme
+                            FilledTonalIconButton(
+                                onClick = { openFiltersSignal++ },
+                                shapes = IconButtonDefaults.shapes(
+                                    shape = CircleShape,
+                                    pressedShape = RoundedCornerShape(12.dp),
+                                ),
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = if (serversFilterActive) scheme.primaryContainer else scheme.secondaryContainer,
+                                    contentColor = if (serversFilterActive) scheme.onPrimaryContainer else scheme.onSecondaryContainer,
+                                ),
+                                modifier = Modifier.size(42.dp),
+                            ) {
+                                AppIcon(AppIcons.Tuning, tr("Вид и фильтры", "View & filters"))
+                            }
+
+                            var showTopMenu by remember { mutableStateOf(false) }
+                            val hasManualServers = state.servers.any { it.source == null }
+                            val hasSources = state.subscriptions.isNotEmpty() || hasManualServers
+                            Box(Modifier.padding(start = 6.dp, end = 8.dp)) {
                                 FilledTonalIconButton(
-                                    onClick = { serverQuery = "" },
+                                    onClick = { showTopMenu = true },
                                     shapes = IconButtonDefaults.shapes(
                                         shape = CircleShape,
                                         pressedShape = RoundedCornerShape(12.dp),
                                     ),
-                                    modifier = Modifier.size(44.dp),
+                                    modifier = Modifier.size(42.dp),
                                 ) {
-                                    AppIcon(AppIcons.Search, tr("Поиск серверов", "Search servers"))
+                                    AppIcon(AppIcons.MoreHorizontal, tr("Меню", "Menu"))
+                                }
+                                DropdownMenu(
+                                    expanded = showTopMenu,
+                                    onDismissRequest = { showTopMenu = false },
+                                    offset = DpOffset(0.dp, 8.dp),
+                                    shape = RoundedCornerShape(28.dp),
+                                    containerColor = scheme.surfaceContainerHigh,
+                                    tonalElevation = 0.dp,
+                                    shadowElevation = 10.dp,
+                                    border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.24f)),
+                                ) {
+                                    val primaryItems = buildList {
+                                        if (hasSources) {
+                                            add(
+                                                ExpressiveMenuEntry(
+                                                    label = tr("Источники", "Sources"),
+                                                    icon = AppIcons.Layers,
+                                                    badgeBg = scheme.primaryContainer,
+                                                    badgeFg = scheme.onPrimaryContainer,
+                                                ) {
+                                                    showTopMenu = false
+                                                    openSourcesSignal++
+                                                },
+                                            )
+                                        }
+                                        add(
+                                            ExpressiveMenuEntry(
+                                                label = tr("Обновить подписки", "Refresh"),
+                                                icon = AppIcons.Refresh,
+                                                badgeBg = scheme.secondaryContainer,
+                                                badgeFg = scheme.onSecondaryContainer,
+                                            ) {
+                                                showTopMenu = false
+                                                state.refreshAll()
+                                            },
+                                        )
+                                        add(
+                                            ExpressiveMenuEntry(
+                                                label = tr("Проверить пинг", "Test ping"),
+                                                icon = AppIcons.Stopwatch,
+                                                badgeBg = scheme.tertiaryContainer,
+                                                badgeFg = scheme.onTertiaryContainer,
+                                            ) {
+                                                showTopMenu = false
+                                                state.ping.pingTargets(state.servers)
+                                            },
+                                        )
+                                        if (hasManualServers) {
+                                            add(
+                                                ExpressiveMenuEntry(
+                                                    label = tr("Выбрать вручную", "Select manual"),
+                                                    icon = AppIcons.Check,
+                                                    badgeBg = scheme.surfaceContainer,
+                                                    badgeFg = scheme.onSurfaceVariant,
+                                                ) {
+                                                    showTopMenu = false
+                                                    startManualSelectSignal++
+                                                },
+                                            )
+                                        }
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .widthIn(min = 240.dp)
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        ExpressiveMenuGroup(primaryItems)
+                                        ExpressiveMenuGroup(
+                                            listOf(
+                                                ExpressiveMenuEntry(
+                                                    label = tr("Логи", "Logs"),
+                                                    icon = AppIcons.Terminal,
+                                                    badgeBg = scheme.surfaceContainer,
+                                                    badgeFg = scheme.onSurfaceVariant,
+                                                ) {
+                                                    showTopMenu = false
+                                                    showLogs = true
+                                                },
+                                            ),
+                                        )
+                                    }
                                 }
                             }
-                            if (showAddButton && (servers || bar == Tab.SUBS.ordinal)) {
-                                FilledIconButton(
-                                    onClick = { showAdd = true },
-                                    shapes = IconButtonDefaults.shapes(
-                                        shape = RoundedCornerShape(16.dp),
-                                        pressedShape = RoundedCornerShape(10.dp),
-                                    ),
-                                    modifier = Modifier.padding(start = 6.dp, end = 8.dp).size(46.dp),
-                                ) { AppIcon(AppIcons.Add, tr("Добавить", "Add")) }
-                            }
+                        } else if (showAddButton && bar == Tab.SUBS.ordinal) {
+                            FilledIconButton(
+                                onClick = { showAdd = true },
+                                shapes = IconButtonDefaults.shapes(
+                                    shape = RoundedCornerShape(16.dp),
+                                    pressedShape = RoundedCornerShape(10.dp),
+                                ),
+                                modifier = Modifier.padding(start = 6.dp, end = 8.dp).size(44.dp),
+                            ) { AppIcon(AppIcons.Add, tr("Добавить", "Add")) }
                         }
                     },
                 )
@@ -492,14 +599,14 @@ fun App(container: AppContainer) {
                     tabs = navTabs,
                     pageOrder = { it.ordinal },
                     previous = when {
-                        showLogs || showSplit || showReceive || serverQuery != null -> null
+                        showLogs || showSplit || showReceive || serverQuery.isNotEmpty() -> null
                         tab == Tab.SUBS && Tab.SUBS !in tabs -> Tab.SETTINGS
                         tab == Tab.SETTINGS && settingsPage != SettingsPage.HOME -> null
                         tab != Tab.SERVERS -> Tab.SERVERS
                         else -> null
                     },
                     onSelect = ::selectTab,
-                    swipeEnabled = !isFirstSetup && state.settings.swipeTabs && serverQuery == null && !showAdd && !showQr,
+                    swipeEnabled = !isFirstSetup && state.settings.swipeTabs && serverQuery.isEmpty() && !showAdd && !showQr,
                     animationsEnabled = state.settings.animateTabTransitions,
                 ) { current ->
                     when (current) {
@@ -516,8 +623,12 @@ fun App(container: AppContainer) {
                             },
                             onAdd = { showAdd = true },
                             onScanQr = if (qrSupported && !state.isTv) ({ showQr = true }) else null,
-                            query = serverQuery.orEmpty(),
-                            searchOpen = serverQuery != null,
+                            query = serverQuery,
+                            onQueryChange = { serverQuery = it },
+                            openFiltersSignal = openFiltersSignal,
+                            openSourcesSignal = openSourcesSignal,
+                            startManualSelectSignal = startManualSelectSignal,
+                            onFilterActiveChange = { serversFilterActive = it },
                         )
                         Tab.STATS -> StatsScreen(
                             state = state,
@@ -614,16 +725,83 @@ fun App(container: AppContainer) {
                     ) { addSheet() }
                 }
             } else {
-                ModalBottomSheet(
-                    onDismissRequest = { showAdd = false },
-                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                ) { addSheet() }
+                CompositionLocalProvider(LocalOverscrollFactory provides null) {
+                    ModalBottomSheet(
+                        onDismissRequest = { showAdd = false },
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                        shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
+                    ) {
+                        CompositionLocalProvider(LocalOverscrollFactory provides null) {
+                            addSheet()
+                        }
+                    }
+                }
             }
         }
         CoreToolsDialogs(state)
         }
     }
     }
+    }
+}
+
+private data class ExpressiveMenuEntry(
+    val label: String,
+    val icon: ImageVector,
+    val badgeBg: Color,
+    val badgeFg: Color,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun ExpressiveMenuGroup(items: List<ExpressiveMenuEntry>) {
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        items.forEachIndexed { index, item ->
+            val top = if (index == 0) 20.dp else 6.dp
+            val bottom = if (index == items.lastIndex) 20.dp else 6.dp
+            Surface(
+                onClick = item.onClick,
+                shape = RoundedCornerShape(
+                    topStart = top,
+                    topEnd = top,
+                    bottomStart = bottom,
+                    bottomEnd = bottom,
+                ),
+                color = scheme.surfaceContainerHighest,
+                contentColor = scheme.onSurface,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(item.badgeBg),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AppIcon(
+                            item.icon,
+                            tint = item.badgeFg,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }
 

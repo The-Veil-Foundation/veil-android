@@ -136,7 +136,7 @@ data class AppSettings(
     val sendHwid: Boolean = true,
     val splitMode: SplitMode = SplitMode.OFF,
     val splitPackages: Set<String> = emptySet(),
-    val liveNotification: Boolean = true,
+    val liveNotification: Boolean = false,
 
     val showSourcesTab: Boolean = false,
     val showSharingTab: Boolean = false,

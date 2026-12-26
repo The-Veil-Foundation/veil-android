@@ -5,6 +5,19 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.5.1] — 2026-12-26
+
+### Changed
+
+- Streamlined the Home screen top bar and server controls: moved **Add (`+`)** to the leading slot, replaced the separate subscription switcher and controls row with an inline search pill (plus quick **Favorites** toggle), and grouped **View & filters** and an expressive overflow menu (**Sources**, **Refresh**, **Test ping**, **Select manual**, **Logs**) in the top bar. Added source filtering chips inside **View & filters** and active source chips under search.
+- Redesigned the QR code card and sheet with rounded modules, sculpted finder eyes, a centered Veil shield badge (Level-H error correction), async cached path rendering, protocol label, and side-by-side **Copy** / **Share** actions with link preview.
+- Turned **Live notification** off by default for new installs.
+- Refined bottom sheets (larger top corners, disabled upward overscroll stretch, smoother page transitions, and updated delete confirmation buttons) and updated the source removal button styling.
+
+### Fixed
+
+- Reduced unnecessary recompositions and frame allocations by memoizing `OrbitTheme`, `dynamicColorScheme`, and resting `rememberMorphShape` states, and smoothed `PredictiveNavigation` transitions.
+
 ## [0.5.0] — 2026-12-24
 
 ### Added

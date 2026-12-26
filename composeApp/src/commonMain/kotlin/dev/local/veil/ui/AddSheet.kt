@@ -43,6 +43,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -120,10 +121,12 @@ internal fun AddSheet(
         }
     }
 
+    val blockUpwardPull = rememberNoUpwardPullNestedScroll()
     Column(
         Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .nestedScroll(blockUpwardPull)
+            .verticalScroll(rememberScrollState(), overscrollEffect = null)
             .padding(start = 20.dp, end = 20.dp, bottom = 20.dp, top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
