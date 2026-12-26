@@ -33,11 +33,7 @@
 </p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshot-dark.ru.png">
-    <source media="(prefers-color-scheme: light)" srcset=".github/assets/screenshot-light.ru.png">
-    <img src=".github/assets/screenshot-dark.ru.png" width="320" alt="Veil для Android">
-  </picture>
+  <img src=".github/assets/banner.ru.png" width="100%" alt="Veil для Android">
 </p>
 
 ---
