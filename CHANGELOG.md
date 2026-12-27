@@ -5,6 +5,18 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.5.4] — 2026-12-27
+
+### Added
+
+- **Per-subscription HWID control**: added a **Send HWID** toggle (plus an optional **Use a separate ID for this subscription** toggle when enabled) directly in the Add sheet and welcome URL import box whenever a subscription URL is detected, initialized from the global HWID setting (`off` by default) and persisted per subscription.
+- **Source HWID toggle**: added a per-subscription **Send device ID (HWID)** switch inside the source details screen.
+- **License UI**: bundled third-party license notices in the APK and added an in-app license viewer in **About**.
+
+### Changed
+
+- Unified project licensing under **GPL-3.0-or-later**.
+
 ## [0.5.3] — 2026-12-27
 
 ### Fixed

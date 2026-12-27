@@ -1,0 +1,3 @@
+- Added a Send HWID toggle (with optional per-subscription separate ID) right inside the Add sheet and welcome URL import card when adding a subscription
+- Added a per-subscription Send device ID (HWID) switch in Source details
+- Unified project licensing under GPL-3.0-or-later, bundled third-party notices in the APK, and added an in-app license viewer in About
