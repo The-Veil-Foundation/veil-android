@@ -1,5 +1,7 @@
 package dev.local.veil.platform
 
+import dev.local.veil.ui.tr
+
 import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
@@ -51,7 +53,7 @@ class AndroidTransferService(private val context: Context) : TransferService {
     override suspend fun send(pairingUrl: String, payload: TransferPayload): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                require(Pairing.parse(pairingUrl) != null) { "Это не адрес приёма" }
+                require(Pairing.parse(pairingUrl) != null) { tr("Это не адрес приёма", "Not a valid transfer URL") }
                 val uri = URI(pairingUrl)
                 val body = Json.encodeToString(TransferPayload.serializer(), payload).toByteArray(Charsets.UTF_8)
 
@@ -66,12 +68,15 @@ class AndroidTransferService(private val context: Context) : TransferService {
                         flush()
                     }
                     val status = socket.getInputStream().bufferedReader().readLine().orEmpty()
-                    check(status.contains(" 200")) { "Приставка отклонила данные: $status" }
+                    check(status.contains(" 200")) { tr("Приставка отклонила данные: $status", "Receiver rejected the data: $status") }
                 }
                 Unit
             }.recoverCatching {
                 throw IllegalStateException(
-                    "Не удалось отправить. Телефон и приставка в одной сети Wi-Fi? (${it.message})",
+                    tr(
+                        "Не удалось отправить. Телефон и приставка в одной сети Wi-Fi? (${it.message})",
+                        "Could not send. Are both devices on the same Wi-Fi network? (${it.message})",
+                    ),
                 )
             }
         }
@@ -165,7 +170,7 @@ private class PairServer(
 
         val expected = "/pair/$token".toByteArray()
         if (!MessageDigest.isEqual(path.toByteArray(), expected)) {
-            respond(client, 404, "text/plain; charset=utf-8", "Не найдено")
+            respond(client, 404, "text/plain; charset=utf-8", tr("Не найдено", "Not found"))
             return
         }
 
@@ -173,7 +178,7 @@ private class PairServer(
             "GET" -> respond(client, 200, "text/html; charset=utf-8", PAGE)
             "POST" -> {
                 if (length !in 1..MAX_BODY) {
-                    respond(client, 413, "text/plain; charset=utf-8", "Слишком большой запрос")
+                    respond(client, 413, "text/plain; charset=utf-8", tr("Слишком большой запрос", "Request too large"))
                     return
                 }
                 val body = ByteArray(length)
@@ -185,16 +190,35 @@ private class PairServer(
                 }
                 val payload = parsePayload(String(body, 0, read, Charsets.UTF_8), contentType)
                 if (payload == null || payload.isEmpty) {
-                    respond(client, 400, "text/html; charset=utf-8", result(false, "Ничего не распознано", "Нужна ссылка на подписку или ссылки vless://, vmess://… по одной в строке."))
+                    respond(
+                        client,
+                        400,
+                        "text/html; charset=utf-8",
+                        result(
+                            false,
+                            tr("Ничего не распознано", "Nothing recognized"),
+                            tr(
+                                "Нужна ссылка на подписку или ссылки vless://, vmess://… по одной в строке.",
+                                "Provide a subscription URL or vless://, vmess://… links, one per line.",
+                            ),
+                        ),
+                    )
                 } else {
                     onPayload(payload)
                     respond(
                         client, 200, "text/html; charset=utf-8",
-                        result(true, "Отправлено", "Подписок: ${payload.subscriptions.size}, серверов: ${payload.servers.size}. Посмотрите на телевизор — страницу можно закрыть."),
+                        result(
+                            true,
+                            tr("Отправлено", "Sent"),
+                            tr(
+                                "Подписок: ${payload.subscriptions.size}, серверов: ${payload.servers.size}. Посмотрите на телевизор — страницу можно закрыть.",
+                                "Subscriptions: ${payload.subscriptions.size}, servers: ${payload.servers.size}. Check your TV — you can close this page.",
+                            ),
+                        ),
                     )
                 }
             }
-            else -> respond(client, 405, "text/plain; charset=utf-8", "Метод не поддерживается")
+            else -> respond(client, 405, "text/plain; charset=utf-8", tr("Метод не поддерживается", "Method not allowed"))
         }
     }
 

@@ -65,12 +65,13 @@ class VeilState(
 
     private fun syncCoreLanguage(language: dev.local.veil.core.AppLanguage) {
         val effective = if (language == dev.local.veil.core.AppLanguage.SYSTEM) systemLanguage() else language
+        AppLocale.language = effective
         container.vpn.setCoreEnglish(effective != dev.local.veil.core.AppLanguage.RU)
     }
 
     private fun syncUserAgent(s: AppSettings) {
         container.subscriptions.userAgent = when (s.spoofPreset) {
-            dev.local.veil.core.SpoofPreset.HAPP -> ""
+            dev.local.veil.core.SpoofPreset.HAPP -> SubscriptionPayload.HAPP_USER_AGENT
             dev.local.veil.core.SpoofPreset.VEIL -> dev.local.veil.AppVersion.USER_AGENT
             dev.local.veil.core.SpoofPreset.CUSTOM -> s.userAgent.trim()
         }
@@ -992,3 +993,5 @@ data class Bulletin(
 )
 
 expect fun currentTimeMillis(): Long
+
+expect fun currentTimezoneOffsetMillis(nowMillis: Long = currentTimeMillis()): Long

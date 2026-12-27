@@ -1,5 +1,7 @@
 package dev.local.veil.platform
 
+import dev.local.veil.ui.tr
+
 import dev.local.veil.core.AppSettings
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.Subscription
@@ -63,7 +65,7 @@ class DesktopVpnController : VpnController {
     override suspend fun probe(server: ProxyConfig, options: TunnelOptions): Boolean = true
 
     override suspend fun connect(server: ProxyConfig, options: TunnelOptions): Result<Unit> =
-        Result.failure(UnsupportedOperationException("На десктопе ядро ещё не подключено"))
+        Result.failure(UnsupportedOperationException(tr("На десктопе ядро ещё не подключено", "Core is not integrated on desktop yet")))
 
     override suspend fun disconnect() {
         _status.value = VpnStatus()
@@ -121,8 +123,8 @@ class DesktopLogProvider : LogProvider {
     private val file = java.io.File(System.getProperty("user.home"), ".veil/core.log")
     override val path: String get() = file.absolutePath
     override suspend fun read(): String = runCatching {
-        if (!file.exists()) "На десктопе ядро не запускалось — лога нет." else file.readText()
-    }.getOrElse { "Не удалось прочитать лог: ${it.message}" }
+        if (!file.exists()) tr("На десктопе ядро не запускалось — лога нет.", "Core has not run on desktop — no log yet.") else file.readText()
+    }.getOrElse { tr("Не удалось прочитать лог: ${it.message}", "Could not read log: ${it.message}") }
     override fun clear() {
         runCatching { file.writeText("") }
     }
@@ -131,11 +133,11 @@ class DesktopLogProvider : LogProvider {
 class DesktopUpdateService : UpdateService {
     override val currentVersion: String = dev.local.veil.AppVersion.NAME
     override suspend fun latest(): Result<AppRelease?> =
-        Result.failure(UnsupportedOperationException("Обновления доступны только на Android"))
+        Result.failure(UnsupportedOperationException(tr("Обновления доступны только на Android", "Updates are only available on Android")))
     override suspend fun download(release: AppRelease, onProgress: (Float) -> Unit): Result<String> =
-        Result.failure(UnsupportedOperationException("Обновления доступны только на Android"))
+        Result.failure(UnsupportedOperationException(tr("Обновления доступны только на Android", "Updates are only available on Android")))
     override suspend fun install(path: String): Result<UpdateInstallResult> =
-        Result.failure(UnsupportedOperationException("Обновления доступны только на Android"))
+        Result.failure(UnsupportedOperationException(tr("Обновления доступны только на Android", "Updates are only available on Android")))
     override fun openSource() = openUrl("https://github.com/The-Veil-Foundation/veil-android")
     override fun openUrl(url: String) {
         runCatching {
@@ -168,5 +170,5 @@ private class DesktopGeoService : GeoService {
         customGeoip: String,
         customGeosite: String,
     ): Result<Unit> =
-        Result.failure(UnsupportedOperationException("Geo-базы доступны только на Android"))
+        Result.failure(UnsupportedOperationException(tr("Geo-базы доступны только на Android", "Geo databases are only available on Android")))
 }

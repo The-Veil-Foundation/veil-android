@@ -140,9 +140,11 @@ private fun rememberConnectedSeconds(
     return seconds
 }
 
-private fun phaseLabel(status: VpnStatus, checking: Boolean): String = when {
+internal fun phaseLabel(status: VpnStatus, checking: Boolean): String = when {
     checking -> tr("Проверяем…", "Checking…")
     status.reconnecting -> tr("Переподключение (${status.reconnectAttempt})…", "Reconnecting (${status.reconnectAttempt})…")
+    status.isConnected && status.noNetwork -> tr("Нет сети", "No network")
+    status.isConnected && status.serverFailing -> tr("Сервер не отвечает", "Server unreachable")
     status.isConnected -> tr("Защищено", "Protected")
     status.isPaused -> tr("Пауза", "Paused")
     status.phase == VpnPhase.CONNECTING -> tr("Подключаем…", "Connecting…")
@@ -173,7 +175,8 @@ fun StatusCard(
     val scheme = MaterialTheme.colorScheme
     val working = checkingServer != null || status.isBusy
     val connected = status.isConnected && !working
-    val error = status.phase == VpnPhase.ERROR
+    val degraded = status.isDegraded && !working
+    val error = status.phase == VpnPhase.ERROR || degraded
     val current = checkingServer ?: server
     val reduced = LocalReduceMotion.current || LocalTvMode.current
     val label = phaseLabel(status, checkingServer != null)
@@ -237,7 +240,7 @@ fun StatusCard(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 AppIcon(when {
-                                    connected -> AppIcons.ShieldCheck
+                                    connected && !degraded -> AppIcons.ShieldCheck
                                     status.isPaused -> AppIcons.Pause
                                     working -> AppIcons.Clock
                                     else -> AppIcons.ShieldOff
@@ -525,6 +528,7 @@ fun CompactStatusBar(
                 overflow = TextOverflow.Ellipsis,
             )
             val seconds = rememberConnectedSeconds(status.isConnected, status.connectedSince, now, active)
+            val degraded = status.isDegraded && !busy
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -535,7 +539,7 @@ fun CompactStatusBar(
                         .clip(CircleShape)
                         .background(
                             when {
-                                status.phase == VpnPhase.ERROR -> scheme.error
+                                status.phase == VpnPhase.ERROR || degraded -> scheme.error
                                 connected -> scheme.primary
                                 busy -> scheme.tertiary
                                 else -> scheme.outline
@@ -545,7 +549,11 @@ fun CompactStatusBar(
                 Text(
                     phaseLabel(status, checkingServer != null) +
                         if (status.isConnected && !LocalTvMode.current) " · " + formatDuration(seconds) else "",
-                    color = if (connected) scheme.primary else scheme.onSurfaceVariant,
+                    color = when {
+                        status.phase == VpnPhase.ERROR || degraded -> scheme.error
+                        connected -> scheme.primary
+                        else -> scheme.onSurfaceVariant
+                    },
                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = if (connected) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,

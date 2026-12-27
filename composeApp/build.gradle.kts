@@ -112,8 +112,8 @@ android {
         applicationId = "org.veil.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 50299
-        versionName = "0.5.2"
+        versionCode = 50399
+        versionName = "0.5.3"
         if (!providers.gradleProperty("abiSplits").isPresent) {
             ndk {
                 abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")

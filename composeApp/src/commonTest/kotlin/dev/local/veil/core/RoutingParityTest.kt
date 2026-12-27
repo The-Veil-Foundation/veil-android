@@ -37,6 +37,38 @@ class RoutingParityTest {
     private fun List<RoutingRule>.indexOfName(name: String) = indexOfFirst { it.name == name }
 
     @Test
+    fun defaultDnsNeverFallsBackToBootstrapOrSystem() {
+        val bootstrap = DnsServerEntry(tag = "dns-bootstrap", server = "1.1.1.1", detour = "direct")
+        val legacy = DnsSettings(servers = listOf(bootstrap) + DnsSettings.defaultServers())
+        val raw = node.copy(rawConfigJson = """{"outbounds":[{"protocol":"vless","tag":"proxy"}],"dns":{"servers":["localhost"]}}""")
+        for (server in listOf(node, raw)) {
+            for (dns in listOf(DnsSettings(), legacy, DnsSettings(servers = listOf(bootstrap)), DnsSettings(servers = emptyList()))) {
+                val options = AppSettings(dnsSettings = dns).toTunnelOptions()
+                val resolvers = testProfile.build(server, options).getValue("dns").jsonObject.getValue("servers").jsonArray
+                val fallback = resolvers.map { it.jsonObject }.filter { it["skipFallback"]?.jsonPrimitive?.content != "true" }
+                assertEquals(listOf("https://1.1.1.1/dns-query"), fallback.map { it.getValue("address").jsonPrimitive.content })
+                assertFalse(resolvers.any { it.jsonObject["address"]?.jsonPrimitive?.content == "1.1.1.1" })
+            }
+        }
+    }
+
+    @Test
+    fun systemDnsRequiresAnExplicitDomainRuleOrPrimarySelection() {
+        val dns = DnsSettings()
+        fun servers(settings: DnsSettings) = testProfile.build(node, TunnelOptions(dnsSettings = settings))
+            .getValue("dns").jsonObject.getValue("servers").jsonArray.map { it.jsonObject }
+        val local = servers(dns).single { it["address"]?.jsonPrimitive?.content == "localhost" }
+        assertEquals("true", local["skipFallback"]?.jsonPrimitive?.content)
+        assertEquals(dns.rules.single().domains, local.getValue("domains").jsonArray.map { it.jsonPrimitive.content })
+        val rule = dns.rules.single()
+        val invalid = listOf(rule.copy(enabled = false), rule.copy(invert = true), rule.copy(processNames = listOf("app")))
+        assertEquals(1, servers(dns.copy(rules = invalid)).size)
+        val primary = servers(dns.copy(finalTag = "dns-local")).first()
+        assertEquals("localhost", primary["address"]?.jsonPrimitive?.content)
+        assertFalse(primary["skipFallback"]?.jsonPrimitive?.content == "true")
+    }
+
+    @Test
     fun userRulesApplyUnderEveryPreset() {
         for (preset in RoutingPreset.entries) {
             val rules = settings(preset).effectiveRoutingRules()

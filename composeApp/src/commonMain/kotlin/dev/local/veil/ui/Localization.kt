@@ -8,6 +8,7 @@ import dev.local.veil.core.AppLanguage
 val LocalLanguage = staticCompositionLocalOf { AppLanguage.RU }
 
 object AppLocale {
+    @kotlin.concurrent.Volatile
     var language: AppLanguage = AppLanguage.RU
 }
 

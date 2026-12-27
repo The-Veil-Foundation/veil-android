@@ -76,7 +76,7 @@ internal fun StatsScreen(
     LaunchedEffect(state, status.phase) {
         while (isActive) {
             val (nextWeekly, nextLive) = withContext(Dispatchers.IO) {
-                state.statsStore.loadWeekly() to state.statsStore.readLive()
+                state.statsStore.syncFromCore() to state.statsStore.readLive()
             }
             weekly = nextWeekly
             live = nextLive
@@ -85,7 +85,10 @@ internal fun StatsScreen(
         }
     }
 
-    val todayEpoch = remember(weekly) { WeeklyStats.epochDay(currentTimeMillis()) }
+    val todayEpoch = remember(weekly) {
+        val now = currentTimeMillis()
+        WeeklyStats.localEpochDay(now, currentTimezoneOffsetMillis(now))
+    }
     val days = remember(weekly, todayEpoch) { weekly.last7Days(todayEpoch) }
     val weekDown = remember(days) { days.sumOf { it.downBytes.coerceAtLeast(0L) } }
     val weekUp = remember(days) { days.sumOf { it.upBytes.coerceAtLeast(0L) } }
@@ -237,7 +240,11 @@ internal fun StatsScreen(
                 SegmentAction(
                     title = tr("Открыть логи приложения и ядра", "Open app and core logs"),
                     subtitle = when (status.phase) {
-                        VpnPhase.CONNECTED -> tr("Туннель активен · ${status.serverName}", "Tunnel active · ${status.serverName}")
+                        VpnPhase.CONNECTED -> when {
+                            status.noNetwork -> tr("Нет сети · ${status.serverName}", "No network · ${status.serverName}")
+                            status.serverFailing -> tr("Сервер не отвечает · ${status.serverName}", "Server unreachable · ${status.serverName}")
+                            else -> tr("Туннель активен · ${status.serverName}", "Tunnel active · ${status.serverName}")
+                        }
                         VpnPhase.CONNECTING -> if (status.reconnecting) {
                             tr("Переподключение (${status.reconnectAttempt})…", "Reconnecting (${status.reconnectAttempt})…")
                         } else {

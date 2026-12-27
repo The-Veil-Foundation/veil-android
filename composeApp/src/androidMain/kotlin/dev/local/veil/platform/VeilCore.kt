@@ -5,6 +5,7 @@ import android.net.LinkProperties
 import android.net.Network
 import dev.local.veil.core.SharingConfig
 import dev.local.veil.core.hostNamesJsonArray
+import dev.local.veil.ui.tr
 import dev.yzewe.rynet.core.Native
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -74,10 +75,10 @@ internal object VeilCore {
     private data class SharingEndpoint(val fd: Int, val address: String, val password: String)
     private var sharing: SharingEndpoint? = null
     private val roots by lazy {
-        check(Native.available) { "Не удалось загрузить librynet.so" }
+        check(Native.available) { tr("Не удалось загрузить librynet.so", "Could not load librynet.so") }
         val store = KeyStore.getInstance("AndroidCAStore").apply { load(null) }
         val certificates = store.aliases().asSequence().mapNotNull { store.getCertificate(it)?.encoded }.toList()
-        check(Native.setRoots(certificates.toTypedArray()) > 0) { "Нет доступных корневых сертификатов Android" }
+        check(Native.setRoots(certificates.toTypedArray()) > 0) { tr("Нет доступных корневых сертификатов Android", "No Android root certificates available") }
     }
 
     fun initialize() { roots }

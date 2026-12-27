@@ -133,7 +133,7 @@ data class AppSettings(
     val userAgent: String = "",
     val spoofPreset: SpoofPreset = SpoofPreset.HAPP,
 
-    val sendHwid: Boolean = true,
+    val sendHwid: Boolean = false,
     val splitMode: SplitMode = SplitMode.OFF,
     val splitPackages: Set<String> = emptySet(),
     val liveNotification: Boolean = false,
@@ -248,8 +248,15 @@ data class AppSettings(
             ).migrated()
         }
 
+        if (dnsSettings.servers.any { it.tag == "dns-bootstrap" }) {
+            return copy(dnsSettings = dnsSettings.sanitized()).migrated()
+        }
+
         val cleanUa = userAgent.trim()
-        if (cleanUa.isNotEmpty() && spoofPreset == SpoofPreset.HAPP && cleanUa != SubscriptionPayload.HAPP_USER_AGENT) {
+        if (cleanUa.isNotEmpty() && spoofPreset != SpoofPreset.CUSTOM &&
+            cleanUa != SubscriptionPayload.HAPP_USER_AGENT &&
+            cleanUa != dev.local.veil.AppVersion.USER_AGENT
+        ) {
             return copy(spoofPreset = SpoofPreset.CUSTOM).migrated()
         }
 

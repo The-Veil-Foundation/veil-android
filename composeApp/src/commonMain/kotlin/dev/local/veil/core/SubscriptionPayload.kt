@@ -1,5 +1,6 @@
 package dev.local.veil.core
 
+import dev.local.veil.ui.tr
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -24,6 +25,47 @@ object SubscriptionPayload {
     }
 
     const val HAPP_USER_AGENT = "Happ/3.0.0"
+
+    fun decodeHeader(raw: String?): String {
+        val value = raw?.trim().orEmpty()
+        if (value.isEmpty()) return ""
+        val prefix = "base64:"
+        if (!value.startsWith(prefix, ignoreCase = true)) return value
+        val payload = value.substring(prefix.length).trim()
+        if (payload.isEmpty()) return ""
+        val stripped = payload.filterNot(Char::isWhitespace)
+        val compact = stripped.trimEnd('=')
+        val padCount = stripped.length - compact.length
+        if (compact.isEmpty() || compact.length % 4 == 1 || padCount > 2 || '=' in compact) return ""
+        val bytes = runCatching { base64DecodeBytes(compact) }.getOrNull() ?: return ""
+        val decoded = runCatching { bytes.decodeToString(throwOnInvalidSequence = true) }.getOrNull()
+            ?.trim()
+            ?: return ""
+        if (decoded.isEmpty()) return ""
+        val printable = decoded.all { ch ->
+            ch == '\n' || ch == '\r' || ch == '\t' ||
+                (ch.code in 0x20..0x7E) ||
+                (ch.code >= 0xA0 && ch != '\uFFFD')
+        }
+        return if (printable) decoded else ""
+    }
+
+    fun requestHeaders(
+        userAgent: String,
+        hwid: String?,
+        deviceOs: String,
+        deviceModel: String,
+        osVersion: String,
+    ): Map<String, String> = buildMap {
+        put("User-Agent", userAgent)
+        put("Accept", "*/*")
+        if (!hwid.isNullOrBlank()) {
+            put("X-Hwid", hwid)
+            put("X-Device-OS", deviceOs)
+            put("X-Device-Model", deviceModel)
+            put("X-Ver-OS", osVersion)
+        }
+    }
 
     suspend fun <T> fetchWithHappFallback(
         bodyOf: (T) -> String,
@@ -63,7 +105,7 @@ object SubscriptionPayload {
 
     fun classify(input: String): Body {
         val text = input.trim()
-        if (text.isEmpty()) return Body.Failure(Format.UNKNOWN, "Пустой ответ подписки")
+        if (text.isEmpty()) return Body.Failure(Format.UNKNOWN, tr("Пустой ответ подписки", "Empty subscription response"))
 
         val first = text.first()
         if (first == '[' || first == '{') {
@@ -76,7 +118,7 @@ object SubscriptionPayload {
 
         if (text.contains("[Interface]", true) && text.contains("[Peer]", true)) {
             val cfg = LinkParser.parseWireGuardConf(text)
-                ?: return Body.Failure(Format.WIREGUARD_CONF, "Не удалось разобрать WireGuard-профиль")
+                ?: return Body.Failure(Format.WIREGUARD_CONF, tr("Не удалось разобрать WireGuard-профиль", "Could not parse WireGuard profile"))
             return Body.Ok(Format.WIREGUARD_CONF, listOf(cfg))
         }
 
@@ -87,7 +129,7 @@ object SubscriptionPayload {
             parseLinks(decoded)?.let { return it.copy(format = Format.BASE64_LINKS) }
         }
 
-        return Body.Failure(Format.UNKNOWN, "Формат подписки не распознан")
+        return Body.Failure(Format.UNKNOWN, tr("Формат подписки не распознан", "Unrecognized subscription format"))
     }
 
     private fun jsonBody(text: String): Body? {
@@ -114,7 +156,7 @@ object SubscriptionPayload {
         }
 
         if (nodes.isEmpty()) {
-            return Body.Failure(Format.XRAY_CONFIGS, "В подписке нет ни одной ноды, которую можно запустить")
+            return Body.Failure(Format.XRAY_CONFIGS, tr("В подписке нет ни одной ноды, которую можно запустить", "No usable server found in subscription"))
         }
         return Body.Ok(Format.XRAY_CONFIGS, nodes, skipped)
     }
@@ -248,7 +290,7 @@ object SubscriptionPayload {
         }
 
         if (nodes.isEmpty()) return null
-        return Body.Ok(Format.LINKS, nodes, if (skipped > 0) listOf("не разобрано ссылок: $skipped") else emptyList())
+        return Body.Ok(Format.LINKS, nodes, if (skipped > 0) listOf(tr("не разобрано ссылок: $skipped", "unparsed links: $skipped")) else emptyList())
     }
 }
 

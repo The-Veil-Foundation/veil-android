@@ -5,6 +5,17 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.5.3] — 2026-12-27
+
+### Fixed
+
+- **DNS leak prevention**: removed the plain UDP `dns-bootstrap` resolver from DNS server lists and marked non-primary local/direct resolvers with `skipFallback: true` (emitted only when matched by explicit domain rules) so failed or nonexistent lookups never leak outside the tunnel in clear text.
+- **Accurate connection status**: detected offline state (`No network`) and degraded tunnel state (`Server unreachable`) in `VeilVpnService`, StatusCard, top bar, stats card, and VPN notifications instead of displaying "Protected" when there is no network or the proxy is failing.
+- **Subscription title decoding**: `profile-title` and `announce` headers are now Base64-decoded only when explicitly prefixed with `base64:` using strict UTF-8 validation, preventing plain titles such as `Test-Sub` or `Premium` from turning into garbled text.
+- **Subscription privacy**: disabled sending `X-Hwid` by default and gated `X-Device-OS`, `X-Device-Model`, and `X-Ver-OS` behind the HWID toggle so no device-identifying headers are sent unless opted in.
+- **Weekly traffic statistics**: persisted session checkpoints (`generation`, `startedMs`, counters) in `AndroidStatsStore` and synced traffic from `VeilVpnService` on lifecycle transitions and periodically so background VPN traffic, server switches, and tile/widget sessions are accurately counted using the device's local timezone.
+- **Localization**: localized hardcoded Russian error messages across subscription, geo database, transfer, parser, routing, and VPN service layers.
+
 ## [0.5.2] — 2026-12-26
 
 ### Changed

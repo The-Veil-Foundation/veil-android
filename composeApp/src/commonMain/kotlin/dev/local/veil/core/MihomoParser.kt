@@ -1,5 +1,7 @@
 package dev.local.veil.core
 
+import dev.local.veil.ui.tr
+
 object MihomoParser {
 
     fun parse(text: String): SubscriptionPayload.Body? {
@@ -58,7 +60,7 @@ object MihomoParser {
         if (nodes.isEmpty()) {
             return SubscriptionPayload.Body.Failure(
                 SubscriptionPayload.Format.MIHOMO,
-                "В Mihomo-профиле нет узлов, которые поддерживает veil-core",
+                tr("В Mihomo-профиле нет узлов, которые поддерживает veil-core", "No nodes supported by veil-core found in Mihomo profile"),
                 skipped = skipped,
             )
         }

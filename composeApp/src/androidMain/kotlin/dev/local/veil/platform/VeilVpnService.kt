@@ -3,6 +3,10 @@ package dev.local.veil.platform
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -13,6 +17,9 @@ import dev.local.veil.core.SplitMode
 import dev.local.veil.core.TunnelOptions
 import dev.local.veil.core.TunAddress
 import dev.local.veil.core.coreInput
+import dev.local.veil.ui.AppLocale
+import dev.local.veil.ui.systemLanguage
+import dev.local.veil.ui.tr
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -207,7 +214,28 @@ class VeilVpnService : VpnService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var profileJob: Job? = null
     private var reconnectJob: Job? = null
+    @Volatile
+    private var statsSyncJob: Job? = null
     private var profileSubscriptionUrls = emptySet<String>()
+
+    private fun syncTrafficStats(flushNow: Boolean = false) {
+        runCatching { AndroidStatsStore.get(applicationContext).syncFromCore(flushNow = flushNow) }
+    }
+
+    private fun startStatsSync() {
+        if (statsSyncJob?.isActive == true) return
+        statsSyncJob = serviceScope.launch(Dispatchers.IO) {
+            while (true) {
+                kotlinx.coroutines.delay(60_000L)
+                syncTrafficStats(flushNow = true)
+            }
+        }
+    }
+
+    private fun stopStatsSync() {
+        statsSyncJob?.cancel()
+        statsSyncJob = null
+    }
 
     private fun publish(next: VpnStatus) {
         publish(this, next.copy(profileSubscriptionUrls = profileSubscriptionUrls))
@@ -216,6 +244,65 @@ class VeilVpnService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
     private var geoDirectory: String = ""
     private val session = VpnSessionClock()
+    private var underlyingNetworkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private fun syncLocaleFromSettings() {
+        val lang = runCatching { AndroidSettingsStore(applicationContext).load().language }.getOrNull() ?: return
+        AppLocale.language = if (lang == dev.local.veil.core.AppLanguage.SYSTEM) systemLanguage() else lang
+    }
+
+    @Suppress("DEPRECATION")
+    private fun hasUnderlyingNetwork(excluding: Network? = null): Boolean {
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return true
+        val networks = connectivity.allNetworks
+        if (networks.isEmpty()) return false
+        return networks.any { network ->
+            if (network == excluding) return@any false
+            val caps = connectivity.getNetworkCapabilities(network) ?: return@any false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        }
+    }
+
+    private fun updateNetworkAvailability(lost: Network? = null) {
+        val offline = !hasUnderlyingNetwork(excluding = lost)
+        serviceScope.launch {
+            val current = status.value
+            if (!current.isConnected || current.noNetwork == offline) return@launch
+            publish(
+                current.copy(
+                    noNetwork = offline,
+                    serverFailing = if (!offline && current.noNetwork) false else current.serverFailing,
+                ),
+            )
+            notifyState()
+        }
+    }
+
+    private fun startNetworkWatch() {
+        if (underlyingNetworkCallback != null) return
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = updateNetworkAvailability()
+            override fun onLost(network: Network) = updateNetworkAvailability(lost = network)
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = updateNetworkAvailability()
+        }
+        runCatching {
+            connectivity.registerNetworkCallback(request, callback)
+            underlyingNetworkCallback = callback
+        }
+    }
+
+    private fun stopNetworkWatch() {
+        val callback = underlyingNetworkCallback ?: return
+        underlyingNetworkCallback = null
+        val connectivity = getSystemService(ConnectivityManager::class.java) ?: return
+        runCatching { connectivity.unregisterNetworkCallback(callback) }
+    }
 
     private fun launchOptions(settings: TunnelParams): CoreLaunchOptions = CoreLaunchOptions(
         mtu = settings.mtu,
@@ -235,20 +322,25 @@ class VeilVpnService : VpnService() {
     )
 
     private fun startCore(configJson: String): Result<Unit> = runCatching {
+        syncTrafficStats(flushNow = true)
         val settings = checkNotNull(params)
-        val fd = if (settings.proxyOnly) -1 else checkNotNull(tun) { "TUN не создан" }.fd
+        val fd = if (settings.proxyOnly) -1 else checkNotNull(tun) { tr("TUN не создан", "TUN interface was not created") }.fd
         val profileId = VeilCore.start(this, fd, configJson, launchOptions(settings))
         session.started(profileId, System.currentTimeMillis())
+        startStatsSync()
         dev.local.veil.sharing.AndroidInternetSharing.get(applicationContext).onCoreReady()
     }
 
     private fun reconfigureCore(configJson: String): Result<Unit> = runCatching {
+        syncTrafficStats(flushNow = true)
         val settings = checkNotNull(params)
         val profileId = VeilCore.reconfigure(this, configJson, launchOptions(settings))
         session.started(profileId, System.currentTimeMillis())
     }
 
     private fun stopCore(reconnecting: Boolean = false) {
+        stopStatsSync()
+        syncTrafficStats(flushNow = true)
         dev.local.veil.sharing.AndroidInternetSharing.get(applicationContext).onCoreStopping(reconnecting)
         VeilCore.stop(reconnecting)
     }
@@ -295,19 +387,21 @@ class VeilVpnService : VpnService() {
                         val resolved = savedParams.withResolvedPort()
                         params = resolved
                         if (!resolved.proxyOnly) {
-                            tun = openTun(resolved) ?: error("Система не выдала TUN")
+                            tun = openTun(resolved) ?: error(tr("Система не выдала TUN", "System did not grant a TUN interface"))
                         }
                         startCore(savedConfig).getOrThrow()
                     }.isSuccess
                 }
                 if (ok) {
                     val activeParams = params ?: savedParams
+                    startNetworkWatch()
                     publish(
                         VpnStatus(
                             phase = VpnPhase.CONNECTED,
                             serverName = savedServer,
                             coreVersion = VeilCore.version,
                             connectedSince = session.since,
+                            noNetwork = !hasUnderlyingNetwork(),
                             proxyEndpoint = activeParams.proxyEndpoint,
                         ),
                     )
@@ -341,7 +435,7 @@ class VeilVpnService : VpnService() {
         android.util.Log.w("VeilCore", "Server connection is failing")
         serviceScope.launch {
             val current = status.value
-            if (current.isConnected && !current.serverFailing) {
+            if (current.isConnected && !current.noNetwork && !current.serverFailing) {
                 publish(current.copy(serverFailing = true))
                 notifyState()
             }
@@ -422,7 +516,9 @@ class VeilVpnService : VpnService() {
                 val added = others.count { pkg -> runCatching { builder.addAllowedApplication(pkg) }.isSuccess }
 
                 if (added == 0) {
-                    throw IllegalStateException("Режим «Только»: не выбрано ни одного установленного приложения")
+                    throw IllegalStateException(
+                        tr("Режим «Только»: не выбрано ни одного установленного приложения", "“Only” mode: no installed apps selected"),
+                    )
                 }
             }
         }
@@ -439,6 +535,7 @@ class VeilVpnService : VpnService() {
     private var notificationDismissed = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        syncLocaleFromSettings()
         if (intent?.action == ACTION_DISMISS_NOTIFICATION || intent?.action == ACTION_UPDATE_NOTIFICATION) {
             if (lastConfig.isBlank()) {
                 stopSelf(startId)
@@ -670,11 +767,11 @@ class VeilVpnService : VpnService() {
         notifyState()
 
         if (configJson.isBlank()) {
-            fail("Пустой конфиг")
+            fail(tr("Пустой конфиг", "Empty configuration"))
             return
         }
         if (!dev.yzewe.rynet.core.Native.available) {
-            fail("Не удалось загрузить veil-core")
+            fail(tr("Не удалось загрузить veil-core", "Could not load veil-core"))
             return
         }
 
@@ -695,13 +792,13 @@ class VeilVpnService : VpnService() {
 
                     if (!resolved.proxyOnly) {
                         val fd = openTun(resolved)
-                            ?: error("Система не выдала TUN — нет разрешения VPN")
+                            ?: error(tr("Система не выдала TUN — нет разрешения VPN", "System did not grant a TUN interface — VPN permission missing"))
                         tun = fd
                     }
 
                     startCore(configJson)
                         .getOrElse {
-                            error("veil-core не запустился: ${it.message}")
+                            error(tr("veil-core не запустился: ${it.message}", "veil-core failed to start: ${it.message}"))
                         }
                     resolved
                 }
@@ -710,12 +807,14 @@ class VeilVpnService : VpnService() {
                 lastConfig = configJson
                 lastLiveNotification = liveNotification
                 paused = false
+                startNetworkWatch()
                 publish(
                     VpnStatus(
                         phase = VpnPhase.CONNECTED,
                         serverName = serverName,
                         coreVersion = VeilCore.version,
                         connectedSince = session.since,
+                        noNetwork = !hasUnderlyingNetwork(),
                         proxyEndpoint = resolvedParams.proxyEndpoint,
                     ),
                 )
@@ -723,7 +822,7 @@ class VeilVpnService : VpnService() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Throwable) {
-                fail(e.message ?: "Ошибка запуска ядра")
+                fail(e.message ?: tr("Ошибка запуска ядра", "Core startup error"))
             }
         }
     }
@@ -753,6 +852,7 @@ class VeilVpnService : VpnService() {
                 activeServerName = serverName
                 lastConfig = configJson
                 paused = false
+                startNetworkWatch()
                 publish(
                     VpnStatus(
                         phase = VpnPhase.CONNECTED,
@@ -760,6 +860,7 @@ class VeilVpnService : VpnService() {
                         coreVersion = VeilCore.version,
                         connectedSince = session.since,
                         serverFailing = false,
+                        noNetwork = !hasUnderlyingNetwork(),
                         proxyEndpoint = tunnelParams.proxyEndpoint,
                     ),
                 )
@@ -782,7 +883,7 @@ class VeilVpnService : VpnService() {
             if (!resolvedParams.proxyOnly) {
                 val fresh = openTun(resolvedParams)
                 if (fresh == null) {
-                    fail("Не удалось пересоздать TUN при смене узла")
+                    fail(tr("Не удалось пересоздать TUN при смене узла", "Could not recreate TUN while switching server"))
                     return
                 }
                 tun = fresh
@@ -790,13 +891,14 @@ class VeilVpnService : VpnService() {
 
             startCore(configJson)
                 .getOrElse {
-                    fail("veil-core не запустился: ${it.message}")
+                    fail(tr("veil-core не запустился: ${it.message}", "veil-core failed to start: ${it.message}"))
                     return
                 }
 
             activeServerName = serverName
             lastConfig = configJson
             paused = false
+            startNetworkWatch()
             publish(
                 VpnStatus(
                     phase = VpnPhase.CONNECTED,
@@ -804,18 +906,20 @@ class VeilVpnService : VpnService() {
                     coreVersion = VeilCore.version,
                     connectedSince = session.since,
                     serverFailing = false,
+                    noNetwork = !hasUnderlyingNetwork(),
                     proxyEndpoint = resolvedParams.proxyEndpoint,
                 ),
             )
             notifyState()
         } catch (e: Throwable) {
-            fail(e.message ?: "Перезапуск ядра не удался")
+            fail(e.message ?: tr("Перезапуск ядра не удался", "Core restart failed"))
         }
     }
 
     private fun pause() {
         if (paused) return
         paused = true
+        stopNetworkWatch()
         stopCore()
         runCatching { tun?.close() }
         tun = null
@@ -837,23 +941,25 @@ class VeilVpnService : VpnService() {
             val fresh = runCatching { openTun(tunnelParams) }.getOrNull()
             if (fresh == null) {
                 paused = false
-                fail("Не удалось вернуть VPN: проверьте разрешение на VPN")
+                fail(tr("Не удалось вернуть VPN: проверьте разрешение на VPN", "Could not resume VPN: check VPN permission"))
                 return
             }
             tun = fresh
         }
         startCore(lastConfig).onFailure {
             paused = false
-            fail("Возобновление не удалось: ${it.message}")
+            fail(tr("Возобновление не удалось: ${it.message}", "Resume failed: ${it.message}"))
             return
         }
         paused = false
+        startNetworkWatch()
         publish(
             VpnStatus(
                 phase = VpnPhase.CONNECTED,
                 serverName = activeServerName,
                 coreVersion = VeilCore.version,
                 connectedSince = session.since,
+                noNetwork = !hasUnderlyingNetwork(),
                 proxyEndpoint = tunnelParams.proxyEndpoint,
             ),
         )
@@ -861,6 +967,7 @@ class VeilVpnService : VpnService() {
     }
 
     private fun teardown(resetStatus: Boolean) {
+        stopNetworkWatch()
         reconnectJob?.cancel()
         reconnectJob = null
         profileJob?.cancel()

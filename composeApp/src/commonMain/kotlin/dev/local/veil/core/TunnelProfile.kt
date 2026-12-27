@@ -11,8 +11,8 @@ internal class TunnelProfile(private val resolve: (ProxyConfig) -> JsonObject) {
             return patchRaw(Json.parseToJsonElement(raw).jsonObject, options, cfg)
         }
 
-        val dnsSettings = options.dnsSettings?.takeIf { it.enabled }
-        val hasDns = dnsSettings?.servers?.isNotEmpty() ?: options.dnsServers.isNotEmpty()
+        val dnsSettings = options.dnsSettings?.takeIf { it.enabled }?.sanitized()
+        val hasDns = dnsSettings != null || options.dnsServers.isNotEmpty()
         fun buildOutbound(node: ProxyConfig, tag: String): JsonObject {
             val outbound = resolve(node)
             val tagged = JsonObject(outbound + ("tag" to JsonPrimitive(tag)))
@@ -130,25 +130,41 @@ internal class TunnelProfile(private val resolve: (ProxyConfig) -> JsonObject) {
             }
 
             if (hasDns) {
-                putJsonObject("dns") {
+                val dnsObject = buildJsonObject {
                     if (dnsSettings != null) {
-                        val clean = dnsSettings.sanitized()
-                        putJsonArray("servers") {
-                            clean.servers.forEach { entry ->
-                                val host = if (entry.port != null) "${entry.server}:${entry.port}" else entry.server
-                                add(entry.kind.address(host))
-                            }
-                        }
+                        put("servers", dnsSettings.resolvers())
                     } else {
                         putJsonArray("servers") { options.dnsServers.forEach { add(it) } }
                     }
                     put("queryStrategy", if (options.ipv6) "UseIP" else "UseIPv4")
                 }
+                put("dns", if (options.geoAvailable) dnsObject else withoutGeoDns(dnsObject))
             }
 
             if (options.stats) {
                 put("stats", JsonObject(emptyMap()))
                 put("policy", policyJson())
+            }
+        }
+    }
+
+    private fun DnsSettings.resolvers() = buildJsonArray {
+        // Only plain domain rules can be represented by the core's DNS matcher.
+        // Dropping another condition could send unrelated names to a direct resolver.
+        val domains = rules.filter {
+            it.enabled && !it.reject && !it.invert && it.processNames.isEmpty() && it.ruleSets.isEmpty()
+        }.groupBy { it.serverTag }
+        val primary = servers.first { it.tag == finalTag }
+        for (entry in servers.sortedBy { it !== primary }) {
+            val matched = domains[entry.tag].orEmpty().flatMap { it.domains }.filter { it.isNotBlank() }.distinct()
+            val ruleOnly = entry !== primary && (entry.kind == DnsServerKind.LOCAL || entry.detour == "direct")
+            if (ruleOnly && matched.isEmpty()) continue
+            addJsonObject {
+                val path = if (entry.kind.needsPath && entry.path.isNotBlank()) "/" + entry.path.trimStart('/') else ""
+                put("address", entry.kind.address(entry.server) + path)
+                entry.port?.let { put("port", it) }
+                if (matched.isNotEmpty()) putJsonArray("domains") { matched.forEach { add(it) } }
+                if (ruleOnly) put("skipFallback", true)
             }
         }
     }
