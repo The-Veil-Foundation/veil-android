@@ -533,4 +533,7 @@ internal fun translationsTR(): Map<String, String> = mapOf(
     "Round robin" to "Sırayla",
     "Random" to "Rastgele",
     "How a server with several nodes, such as a provider's \"Auto\" profile, picks one. Fastest is what providers set up. TUN mode always uses the fastest node. Applies on the next connect." to "Sağlayıcının \"Auto\" profili gibi birden çok düğümü olan bir sunucunun bunlardan birini nasıl seçtiği. En hızlı, sağlayıcıların ayarladığıdır. TUN modu her zaman en hızlı düğümü kullanır. Bir sonraki bağlantıda uygulanır.",
+    "Use a separate ID for this subscription" to "Bu abonelik için ayrı bir kimlik kullan",
+    "The current device ID will be sent." to "Geçerli aygıt kimliği gönderilecek.",
+    "No device ID will be sent." to "Aygıt kimliği gönderilmeyecek.",
 )

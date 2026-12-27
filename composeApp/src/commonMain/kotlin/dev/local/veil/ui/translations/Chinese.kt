@@ -533,4 +533,7 @@ internal fun translationsZH(): Map<String, String> = mapOf(
     "Round robin" to "轮询",
     "Random" to "随机",
     "How a server with several nodes, such as a provider's \"Auto\" profile, picks one. Fastest is what providers set up. TUN mode always uses the fastest node. Applies on the next connect." to "由多个节点组成的服务器（例如提供商的“自动”配置）如何选择其中一个。“最快”是提供商的默认设置。TUN 模式始终使用最快的节点。下次连接时生效。",
+    "Use a separate ID for this subscription" to "为此订阅使用独立 ID",
+    "The current device ID will be sent." to "将发送当前设备 ID。",
+    "No device ID will be sent." to "不会发送设备 ID。",
 )

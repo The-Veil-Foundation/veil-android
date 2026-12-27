@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
@@ -23,11 +24,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,6 +69,8 @@ internal fun AddSheet(
 ) {
     var text by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
+    var sendHwid by remember(state.settings.sendHwid) { mutableStateOf(state.settings.sendHwid) }
+    var separateHwid by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
     var readingImage by remember { mutableStateOf(false) }
@@ -115,7 +121,12 @@ internal fun AddSheet(
         error = null
         working = true
         scope.launch {
-            val result = state.submitAdd(text, name)
+            val result = state.submitAdd(
+                input = text,
+                name = name,
+                sendHwid = sendHwid,
+                separateHwid = separateHwid,
+            )
             working = false
             if (result == null) onDone() else error = result
         }
@@ -201,6 +212,8 @@ internal fun AddSheet(
                         onClick = {
                             text = ""
                             name = ""
+                            sendHwid = state.settings.sendHwid
+                            separateHwid = true
                             error = null
                         },
                         shapes = IconButtonDefaults.shapes(),
@@ -218,16 +231,32 @@ internal fun AddSheet(
             enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
             exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
         ) {
-            OutlinedTextField(
-                colors = veilFieldColors(),
-                value = name,
-                onValueChange = { name = it },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                label = { Text(tr("Название (необязательно)", "Name (optional)")) },
-                placeholder = { Text((kind as? AddInput.Kind.Subscription)?.host.orEmpty()) },
-            )
+            val subKind = kind as? AddInput.Kind.Subscription
+            val existing = remember(subKind?.url, state.subscriptions) {
+                subKind?.url?.let { url -> state.subscriptions.firstOrNull { it.url == url } }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    colors = veilFieldColors(),
+                    value = name,
+                    onValueChange = { name = it },
+                    enabled = !working && !readingImage,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    label = { Text(tr("Название (необязательно)", "Name (optional)")) },
+                    placeholder = { Text(subKind?.host.orEmpty()) },
+                )
+                SubscriptionHwidControls(
+                    existing = existing,
+                    globalSendHwid = state.settings.sendHwid,
+                    sendHwid = sendHwid,
+                    onSendHwidChange = { sendHwid = it },
+                    separateHwid = separateHwid,
+                    onSeparateHwidChange = { separateHwid = it },
+                    enabled = !working && !readingImage,
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -283,6 +312,118 @@ internal fun AddSheet(
         if (onCancel != null) {
             TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text(tr("Отмена", "Cancel")) }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun SubscriptionHwidControls(
+    existing: dev.local.veil.core.Subscription?,
+    globalSendHwid: Boolean,
+    sendHwid: Boolean,
+    onSendHwidChange: (Boolean) -> Unit,
+    separateHwid: Boolean,
+    onSeparateHwidChange: (Boolean) -> Unit,
+    enabled: Boolean,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+) {
+    val scheme = MaterialTheme.colorScheme
+    if (existing != null) {
+        val sendsId = existing.sendHwid ?: globalSendHwid
+        Text(
+            if (sendsId) {
+                tr("Будет отправлен текущий ID устройства.", "The current device ID will be sent.")
+            } else {
+                tr("ID устройства не будет отправлен.", "No device ID will be sent.")
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        return
+    }
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = containerColor,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            HwidToggleRow(
+                title = tr("Отправлять HWID и данные устройства", "Send HWID with subscription requests"),
+                subtitle = tr(
+                    "HWID, модель устройства и версия ОС для провайдера",
+                    "Identifies this device to providers that require it.",
+                ),
+                checked = sendHwid,
+                enabled = enabled,
+                onCheckedChange = onSendHwidChange,
+            )
+            AnimatedVisibility(
+                visible = sendHwid,
+                enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        color = scheme.outlineVariant.copy(alpha = 0.45f),
+                    )
+                    HwidToggleRow(
+                        title = tr("Отдельный ID для этой подписки", "Use a separate ID for this subscription"),
+                        subtitle = null,
+                        checked = separateHwid,
+                        enabled = enabled,
+                        onCheckedChange = onSeparateHwidChange,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HwidToggleRow(
+    title: String,
+    subtitle: String?,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            subtitle?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+            thumbContent = {
+                AppIcon(if (checked) AppIcons.Check else AppIcons.Close, modifier = Modifier.size(16.dp))
+            },
+        )
     }
 }
 

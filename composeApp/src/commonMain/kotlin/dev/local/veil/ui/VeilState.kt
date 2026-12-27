@@ -518,7 +518,12 @@ class VeilState(
         saveSettings(settings.copy(splitPackages = next))
     }
 
-    suspend fun submitAdd(input: String, name: String = ""): String? {
+    suspend fun submitAdd(
+        input: String,
+        name: String = "",
+        sendHwid: Boolean? = null,
+        separateHwid: Boolean = false,
+    ): String? {
         val text = input.trim()
         Pairing.parse(text)?.let {
             pendingPairing = it
@@ -528,7 +533,12 @@ class VeilState(
             is AddInput.Kind.Subscription -> {
                 operationBusy = true
                 bulletin = null
-                val error = fetchAndAdd(kind.url, name.trim())
+                val error = fetchAndAdd(
+                    url = kind.url,
+                    name = name.trim(),
+                    sendHwidChoice = sendHwid,
+                    separateHwid = separateHwid,
+                )
                 operationBusy = false
                 error
             }
@@ -569,9 +579,23 @@ class VeilState(
         }
     }
 
-    private suspend fun fetchAndAdd(url: String, name: String = ""): String? {
+    private suspend fun fetchAndAdd(
+        url: String,
+        name: String = "",
+        sendHwidChoice: Boolean? = null,
+        separateHwid: Boolean = false,
+    ): String? {
         val existing = subscriptions.firstOrNull { it.url == url }
-        return container.subscriptions.fetch(url, existing?.userAgent, hwidFor(existing))
+        val newPlan = if (existing == null) {
+            dev.local.veil.core.DeviceIds.planForNewSubscription(
+                globalSendHwid = settings.sendHwid,
+                defaultDeviceId = deviceId,
+                sendHwidChoice = sendHwidChoice,
+                separateHwid = separateHwid,
+            )
+        } else null
+        val requestHwid = if (existing != null) hwidFor(existing) else newPlan?.requestHwid
+        return container.subscriptions.fetch(url, existing?.userAgent, requestHwid)
             .fold(
                 onSuccess = { fetched ->
                     val parsed = withContext(Dispatchers.Default) { SubscriptionPayload.classify(fetched.body) }
@@ -581,6 +605,7 @@ class VeilState(
                         usage = fetched.usage,
                         fetched = fetched,
                         name = name,
+                        newHwidPlan = newPlan,
                     )
                 },
                 onFailure = {
@@ -797,6 +822,7 @@ class VeilState(
         usage: SubscriptionUsage? = null,
         fetched: SubscriptionFetch? = null,
         name: String = "",
+        newHwidPlan: dev.local.veil.core.DeviceIds.SubscriptionPlan? = null,
     ): String? {
         if (body is SubscriptionPayload.Body.Failure) {
             showBulletin(body.message, BulletinKind.ERROR, subscriptionRefresh = replaceSource)
@@ -820,7 +846,11 @@ class VeilState(
             val existing = subscriptions.firstOrNull { it.url == source }
             fun clean(value: String?): String? =
                 value?.trim()?.takeIf { it.isNotBlank() && !it.startsWith("base64:", ignoreCase = true) }
-            val base0 = existing ?: Subscription(url = source)
+            val base0 = existing ?: Subscription(
+                url = source,
+                sendHwid = newHwidPlan?.storedSendHwid,
+                hwid = newHwidPlan?.storedHwid.orEmpty(),
+            )
             val entry = base0.copy(
                 url = source,
                 title = clean(fetched?.title)

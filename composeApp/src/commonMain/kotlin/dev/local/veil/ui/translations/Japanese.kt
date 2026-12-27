@@ -533,4 +533,7 @@ internal fun translationsJA(): Map<String, String> = mapOf(
     "Round robin" to "ラウンドロビン",
     "Random" to "ランダム",
     "How a server with several nodes, such as a provider's \"Auto\" profile, picks one. Fastest is what providers set up. TUN mode always uses the fastest node. Applies on the next connect." to "プロバイダーの「Auto」プロファイルのように複数ノードを持つサーバーが、どのノードを使うか。「最速」はプロバイダーが設定するものです。TUN モードは常に最速のノードを使います。次回の接続から適用されます。",
+    "Use a separate ID for this subscription" to "このサブスクリプションに専用のIDを使用",
+    "The current device ID will be sent." to "現在のデバイスIDが送信されます。",
+    "No device ID will be sent." to "デバイスIDは送信されません。",
 )
