@@ -1,5 +1,7 @@
 package dev.local.veil.platform
 
+import dev.local.veil.ui.tr
+
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -93,7 +95,7 @@ class AndroidUpdateService(private val activity: ComponentActivity) : UpdateServ
             }
             try {
                 if (connection.responseCode !in 200..299) {
-                    error("GitHub ответил HTTP ${connection.responseCode}")
+                    error(tr("GitHub ответил HTTP ${connection.responseCode}", "GitHub returned HTTP ${connection.responseCode}"))
                 }
                 val total = expectedSize ?: connection.contentLengthLong.takeIf { it > 0 }
                 var copied = 0L
@@ -110,9 +112,9 @@ class AndroidUpdateService(private val activity: ComponentActivity) : UpdateServ
                         }
                     }
                 }
-                check(copied > 0 && (total == null || copied == total)) { "APK скачан не полностью" }
+                check(copied > 0 && (total == null || copied == total)) { tr("APK скачан не полностью", "APK download is incomplete") }
                 ensureActive()
-                check(staging.renameTo(target)) { "Не удалось сохранить APK" }
+                check(staging.renameTo(target)) { tr("Не удалось сохранить APK", "Could not save APK") }
                 onProgress(1f)
                 target.absolutePath
             } finally {
@@ -125,7 +127,7 @@ class AndroidUpdateService(private val activity: ComponentActivity) : UpdateServ
     override suspend fun install(path: String): Result<UpdateInstallResult> = runCatching {
         check(dev.local.veil.AppVersion.SELF_UPDATE_ENABLED) { "Self-update disabled in this build" }
         val file = File(path)
-        require(file.isFile) { "Файл обновления не найден" }
+        require(file.isFile) { tr("Файл обновления не найден", "Update file not found") }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
             val settings = Intent(
@@ -177,8 +179,8 @@ class AndroidUpdateService(private val activity: ComponentActivity) : UpdateServ
             when (connection.responseCode) {
                 200 -> connection.inputStream.bufferedReader().use { it.readText() }
 
-                404 -> error("Релизов на GitHub пока нет")
-                else -> error("Сервер обновлений ответил HTTP ${connection.responseCode}")
+                404 -> error(tr("Релизов на GitHub пока нет", "No GitHub releases found yet"))
+                else -> error(tr("Сервер обновлений ответил HTTP ${connection.responseCode}", "Update server returned HTTP ${connection.responseCode}"))
             }
         } finally {
             connection.disconnect()

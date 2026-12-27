@@ -1,0 +1,6 @@
+- Fixed clear-text DNS fallback leak by removing direct bootstrap DNS from general lookup fallback and applying skipFallback to local resolvers
+- Show "No network" / "Server unreachable" instead of "Protected" when offline or when the proxy is failing
+- Fixed garbled plain-text subscription titles (only decode Base64 with explicit base64: prefix)
+- Disabled HWID and device info headers (X-Hwid, X-Device-OS, X-Device-Model, X-Ver-OS) by default unless opted in
+- Fixed weekly traffic statistics losing background traffic and switched daily bucketing to local timezone
+- Localized hardcoded Russian error messages

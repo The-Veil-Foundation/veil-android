@@ -147,8 +147,16 @@ fun App(container: AppContainer) {
     LaunchedEffect(incoming) {
         dev.local.veil.core.IncomingLinks.take()?.let { state.addInput(it) }
     }
-    LaunchedEffect(status.serverFailing) {
-        if (status.serverFailing) {
+    LaunchedEffect(status.isConnected, status.noNetwork) {
+        if (status.isConnected && status.noNetwork) {
+            state.showBulletin(
+                tr("Нет подключения к сети — туннель ждёт сеть", "No network connection — waiting for network"),
+                BulletinKind.ERROR,
+            )
+        }
+    }
+    LaunchedEffect(status.isConnected, status.serverFailing, status.noNetwork) {
+        if (status.isConnected && status.serverFailing && !status.noNetwork) {
             state.showBulletin(
                 tr("Сервер не отвечает — попробуйте переключить узел", "Server is failing — try switching nodes"),
                 BulletinKind.ERROR,
@@ -382,6 +390,8 @@ fun App(container: AppContainer) {
                                         Text(
                                             when {
                                                 status.reconnecting -> tr("Переподключение (${status.reconnectAttempt})…", "Reconnecting (${status.reconnectAttempt})…")
+                                                status.isConnected && status.noNetwork -> tr("Нет сети", "No network")
+                                                status.isConnected && status.serverFailing -> tr("Сервер не отвечает", "Server unreachable")
                                                 status.isConnected -> tr("Защищено", "Protected") + (status.proxyEndpoint?.let { " · $it" } ?: "")
                                                 status.isPaused -> tr("Пауза", "Paused")
                                                 status.phase == VpnPhase.CONNECTING -> tr("Подключаем…", "Connecting…")
@@ -389,9 +399,11 @@ fun App(container: AppContainer) {
                                                 else -> tr("Не защищено", "Unprotected")
                                             },
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = if (status.isConnected) MaterialTheme.colorScheme.primary
-                                            else if (status.phase == VpnPhase.ERROR) MaterialTheme.colorScheme.error
-                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = when {
+                                                status.phase == VpnPhase.ERROR || status.isDegraded -> MaterialTheme.colorScheme.error
+                                                status.isConnected -> MaterialTheme.colorScheme.primary
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
                                             maxLines = 1,
                                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                         )

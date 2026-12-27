@@ -1,5 +1,7 @@
 package dev.local.veil.core
 
+import dev.local.veil.ui.tr
+
 private const val B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 fun base64DecodeBytes(input: String): ByteArray {
@@ -11,7 +13,7 @@ fun base64DecodeBytes(input: String): ByteArray {
         if (ch == '=') break
         if (ch.isWhitespace()) continue
         val v = B64.indexOf(ch)
-        if (v < 0) throw LinkParseException("Некорректный base64")
+        if (v < 0) throw LinkParseException(tr("Некорректный base64", "Invalid base64"))
         buffer = (buffer shl 6) or v
         bits += 6
         if (bits >= 8) {
@@ -26,7 +28,7 @@ fun base64Decode(input: String): String =
     try {
         base64DecodeBytes(input).decodeToString()
     } catch (e: Exception) {
-        throw LinkParseException("Некорректный base64")
+        throw LinkParseException(tr("Некорректный base64", "Invalid base64"))
     }
 
 fun percentDecode(input: String): String {
@@ -72,19 +74,19 @@ internal data class RawUri(
 internal fun splitHostPort(authority: String, defaultPort: Int? = null, allowPortRange: Boolean = false): Pair<String, Int> {
     val (host, portPart) = splitHostPortSpec(authority)
     val effectivePort = if (portPart.isEmpty()) {
-        defaultPort ?: throw LinkParseException("Не указан порт: $authority")
+        defaultPort ?: throw LinkParseException(tr("Не указан порт: $authority", "Missing port: $authority"))
     } else {
         val raw = if (allowPortRange) portPart.split(',', '-').firstOrNull().orEmpty() else portPart
-        raw.toIntOrNull() ?: throw LinkParseException("Некорректный порт: $authority")
+        raw.toIntOrNull() ?: throw LinkParseException(tr("Некорректный порт: $authority", "Invalid port: $authority"))
     }
-    if (effectivePort !in 1..65535) throw LinkParseException("Порт вне диапазона: $effectivePort")
+    if (effectivePort !in 1..65535) throw LinkParseException(tr("Порт вне диапазона: $effectivePort", "Port out of range: $effectivePort"))
     return host to effectivePort
 }
 
 internal fun splitHostPortSpec(authority: String): Pair<String, String> {
     if (authority.startsWith("[")) {
         val end = authority.indexOf(']')
-        if (end < 0) throw LinkParseException("Некорректный IPv6-адрес: $authority")
+        if (end < 0) throw LinkParseException(tr("Некорректный IPv6-адрес: $authority", "Invalid IPv6 address: $authority"))
         val host = authority.substring(1, end)
         val rest = authority.substring(end + 1)
         val portSpec = if (rest.startsWith(":")) rest.substring(1) else ""
@@ -112,7 +114,7 @@ private fun parseQuery(raw: String): Map<String, String> {
 
 internal fun parseRawUri(raw: String, defaultPort: Int? = null, allowPortRange: Boolean = false): RawUri {
     val schemeEnd = raw.indexOf("://")
-    if (schemeEnd <= 0) throw LinkParseException("Это не share-ссылка")
+    if (schemeEnd <= 0) throw LinkParseException(tr("Это не share-ссылка", "Not a share link"))
 
     val scheme = raw.substring(0, schemeEnd).lowercase()
     val rest = raw.substring(schemeEnd + 3)
@@ -135,7 +137,7 @@ internal fun parseRawUri(raw: String, defaultPort: Int? = null, allowPortRange: 
 
     val (_, spec) = splitHostPortSpec(hostPort)
     val (host, port) = splitHostPort(hostPort, defaultPort = defaultPort, allowPortRange = allowPortRange)
-    if (host.isBlank()) throw LinkParseException("Пустой адрес сервера")
+    if (host.isBlank()) throw LinkParseException(tr("Пустой адрес сервера", "Empty server address"))
 
     return RawUri(scheme, userInfo, host, port, path, parseQuery(queryString), fragment, spec.ifEmpty { port.toString() })
 }

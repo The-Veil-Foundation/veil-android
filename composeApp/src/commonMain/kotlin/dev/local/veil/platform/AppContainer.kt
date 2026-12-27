@@ -32,11 +32,13 @@ data class VpnStatus(
     val connectedSince: Long = 0,
     val profileSubscriptionUrls: Set<String> = emptySet(),
     val serverFailing: Boolean = false,
+    val noNetwork: Boolean = false,
     val proxyEndpoint: String? = null,
     val reconnecting: Boolean = false,
     val reconnectAttempt: Int = 0,
 ) {
     val isConnected: Boolean get() = phase == VpnPhase.CONNECTED
+    val isDegraded: Boolean get() = isConnected && (noNetwork || serverFailing)
     val isPaused: Boolean get() = phase == VpnPhase.PAUSED
     val isBusy: Boolean get() = phase == VpnPhase.CONNECTING
 }
@@ -197,6 +199,7 @@ interface UpdateService {
 interface StatsStore {
     fun loadWeekly(): WeeklyStats = WeeklyStats()
     fun recordDelta(downDelta: Long, upDelta: Long) {}
+    fun syncFromCore(flushNow: Boolean = false): WeeklyStats = loadWeekly()
     fun readLive(): CoreLiveStats? = null
     fun clearWeekly() {}
 }

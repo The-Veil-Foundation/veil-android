@@ -44,6 +44,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
 import dev.local.veil.core.ProxyPingMethod
+import dev.local.veil.ui.tr
 import dev.yzewe.rynet.core.Native
 import kotlinx.serialization.json.*
 import java.io.File
@@ -111,7 +112,7 @@ class AndroidVpnController(
     override suspend fun connect(server: ProxyConfig, options: TunnelOptions): Result<Unit> =
         runCatching {
             val config = tunnelConfig.build(server, options)
-            if (!options.proxyOnly && !ensurePermission()) error("Разрешение на VPN не выдано")
+            if (!options.proxyOnly && !ensurePermission()) error(tr("Разрешение на VPN не выдано", "VPN permission was not granted"))
 
             val settings = settingsStore.load()
             VeilVpnService.start(
@@ -366,7 +367,7 @@ class AndroidVpnController(
                     bootstrapHostsJson = "{}",
                 )
             } else {
-                if (!options.proxyOnly && !ensurePermission()) error("Разрешение на VPN не выдано")
+                if (!options.proxyOnly && !ensurePermission()) error(tr("Разрешение на VPN не выдано", "VPN permission was not granted"))
                 val settings = settingsStore.load()
                 VeilVpnService.start(
                     context = activity.applicationContext,
@@ -398,9 +399,10 @@ class AndroidVpnController(
     private fun startPolling() {
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
-            var lastUp = 0L
-            var lastDown = 0L
-            var lastAt = 0L
+            withContext(Dispatchers.IO) { statsStore.syncFromCore() }
+            var lastUp = upTotal()
+            var lastDown = downTotal()
+            var lastAt = android.os.SystemClock.elapsedRealtime()
             while (isActive) {
 
                 delay(
@@ -413,15 +415,12 @@ class AndroidVpnController(
                 val up = upTotal()
                 val down = downTotal()
                 val now = android.os.SystemClock.elapsedRealtime()
-                val seconds = if (lastAt == 0L) 1.0
-                else ((now - lastAt) / 1000.0).coerceAtLeast(0.2)
-                val upDelta = if (lastAt == 0L) 0L else (up - lastUp).coerceAtLeast(0L)
-                val downDelta = if (lastAt == 0L) 0L else (down - lastDown).coerceAtLeast(0L)
+                val seconds = ((now - lastAt) / 1000.0).coerceAtLeast(0.2)
+                val upDelta = (up - lastUp).coerceAtLeast(0L)
+                val downDelta = (down - lastDown).coerceAtLeast(0L)
                 val upSpeed = (upDelta / seconds).toLong()
                 val downSpeed = (downDelta / seconds).toLong()
-                if (downDelta > 0L || upDelta > 0L) {
-                    statsStore.recordDelta(downDelta = downDelta, upDelta = upDelta)
-                }
+                withContext(Dispatchers.IO) { statsStore.syncFromCore() }
 
                 _status.update {
                     it.copy(
@@ -441,7 +440,7 @@ class AndroidVpnController(
     private fun stopPolling() {
         pollJob?.cancel()
         pollJob = null
-        statsStore.flush()
+        scope.launch(Dispatchers.IO) { statsStore.syncFromCore(flushNow = true) }
     }
 
     private suspend fun ensurePermission(): Boolean {
@@ -613,7 +612,7 @@ class AndroidLogProvider(private val file: java.io.File) : LogProvider {
                 idx--
             }
             raw.substring(0, end)
-        }.getOrElse { "Не удалось прочитать лог: ${it.message}" }
+        }.getOrElse { tr("Не удалось прочитать лог: ${it.message}", "Could not read log: ${it.message}") }
     }
 }
 
@@ -638,7 +637,7 @@ class AndroidContainer(activity: ComponentActivity) : AppContainer {
     private val logPath = AndroidTunnelConfig.logFile(activity).absolutePath
 
     private val appContext = activity.applicationContext
-    private val androidStats = AndroidStatsStore(appContext)
+    private val androidStats = AndroidStatsStore.get(appContext)
     override val stats: StatsStore = androidStats
     override val supportsAppIconSwitch: Boolean = true
     override fun applyAppIcon(style: dev.local.veil.core.AppIconStyle) {

@@ -1,5 +1,7 @@
 package dev.local.veil.core
 
+import dev.local.veil.ui.tr
+
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
@@ -106,10 +108,15 @@ data class RoutingRule(
     internal fun veilRule(tag: String, balancer: Boolean): JsonObject? {
         if (!enabled || !hasMatcher) return null
         require(!hasUnsupportedVeilMatcher) {
-            "veil-core: проверьте правило «$name» (адрес источника, инверсия, rule-set, Clash mode)"
+            tr(
+                "veil-core: проверьте правило «$name» (адрес источника, инверсия, rule-set, Clash mode)",
+                "veil-core: check rule “$name” (source IP, invert, rule-set, Clash mode)",
+            )
         }
         val portRange = MatcherSyntax.corePorts(port)
-        require(port.isBlank() || portRange != null) { "veil-core: недопустимый порт в правиле «$name»" }
+        require(port.isBlank() || portRange != null) {
+            tr("veil-core: недопустимый порт в правиле «$name»", "veil-core: invalid port in rule “$name”")
+        }
         return buildJsonObject {
             put("type", "field")
             put(if (balancer) "balancerTag" else "outboundTag", tag)

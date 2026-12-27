@@ -81,71 +81,36 @@ data class DnsSettings(
     val fakeIpv4Range: String = "198.18.0.0/15",
     val fakeIpv6Range: String = "fc00::/18",
 ) {
-    val bootstrapTag: String
-        get() = servers.firstOrNull { it.tag == "dns-bootstrap" }?.tag
-            ?: servers.firstOrNull { it.detour == "direct" }?.tag
-            ?: servers.firstOrNull()?.tag
-            ?: "dns-local"
-
     fun sanitized(): DnsSettings {
-        val repaired = servers.mapNotNull { entry ->
-            var e = entry
-            if (e.tag == "dns-bootstrap") {
-                if (!e.kind.needsServer) e = e.copy(kind = DnsServerKind.UDP)
-                if (e.server.isBlank()) e = e.copy(server = "1.1.1.1")
-                e = e.copy(detour = "direct")
-            }
-            if (e.kind.needsServer && e.server.isBlank()) null else e
+        // Proxy hostnames are resolved separately via serverDns. Old profiles also
+        // stored a direct bootstrap resolver alongside the user's DNS servers.
+        val repaired = servers.filterNot {
+            it.tag == "dns-bootstrap" || (it.kind.needsServer && it.server.isBlank())
         }.toMutableList()
-
-        if (repaired.none { it.tag == "dns-bootstrap" }) {
-            repaired += DnsServerEntry(
-                tag = "dns-bootstrap",
-                kind = DnsServerKind.UDP,
-                server = "1.1.1.1",
-                detour = "direct",
-            )
-        }
-        if (repaired.none { it.tag != "dns-bootstrap" }) {
-            repaired.add(
-                0,
-                DnsServerEntry(
-                    tag = "dns-remote",
-                    kind = DnsServerKind.HTTPS,
-                    server = "1.1.1.1",
-                    path = "/dns-query",
-                    detour = "proxy",
-                ),
-            )
-        }
+        val primary = repaired.firstOrNull { it.tag == finalTag && finalTag.isNotBlank() }
+            ?: repaired.firstOrNull { it.tag == "dns-remote" }
+            ?: repaired.firstOrNull { it.kind != DnsServerKind.LOCAL && it.detour != "direct" }
+            ?: remoteServer().also { repaired.add(0, it) }
         val tags = repaired.map { it.tag }.toSet()
-        var final = finalTag
-        if (final.isEmpty() || final !in tags || final == "dns-bootstrap") {
-            final = if ("dns-remote" in tags) "dns-remote" else repaired.firstOrNull { it.tag != "dns-bootstrap" }?.tag.orEmpty()
-        }
         return copy(
             servers = repaired,
-            finalTag = final,
+            finalTag = primary.tag,
             rules = rules.filter { it.reject || it.serverTag in tags },
         )
     }
 
     companion object {
+        private fun remoteServer() = DnsServerEntry(
+            tag = "dns-remote",
+            kind = DnsServerKind.HTTPS,
+            server = "1.1.1.1",
+            path = "/dns-query",
+            detour = "proxy",
+        )
+
         fun defaultServers(): List<DnsServerEntry> = listOf(
-            DnsServerEntry(
-                tag = "dns-remote",
-                kind = DnsServerKind.HTTPS,
-                server = "1.1.1.1",
-                path = "/dns-query",
-                detour = "proxy",
-            ),
+            remoteServer(),
             DnsServerEntry(tag = "dns-local", kind = DnsServerKind.LOCAL, detour = "direct"),
-            DnsServerEntry(
-                tag = "dns-bootstrap",
-                kind = DnsServerKind.UDP,
-                server = "1.1.1.1",
-                detour = "direct",
-            ),
         )
 
         fun defaultRules(): List<DnsRule> = listOf(

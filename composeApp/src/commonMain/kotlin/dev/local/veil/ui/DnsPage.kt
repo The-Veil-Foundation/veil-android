@@ -118,7 +118,10 @@ internal fun DnsPage(state: VeilState, modifier: Modifier, onBack: () -> Unit) {
                 dns.rules.forEach { rule ->
                     add {
                         SegmentAction(
-                            title = rule.name.ifBlank { rule.domains.firstOrNull() ?: tr("Без имени", "Untitled") },
+                            title = when (rule.name) {
+                                "Локальные имена" -> tr("Локальные имена", "Local names")
+                                else -> rule.name.ifBlank { rule.domains.firstOrNull() ?: tr("Без имени", "Untitled") }
+                            },
                             subtitle = listOf(
                                 if (rule.reject) tr("отклонить", "reject") else rule.serverTag,
                                 rule.domains.take(2).joinToString(", "),

@@ -1,11 +1,12 @@
 package dev.local.veil.platform
 
+import dev.local.veil.core.SubscriptionPayload
+import dev.local.veil.ui.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.UUID
 
 class DesktopSubscriptionFetcher : SubscriptionFetcher {
     private val idFile = File(System.getProperty("user.home"), ".veil/hwid.txt")
@@ -47,25 +48,51 @@ class DesktopSubscriptionFetcher : SubscriptionFetcher {
         }
 
     override suspend fun fetch(url: String, userAgent: String?, hwid: String?): Result<SubscriptionFetch> = withContext(Dispatchers.IO) {
-        val agent = userAgent?.trim()?.takeIf { it.isNotEmpty() } ?: this@DesktopSubscriptionFetcher.userAgent
+        val explicit = userAgent?.trim()?.takeIf { it.isNotEmpty() }
+        val stored = runCatching { uaFile.readText() }.getOrNull()?.trim()?.takeUnless {
+            it.isEmpty() || it in dev.local.veil.core.LEGACY_DEFAULT_USER_AGENTS
+        }
+        val agent = explicit ?: stored ?: SubscriptionPayload.HAPP_USER_AGENT
+        if (agent == SubscriptionPayload.HAPP_USER_AGENT) {
+            SubscriptionPayload.fetchWithHappFallback(
+                bodyOf = { it.body },
+                preferred = { fetchOnce(url, agent, hwid) },
+                fallback = { fetchOnce(url, dev.local.veil.AppVersion.USER_AGENT, hwid) },
+            )
+        } else {
+            fetchOnce(url, agent, hwid)
+        }
+    }
+
+    private fun fetchOnce(url: String, agent: String, hwid: String?): Result<SubscriptionFetch> =
         runCatching {
+            val headers = SubscriptionPayload.requestHeaders(
+                userAgent = agent,
+                hwid = hwid,
+                deviceOs = "Linux",
+                deviceModel = System.getProperty("os.arch") ?: "desktop",
+                osVersion = System.getProperty("os.version") ?: "",
+            )
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
                 readTimeout = 60_000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", agent)
-                if (hwid != null) setRequestProperty("X-Hwid", hwid)
-                setRequestProperty("X-Device-OS", "Linux")
-                setRequestProperty("X-Device-Model", System.getProperty("os.arch") ?: "desktop")
-                setRequestProperty("X-Ver-OS", System.getProperty("os.version") ?: "")
+                headers.forEach { (key, value) -> setRequestProperty(key, value) }
             }
             try {
                 val code = connection.responseCode
-                if (code !in 200..299) throw IllegalStateException("Подписка ответила HTTP $code")
-                SubscriptionFetch(connection.inputStream.bufferedReader().use { it.readText() })
+                if (code !in 200..299) {
+                    throw IllegalStateException(tr("Подписка ответила HTTP $code", "Subscription returned HTTP $code"))
+                }
+                SubscriptionFetch(
+                    body = connection.inputStream.bufferedReader().use { it.readText() },
+                    title = SubscriptionPayload.decodeHeader(connection.getHeaderField("profile-title")),
+                    description = SubscriptionPayload.decodeHeader(connection.getHeaderField("announce")),
+                    supportUrl = connection.getHeaderField("support-url").orEmpty(),
+                    webUrl = connection.getHeaderField("profile-web-page-url").orEmpty(),
+                )
             } finally {
                 connection.disconnect()
             }
         }
-    }
 }

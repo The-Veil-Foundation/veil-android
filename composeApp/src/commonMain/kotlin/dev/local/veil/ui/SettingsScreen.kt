@@ -643,8 +643,11 @@ internal fun SettingsScreen(
                         rows = buildList<@Composable () -> Unit> {
                             add {
                                 SegmentSwitch(
-                                    title = tr("Отправлять HWID", "Send HWID"),
-                                    subtitle = tr("Нужен провайдерам, которые считают устройства", "Needed by providers that count devices"),
+                                    title = tr("Отправлять HWID и данные устройства", "Send HWID & device info"),
+                                    subtitle = tr(
+                                        "Отправлять HWID, модель и версию ОС провайдерам, которые считают устройства",
+                                        "Send HWID, device model, and OS version to providers that count devices",
+                                    ),
                                     checked = settings.sendHwid,
                                     onCheckedChange = { state.saveSettings(state.settings.copy(sendHwid = it)) },
                                     icon = AppIcons.Shield,
