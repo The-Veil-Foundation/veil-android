@@ -533,4 +533,7 @@ internal fun translationsAR(): Map<String, String> = mapOf(
     "Round robin" to "بالتناوب",
     "Random" to "عشوائي",
     "How a server with several nodes, such as a provider's \"Auto\" profile, picks one. Fastest is what providers set up. TUN mode always uses the fastest node. Applies on the next connect." to "كيف يختار خادم متعدد العُقد، مثل ملف \"Auto\" لدى المزوّد، عقدة واحدة. الأسرع هو ما يضبطه المزوّدون. يستخدم وضع TUN الأسرع دائمًا. يُطبَّق عند الاتصال التالي.",
+    "Use a separate ID for this subscription" to "استخدام معرّف منفصل لهذا الاشتراك",
+    "The current device ID will be sent." to "سيتم إرسال معرّف الجهاز الحالي.",
+    "No device ID will be sent." to "لن يتم إرسال معرّف الجهاز.",
 )

@@ -533,4 +533,7 @@ internal fun translationsID(): Map<String, String> = mapOf(
     "Round robin" to "Bergiliran",
     "Random" to "Acak",
     "How a server with several nodes, such as a provider's \"Auto\" profile, picks one. Fastest is what providers set up. TUN mode always uses the fastest node. Applies on the next connect." to "Cara server dengan beberapa node, seperti profil \"Auto\" milik penyedia, memilih salah satunya. Tercepat adalah yang diatur penyedia. Mode TUN selalu memakai node tercepat. Berlaku pada koneksi berikutnya.",
+    "Use a separate ID for this subscription" to "Gunakan ID terpisah untuk langganan ini",
+    "The current device ID will be sent." to "ID perangkat saat ini akan dikirim.",
+    "No device ID will be sent." to "ID perangkat tidak akan dikirim.",
 )

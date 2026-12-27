@@ -93,6 +93,20 @@ internal fun SourceDetail(
                             )
                         }
                         add {
+                            SegmentSwitch(
+                                title = tr("Отправлять HWID", "Send device ID (HWID)"),
+                                subtitle = tr(
+                                    "HWID, модель устройства и версия ОС при обновлении",
+                                    "Identifies this device to providers that require it.",
+                                ),
+                                checked = subscription.sendHwid ?: state.settings.sendHwid,
+                                onCheckedChange = { enabled ->
+                                    state.updateSubscription(subscription.url) { it.copy(sendHwid = enabled) }
+                                },
+                                icon = AppIcons.Shield,
+                            )
+                        }
+                        add {
                             SegmentAction(
                                 title = tr("Скопировать ссылку подписки", "Copy subscription link"),
                                 icon = AppIcons.Copy,

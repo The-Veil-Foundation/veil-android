@@ -533,4 +533,7 @@ internal fun translationsHI(): Map<String, String> = mapOf(
     "Round robin" to "बारी-बारी से",
     "Random" to "यादृच्छिक",
     "How a server with several nodes, such as a provider's \"Auto\" profile, picks one. Fastest is what providers set up. TUN mode always uses the fastest node. Applies on the next connect." to "कई नोड वाला सर्वर, जैसे प्रोवाइडर की \"Auto\" प्रोफ़ाइल, उनमें से एक कैसे चुनता है। सबसे तेज़ वही है जो प्रोवाइडर सेट करते हैं। TUN मोड हमेशा सबसे तेज़ नोड इस्तेमाल करता है। अगली बार कनेक्ट करने पर लागू होता है।",
+    "Use a separate ID for this subscription" to "इस सदस्यता के लिए अलग आईडी इस्तेमाल करें",
+    "The current device ID will be sent." to "मौजूदा डिवाइस आईडी भेजी जाएगी।",
+    "No device ID will be sent." to "डिवाइस आईडी नहीं भेजी जाएगी।",
 )

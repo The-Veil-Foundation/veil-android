@@ -91,6 +91,8 @@ internal fun EmptyServers(
     }
 
     var input by remember { mutableStateOf("") }
+    var sendHwid by remember(state.settings.sendHwid) { mutableStateOf(state.settings.sendHwid) }
+    var separateHwid by remember { mutableStateOf(true) }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -98,18 +100,30 @@ internal fun EmptyServers(
     val kind = remember(input) { if (pairing) AddInput.Kind.Empty else AddInput.classify(input) }
     val canSubmit = !working && (pairing || kind is AddInput.Kind.Subscription || kind is AddInput.Kind.Servers)
 
-    fun submitText(raw: String, suggestedName: String = "") {
+    fun submitText(
+        raw: String,
+        suggestedName: String = "",
+        sendHwidChoice: Boolean? = null,
+        useSeparateHwid: Boolean = false,
+    ) {
         val clean = raw.trim()
         if (clean.isEmpty() || working) return
         working = true
         error = null
         scope.launch {
-            val result = state.submitAdd(clean, suggestedName)
+            val result = state.submitAdd(
+                input = clean,
+                name = suggestedName,
+                sendHwid = sendHwidChoice,
+                separateHwid = useSeparateHwid,
+            )
             working = false
             if (result != null) {
                 error = result
             } else {
                 input = ""
+                sendHwid = state.settings.sendHwid
+                separateHwid = true
             }
         }
     }
@@ -290,11 +304,18 @@ internal fun EmptyServers(
                                     )
                                 },
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = { if (canSubmit) submitText(input) }),
+                                keyboardActions = KeyboardActions(onDone = {
+                                    if (canSubmit) submitText(input, sendHwidChoice = sendHwid, useSeparateHwid = separateHwid)
+                                }),
                                 colors = veilFieldColors(),
                                 trailingIcon = if (input.isNotEmpty()) {
                                     {
-                                        IconButton(onClick = { input = ""; error = null }) {
+                                        IconButton(onClick = {
+                                            input = ""
+                                            sendHwid = state.settings.sendHwid
+                                            separateHwid = true
+                                            error = null
+                                        }) {
                                             AppIcon(AppIcons.Close, contentDescription = tr("Очистить", "Clear"), modifier = Modifier.size(18.dp))
                                         }
                                     }
@@ -350,8 +371,23 @@ internal fun EmptyServers(
                                         modifier = Modifier.padding(horizontal = 4.dp),
                                     )
                                 }
+                                if (kind is AddInput.Kind.Subscription) {
+                                    val existing = remember(kind.url, state.subscriptions) {
+                                        state.subscriptions.firstOrNull { it.url == kind.url }
+                                    }
+                                    SubscriptionHwidControls(
+                                        existing = existing,
+                                        globalSendHwid = state.settings.sendHwid,
+                                        sendHwid = sendHwid,
+                                        onSendHwidChange = { sendHwid = it },
+                                        separateHwid = separateHwid,
+                                        onSeparateHwidChange = { separateHwid = it },
+                                        enabled = !working,
+                                        containerColor = scheme.surfaceContainerHigh,
+                                    )
+                                }
                                 Button(
-                                    onClick = { submitText(input) },
+                                    onClick = { submitText(input, sendHwidChoice = sendHwid, useSeparateHwid = separateHwid) },
                                     shapes = ButtonDefaults.shapes(),
                                     enabled = canSubmit,
                                     contentPadding = PaddingValues(vertical = 14.dp),

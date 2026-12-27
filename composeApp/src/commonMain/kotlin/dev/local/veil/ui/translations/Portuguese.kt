@@ -533,4 +533,7 @@ internal fun translationsPT(): Map<String, String> = mapOf(
     "Round robin" to "Rodízio",
     "Random" to "Aleatório",
     "How a server with several nodes, such as a provider's \"Auto\" profile, picks one. Fastest is what providers set up. TUN mode always uses the fastest node. Applies on the next connect." to "Como um servidor com vários nós, como o perfil \"Auto\" de um provedor, escolhe um. O mais rápido é o que os provedores configuram. O modo TUN sempre usa o nó mais rápido. Vale a partir da próxima conexão.",
+    "Use a separate ID for this subscription" to "Usar um ID separado para esta assinatura",
+    "The current device ID will be sent." to "O ID atual do dispositivo será enviado.",
+    "No device ID will be sent." to "O ID do dispositivo não será enviado.",
 )
