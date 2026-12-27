@@ -1,5 +1,6 @@
 // Adapted from v2rayNG PR #5903, ShellContextCompat.kt (GPL-3.0).
 // https://github.com/2dust/v2rayNG/pull/5903
+// Modified for Veil for Android (2026) under GNU GPL-3.0-or-later.
 package dev.local.veil.sharing
 
 import android.annotation.SuppressLint

@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="https://github.com/The-Veil-Foundation/veil-android/releases/latest"><img src="https://img.shields.io/github/v/release/The-Veil-Foundation/veil-android?include_prereleases" alt="Release"></a>
-  <a href="https://www.gnu.org/licenses/agpl-3.0"><img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" alt="License: AGPL v3"></a>
+  <a href="https://www.gnu.org/licenses/gpl-3.0"><img src="https://img.shields.io/badge/License-GPL_v3-blue.svg" alt="License: GPL v3"></a>
   <a href="https://github.com/The-Veil-Foundation/veil-android/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/The-Veil-Foundation/veil-android/ci.yml?branch=main&label=build" alt="Build"></a>
   <img src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 7.0+">
   <img src="https://img.shields.io/badge/Kotlin-Multiplatform-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin Multiplatform">
@@ -199,6 +199,7 @@ Scripts/         скрипты загрузки ядра и упаковки AP
 
 Copyright (C) 2026 Daniil Shashimov.
 
-Veil для Android — свободное ПО под лицензией **GNU Affero General Public License v3.0**, см.
+Veil для Android — свободное ПО под лицензией **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**, см.
 [LICENSE](LICENSE). Встроенная библиотека [veil-core](https://github.com/The-Veil-Foundation/veil-core)
 (на базе [yzewe/ryNet](https://github.com/yzewe/ryNet)) распространяется под **GPL-3.0-or-later**.
+Сторонние лицензии приведены в [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt), правила использования бренда — в [TRADEMARKS.md](TRADEMARKS.md).

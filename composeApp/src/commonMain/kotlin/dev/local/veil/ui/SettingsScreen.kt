@@ -185,6 +185,7 @@ internal fun SettingsScreen(
     var editingHwid by remember { mutableStateOf(false) }
     var choosingLanguage by remember { mutableStateOf(false) }
     var choosingChain by remember { mutableStateOf(false) }
+    var showLicenses by remember { mutableStateOf(false) }
 
     PredictiveNavigation(
         page = page,
@@ -823,6 +824,38 @@ internal fun SettingsScreen(
                                     icon = AppIcons.OpenInNew,
                                 )
                             },
+                            {
+                                SegmentAction(
+                                    title = tr("GitHub · veil-core", "GitHub · veil-core"),
+                                    subtitle = "The-Veil-Foundation/veil-core",
+                                    onClick = { state.updates.openUrl("https://github.com/The-Veil-Foundation/veil-core") },
+                                    icon = AppIcons.OpenInNew,
+                                )
+                            },
+                        ),
+                    )
+                    SettingsGroup(
+                        title = tr("Лицензия", "License"),
+                        icon = AppIcons.Document,
+                        rows = listOf(
+                            { SegmentInfo(tr("Лицензия приложения", "App license"), "GNU GPL-3.0-or-later") },
+                            { SegmentInfo(tr("Лицензия ядра", "Core license"), "GPL-3.0-or-later (veil-core / ryNet)") },
+                            {
+                                SegmentAction(
+                                    title = tr("Текст лицензии (GPLv3)", "View license (GPLv3)"),
+                                    subtitle = tr("Свободное ПО без каких-либо гарантий", "Free software without warranty"),
+                                    onClick = { state.updates.openUrl("https://github.com/The-Veil-Foundation/veil-android/blob/main/LICENSE") },
+                                    icon = AppIcons.OpenInNew,
+                                )
+                            },
+                            {
+                                SegmentAction(
+                                    title = tr("Сторонние лицензии", "Open-source notices"),
+                                    subtitle = tr("veil-core (ryNet), v2rayNG, AOSP, Compose, ZXing, Shizuku", "veil-core (ryNet), v2rayNG, AOSP, Compose, ZXing, Shizuku"),
+                                    onClick = { showLicenses = true },
+                                    icon = AppIcons.Info,
+                                )
+                            },
                         ),
                     )
                     SettingsGroup(
@@ -892,6 +925,42 @@ internal fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { choosingChain = false }) { Text(tr("Закрыть", "Close")) }
+            },
+        )
+    }
+
+    if (showLicenses) {
+        AlertDialog(
+            onDismissRequest = { showLicenses = false },
+            title = { Text(tr("Лицензии и уведомления", "Licenses & notices"), fontWeight = FontWeight.Black) },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        tr(
+                            "Veil для Android — свободное ПО под лицензией GNU GPL-3.0-or-later. Поставляется «как есть», без каких-либо гарантий.\nCopyright © 2026 Daniil Shashimov · The Veil Foundation.",
+                            "Veil for Android is free software licensed under GNU GPL-3.0-or-later, provided AS IS without any warranty.\nCopyright © 2026 Daniil Shashimov · The Veil Foundation.",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        "• veil-core (librynet.so) — GPL-3.0-or-later (based on yzewe/ryNet)\n" +
+                            "• ShellContextCompat.kt — adapted from v2rayNG PR #5903 (GPL-3.0)\n" +
+                            "• LoadingShapes.kt — The Android Open Source Project (Apache-2.0)\n" +
+                            "• Kotlin, Compose Multiplatform, AndroidX, ZXing, Shizuku — Apache-2.0\n\n" +
+                            tr(
+                                "Полные тексты лицензий включены в APK (assets/licenses/) и доступны в репозитории GitHub.",
+                                "Full license texts are bundled in the APK (assets/licenses/) and available in the GitHub repository.",
+                            ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLicenses = false }) { Text(tr("Закрыть", "Close")) }
             },
         )
     }

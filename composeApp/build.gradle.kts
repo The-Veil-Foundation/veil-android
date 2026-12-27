@@ -106,6 +106,7 @@ android {
     buildFeatures { aidl = true }
     sourceSets["main"].aidl.srcDir("src/androidMain/aidl")
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("generated/veilJniLibs"))
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/licenseAssets"))
     compileSdk = 36
 
     defaultConfig {
@@ -212,6 +213,13 @@ compose.desktop {
     }
 }
 
+val copyLicenseAssets by tasks.registering(Copy::class) {
+    from(rootProject.file("LICENSE"))
+    from(rootProject.file("TRADEMARKS.md"))
+    from(rootProject.file("THIRD_PARTY_LICENSES.txt"))
+    into(layout.buildDirectory.dir("generated/licenseAssets/licenses"))
+}
+
 val fetchVeilCore by tasks.registering(Exec::class) {
     val script = rootProject.file("Scripts/fetch-veil-core.sh")
     inputs.file(script)
@@ -219,6 +227,9 @@ val fetchVeilCore by tasks.registering(Exec::class) {
     commandLine("bash", script.absolutePath)
 }
 
-if (!providers.gradleProperty("skipFetchVeilCore").isPresent) {
-    tasks.named("preBuild") { dependsOn(fetchVeilCore) }
+tasks.named("preBuild") {
+    dependsOn(copyLicenseAssets)
+    if (!providers.gradleProperty("skipFetchVeilCore").isPresent) {
+        dependsOn(fetchVeilCore)
+    }
 }
