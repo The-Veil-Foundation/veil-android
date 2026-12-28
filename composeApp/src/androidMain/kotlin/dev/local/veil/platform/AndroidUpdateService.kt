@@ -2,6 +2,7 @@ package dev.local.veil.platform
 
 import dev.local.veil.ui.tr
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -25,6 +26,9 @@ import kotlinx.serialization.json.Json
 class AndroidUpdateService(private val activity: ComponentActivity) : UpdateService {
 
     private val context = activity.applicationContext
+    private val pingTracker by lazy {
+        UpdatePingTracker(context.getSharedPreferences("veil", Context.MODE_PRIVATE))
+    }
     private var installPermission: CompletableDeferred<Unit>? = null
     private val installPermissionLauncher =
         activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -46,8 +50,15 @@ class AndroidUpdateService(private val activity: ComponentActivity) : UpdateServ
     override suspend fun latest(): Result<AppRelease?> = withContext(Dispatchers.IO) {
         if (!dev.local.veil.AppVersion.SELF_UPDATE_ENABLED) return@withContext Result.success(null)
         runCatching {
-            val body = runCatching { httpGet(PROXY_API) }
-                .getOrElse { httpGet(GITHUB_API) }
+            val pingPeriods = UpdatePingTracker.periods(System.currentTimeMillis())
+            val pingHeader = pingTracker.pendingHeader(pingPeriods)
+            val body = runCatching {
+                httpGet(PROXY_API, pingHeader).also { response ->
+                    if (response != null && pingHeader != null) {
+                        pingTracker.markCounted(pingPeriods)
+                    }
+                }
+            }.getOrElse { httpGet(GITHUB_API) }
                 ?: return@runCatching null
             val release = json.decodeFromString(ReleaseDto.serializer(), body)
             val version = release.tag.removePrefix("v").removePrefix("V")
@@ -167,13 +178,16 @@ class AndroidUpdateService(private val activity: ComponentActivity) : UpdateServ
         }
     }
 
-    private fun httpGet(url: String): String? {
+    private fun httpGet(url: String, pingHeader: String? = null): String? {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 20_000
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", userAgent)
             setRequestProperty("Accept", "application/vnd.github+json")
+            if (!pingHeader.isNullOrEmpty()) {
+                setRequestProperty(UpdatePingTracker.HEADER_NAME, pingHeader)
+            }
         }
         return try {
             when (connection.responseCode) {
