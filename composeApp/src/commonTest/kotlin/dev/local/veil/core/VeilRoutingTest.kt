@@ -38,6 +38,18 @@ class VeilRoutingTest {
     }
 
     @Test
+    fun bareDomainsGetDomainPrefixMatchingMacOs() {
+        val rule = RoutingRule(
+            domains = listOf("youtube.com", "full:exact.org", "keyword:news", "geosite:netflix"),
+        )
+        val rendered = requireNotNull(rule.veilRule("proxy", balancer = false))
+        assertEquals(
+            listOf("domain:youtube.com", "full:exact.org", "keyword:news", "geosite:netflix"),
+            rendered.getValue("domain").jsonArray.map { it.jsonPrimitive.content },
+        )
+    }
+
+    @Test
     fun supportsSourcePort() {
         val rule = RoutingRule(direction = RuleDirection.SOURCE, port = "1000:2000")
         val rendered = requireNotNull(rule.veilRule("direct", false))

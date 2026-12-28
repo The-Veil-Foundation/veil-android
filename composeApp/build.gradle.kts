@@ -113,8 +113,8 @@ android {
         applicationId = "org.veil.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 50499
-        versionName = "0.5.4"
+        versionCode = 50599
+        versionName = "0.5.5"
         if (!providers.gradleProperty("abiSplits").isPresent) {
             ndk {
                 abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
@@ -180,6 +180,17 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+        }
+        create("devRelease") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appLabel"] = "Veil Dev"
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+            matchingFallbacks += listOf("release")
         }
     }
 

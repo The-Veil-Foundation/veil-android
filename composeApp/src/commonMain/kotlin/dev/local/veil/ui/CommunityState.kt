@@ -46,18 +46,20 @@ internal class CommunityState(
     private val communityDirectory: String get() = "${container.geoDirectory}/community"
 
     suspend fun load(ids: List<String>) {
-        val cached = ids.mapNotNull { id ->
+        val targets = (ids + CommunityCatalog.all.map { it.id }).distinct()
+        val cached = targets.mapNotNull { id ->
             val list = CommunityCatalog.list(id) ?: return@mapNotNull null
             val domains = readTextFile("$communityDirectory/${list.id}.domains")
                 ?: return@mapNotNull null
             val ips = readTextFile("$communityDirectory/${list.id}.ips").orEmpty()
             val updated = readTextFile("$communityDirectory/${list.id}.time")
                 ?.trim()?.toLongOrNull() ?: 0L
-            list.id to CommunityCache(
+            val entry = CommunityCache(
                 domains = domains.lineSequence().filter { it.isNotBlank() }.toList(),
                 ips = ips.lineSequence().filter { it.isNotBlank() }.toList(),
                 updated = updated,
             )
+            if (entry.isEmpty) null else list.id to entry
         }.toMap()
         withContext(Dispatchers.Main) { communityCache = cached }
     }
@@ -82,6 +84,19 @@ internal class CommunityState(
         if (id in next && communityCache[id] == null) refreshCommunity(listOf(id))
     }
 
+    fun addCommunityLists(ids: List<String>) {
+        val toAdd = ids.filter { CommunityCatalog.list(it) != null && it !in settings.communityLists }
+        if (toAdd.isEmpty()) return
+        saveSettings(settings.copy(communityLists = settings.communityLists + toAdd))
+        val uncached = toAdd.filter { communityCache[it] == null }
+        if (uncached.isNotEmpty()) refreshCommunity(uncached)
+    }
+
+    fun removeCommunityList(id: String) {
+        if (id !in settings.communityLists) return
+        saveSettings(settings.copy(communityLists = settings.communityLists - id))
+    }
+
     fun setCommunityTarget(target: RuleTarget) {
         saveSettings(settings.copy(communityListTarget = target))
     }
@@ -99,53 +114,56 @@ internal class CommunityState(
     }
 
     fun refreshCommunity(ids: List<String> = settings.communityLists) {
-        val todo = ids.filter { CommunityCatalog.list(it) != null }
-        if (todo.isEmpty() || communityBusy.isNotEmpty()) return
+        val todo = ids.distinct().filter { CommunityCatalog.list(it) != null && it !in communityBusy }
+        if (todo.isEmpty()) return
         communityError = null
-        communityBusy = todo.toSet()
+        communityBusy = communityBusy + todo
         scope.launch {
             try {
-            for (id in todo) {
-                val list = CommunityCatalog.list(id) ?: continue
-                val domainsText = fetchText(CommunityCatalog.rawUrl(list.domainPath))
-                if (domainsText == null) {
-                    communityError = tr("Не удалось скачать список", "Could not download the list")
-                    continue
+                var updatedAny = false
+                for (id in todo) {
+                    val list = CommunityCatalog.list(id) ?: continue
+                    val domainsText = fetchText(CommunityCatalog.rawUrl(list.domainPath))
+                    if (domainsText == null) {
+                        communityError = tr(
+                            "Не удалось скачать список «${list.title(communityLanguage)}»",
+                            "Could not download “${list.title(communityLanguage)}”",
+                        )
+                        communityBusy = communityBusy - id
+                        continue
+                    }
+                    val domains = withContext(Dispatchers.Default) { parseCommunityDomains(domainsText) }
+                    // A missing subnet file is not fatal — matching macOS CommunityListManager.
+                    val ipv4Text = list.ipv4Path?.let { fetchText(CommunityCatalog.rawUrl(it)) }
+                    val ipv6Text = list.ipv6Path?.let { fetchText(CommunityCatalog.rawUrl(it)) }
+                    val ips = withContext(Dispatchers.Default) {
+                        buildList {
+                            ipv4Text?.let { addAll(parseCommunityCidrs(it)) }
+                            ipv6Text?.let { addAll(parseCommunityCidrs(it)) }
+                        }.distinct()
+                    }
+                    if (domains.isEmpty() && ips.isEmpty()) {
+                        communityError = tr(
+                            "Список «${list.title(communityLanguage)}» пришёл пустым",
+                            "The “${list.title(communityLanguage)}” list came back empty",
+                        )
+                        communityBusy = communityBusy - id
+                        continue
+                    }
+                    val entry = CommunityCache(domains, ips, currentTimeMillis())
+                    withContext(Dispatchers.IO) {
+                        writeTextFile("$communityDirectory/$id.domains", domains.joinToString("\n"))
+                        writeTextFile("$communityDirectory/$id.ips", ips.joinToString("\n"))
+                        writeTextFile("$communityDirectory/$id.time", entry.updated.toString())
+                    }
+                    communityCache = communityCache + (id to entry)
+                    communityBusy = communityBusy - id
+                    updatedAny = true
                 }
-                val domains = withContext(Dispatchers.Default) { parseCommunityDomains(domainsText) }
-                var missingIpList = false
-                val ipv4Text = list.ipv4Path?.let { fetchText(CommunityCatalog.rawUrl(it)) }
-                if (list.ipv4Path != null && ipv4Text == null) missingIpList = true
-                val ipv6Text = list.ipv6Path?.let { fetchText(CommunityCatalog.rawUrl(it)) }
-                if (list.ipv6Path != null && ipv6Text == null) missingIpList = true
-                if (missingIpList) {
-                    communityError = tr("Не удалось скачать IP-часть списка. Сохранена предыдущая версия.",
-                        "Could not download the IP list. The previous version was kept.")
-                    continue
-                }
-                val ips = withContext(Dispatchers.Default) {
-                    buildList {
-                        ipv4Text?.let { addAll(parseCommunityCidrs(it)) }
-                        ipv6Text?.let { addAll(parseCommunityCidrs(it)) }
-                    }.distinct()
-                }
-                if (domains.isEmpty() && ips.isEmpty()) {
-                    communityError = tr(
-                        "Список «${list.title(communityLanguage)}» пришёл пустым",
-                        "The “${list.title(communityLanguage)}” list came back empty",
-                    )
-                    continue
-                }
-                val entry = CommunityCache(domains, ips, currentTimeMillis())
-                withContext(Dispatchers.IO) {
-                    writeTextFile("$communityDirectory/$id.domains", domains.joinToString("\n"))
-                    writeTextFile("$communityDirectory/$id.ips", ips.joinToString("\n"))
-                    writeTextFile("$communityDirectory/$id.time", entry.updated.toString())
-                }
-                communityCache = communityCache + (id to entry)
+                if (updatedAny) applyRouting()
+            } finally {
+                communityBusy = communityBusy - todo.toSet()
             }
-            applyRouting()
-            } finally { communityBusy = emptySet() }
         }
     }
 
@@ -154,7 +172,7 @@ internal class CommunityState(
             val updated = communityCache[id]?.updated ?: 0L
             currentTimeMillis() - updated > 24 * 3_600_000L
         }
-        refreshCommunity(stale)
+        if (stale.isNotEmpty()) refreshCommunity(stale)
     }
 
     fun clearCommunityCache() {
@@ -175,7 +193,6 @@ internal class CommunityState(
     }
 
     private suspend fun fetchText(url: String): String? = withContext(Dispatchers.IO) {
-
         try { container.subscriptions.fetch(url, hwid = null).getOrThrow().body }
         catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
         catch (_: Exception) { null }
@@ -197,5 +214,4 @@ internal class CommunityState(
         }
         .distinct()
         .toList()
-
 }

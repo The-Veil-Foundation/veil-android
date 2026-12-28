@@ -4,10 +4,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,7 +15,10 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,9 +26,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Surface
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.IntOffset
 import dev.local.veil.platform.PlatformBackHandler
 
@@ -42,10 +41,14 @@ internal fun <T> PredictiveNavigation(
     val seek = remember { SeekableTransitionState(page) }
     var progress by remember { mutableStateOf(-1f) }
     val reduced = LocalReduceMotion.current || LocalTvMode.current
-    val navSpatial = remember { tween<IntOffset>(durationMillis = 240, easing = FastOutSlowInEasing) }
-    val navScale = remember { tween<Float>(durationMillis = 240, easing = FastOutSlowInEasing) }
-    val navEffects = remember { tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing) }
-    val seekSpec = remember { spring<Float>(dampingRatio = 0.96f, stiffness = 520f) }
+    // Linear inside the transition so predictive-back tracks the finger 1:1
+    // and animateTo applies a single M3 Emphasized curve without double-easing.
+    val linearSlide = remember { tween<IntOffset>(durationMillis = 260, easing = LinearEasing) }
+    val linearFloat = remember { tween<Float>(durationMillis = 260, easing = LinearEasing) }
+    val linearFadeIn = remember { tween<Float>(durationMillis = 195, delayMillis = 65, easing = LinearEasing) }
+    val linearFadeOut = remember { tween<Float>(durationMillis = 100, easing = LinearEasing) }
+    val navAnimSpec = remember { tween<Float>(durationMillis = 280, easing = VeilMotion.emphasizedDecelerate) }
+
     PlatformBackHandler(enabled = previous != null, onProgress = { progress = it }, onBack = onBack)
     LaunchedEffect(page, progress, reduced) {
         if (progress >= 0f && previous != null && !reduced) {
@@ -55,7 +58,7 @@ internal fun <T> PredictiveNavigation(
                 seek.snapTo(page)
             }
         } else if (seek.currentState != page || seek.targetState != page) {
-            seek.animateTo(page, seekSpec)
+            seek.animateTo(page, navAnimSpec)
         }
     }
     val transition = rememberTransition(seek, label = "predictive-navigation")
@@ -64,11 +67,11 @@ internal fun <T> PredictiveNavigation(
         transitionSpec = {
             (if (reduced) EnterTransition.None togetherWith ExitTransition.None
             else if (targetState == previous) {
-                (slideInHorizontally(navSpatial) { -it / 4 } + fadeIn(navEffects) + scaleIn(navScale, initialScale = .96f)) togetherWith
-                    (slideOutHorizontally(navSpatial) { it } + fadeOut(navEffects))
+                (slideInHorizontally(linearSlide) { -it / 8 } + fadeIn(linearFadeIn) + scaleIn(linearFloat, initialScale = 0.97f)) togetherWith
+                    (slideOutHorizontally(linearSlide) { it / 3 } + fadeOut(linearFadeOut))
             } else {
-                (slideInHorizontally(navSpatial) { it } + fadeIn(navEffects)) togetherWith
-                    (slideOutHorizontally(navSpatial) { -it / 4 } + fadeOut(navEffects) + scaleOut(navScale, targetScale = .96f))
+                (slideInHorizontally(linearSlide) { it / 4 } + fadeIn(linearFadeIn)) togetherWith
+                    (slideOutHorizontally(linearSlide) { -it / 8 } + fadeOut(linearFadeOut) + scaleOut(linearFloat, targetScale = 0.97f))
             }) using SizeTransform(clip = false)
         },
     ) { destination ->

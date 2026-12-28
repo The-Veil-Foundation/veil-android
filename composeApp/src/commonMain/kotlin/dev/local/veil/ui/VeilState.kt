@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.local.veil.core.AddInput
 import dev.local.veil.core.AppSettings
+import dev.local.veil.core.AutoRefreshPolicy
 import dev.local.veil.core.DnsSettings
 import dev.local.veil.core.GroupKind
 import dev.local.veil.core.NodeAnnotation
@@ -25,6 +26,7 @@ import dev.local.veil.core.TunnelOptions
 import dev.local.veil.core.newId
 import dev.local.veil.platform.AppContainer
 import dev.local.veil.platform.AppEntry
+import dev.local.veil.platform.NetworkKind
 import dev.local.veil.platform.ReceiveSession
 import dev.local.veil.platform.SubscriptionFetch
 import dev.local.veil.platform.SubscriptionUsage
@@ -100,6 +102,8 @@ class VeilState(
     }
     private var operationBusy by mutableStateOf(false)
     private val subscriptionRefreshJobs = mutableStateMapOf<String, Job>()
+    private val backgroundRefreshJobs = HashMap<String, Job>()
+    private val autoRefreshPolicy = AutoRefreshPolicy()
     val busy: Boolean get() = operationBusy || subscriptionRefreshJobs.isNotEmpty()
     private var connectJob: Job? = null
     private var switchJob: kotlinx.coroutines.Job? = null
@@ -159,7 +163,7 @@ class VeilState(
 
     val selected: ProxyConfig?
         get() {
-            activeGroup?.representative(servers)?.let { return it }
+            activeGroup?.representative(servers, settings.annotations)?.let { return it }
             return servers.firstOrNull { it.id == selectedId } ?: servers.firstOrNull()
         }
 
@@ -213,7 +217,7 @@ class VeilState(
         if (id == previous || status?.isBusy == true || switchJob?.isActive == true) return
         val switching = status?.let { it.isConnected || it.isPaused } == true
         val target = if (switching) {
-            val server = settings.groups.firstOrNull { it.id == id }?.representative(servers)
+            val server = settings.groups.firstOrNull { it.id == id }?.representative(servers, settings.annotations)
                 ?: servers.firstOrNull { it.id == id }
                 ?: return
             if (!server.isUsable) {
@@ -337,7 +341,17 @@ class VeilState(
     }
 
     fun saveDns(dns: DnsSettings) {
-        saveSettings(settings.copy(dnsSettings = dns))
+        saveSettings(settings.copy(dnsSettings = dns, fakeDns = dns.fakeIpEnabled))
+    }
+
+    fun saveGeoSource(source: dev.local.veil.core.GeoAssetSource, customGeoip: String = settings.customGeoipUrl, customGeosite: String = settings.customGeositeUrl) {
+        saveSettings(
+            settings.copy(
+                geoSource = source,
+                customGeoipUrl = customGeoip,
+                customGeositeUrl = customGeosite,
+            ),
+        )
     }
 
     fun moveSubscription(url: String, delta: Int) {
@@ -595,7 +609,7 @@ class VeilState(
             )
         } else null
         val requestHwid = if (existing != null) hwidFor(existing) else newPlan?.requestHwid
-        return container.subscriptions.fetch(url, existing?.userAgent, requestHwid)
+        return container.subscriptions.fetch(url, existing?.effectiveRequestUserAgent(), requestHwid)
             .fold(
                 onSuccess = { fetched ->
                     val parsed = withContext(Dispatchers.Default) { SubscriptionPayload.classify(fetched.body) }
@@ -746,24 +760,125 @@ class VeilState(
 
     fun share(text: String) = container.transfer.shareText(text)
 
-    fun refreshSubscription(subscription: Subscription) {
+    fun refreshDueSubscriptions(network: NetworkKind = container.network.network.value) {
+        if (!subscriptionsLoaded) return
+        val inFlight = subscriptionRefreshJobs.keys + backgroundRefreshJobs.keys
+        val due = autoRefreshPolicy.dueSubscriptions(
+            subscriptions = subscriptions,
+            intervalHours = settings.autoRefreshHours,
+            wifiOnly = settings.autoRefreshWifiOnly,
+            network = network,
+            nowMs = currentTimeMillis(),
+            inFlightUrls = inFlight,
+        )
+        due.forEach { refreshSubscriptionQuiet(it) }
+    }
+
+    fun onNetworkChanged(previous: NetworkKind?, current: NetworkKind) {
+        if (current == NetworkKind.WIFI_OR_UNMETERED && previous != NetworkKind.WIFI_OR_UNMETERED) {
+            autoRefreshPolicy.clearCooldowns()
+        }
+        refreshDueSubscriptions(current)
+    }
+
+    fun onVpnConnected() {
+        autoRefreshPolicy.clearCooldowns()
+        refreshDueSubscriptions()
+    }
+
+    private fun refreshSubscriptionQuiet(subscription: Subscription) {
         val url = subscription.url
-        if (url in subscriptionRefreshJobs || subscriptions.none { it.url == url }) return
+        if (url in subscriptionRefreshJobs || url in backgroundRefreshJobs || subscriptions.none { it.url == url }) return
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            bulletin = null
             try {
-                val result = container.subscriptions.fetch(url, subscription.userAgent, hwidFor(subscription))
+                val result = container.subscriptions.fetch(
+                    url = url,
+                    userAgent = subscription.effectiveRequestUserAgent(),
+                    hwid = hwidFor(subscription),
+                    background = true,
+                )
                 ensureActive()
                 result
                     .onSuccess { fetched ->
                         val parsed = withContext(Dispatchers.Default) { SubscriptionPayload.classify(fetched.body) }
-                        applyBody(
+                        val failure = applyBody(
+                            parsed,
+                            source = url,
+                            replaceSource = true,
+                            usage = fetched.usage,
+                            fetched = fetched,
+                            silent = true,
+                        )
+                        if (failure == null) {
+                            autoRefreshPolicy.recordSuccess(url)
+                        } else {
+                            autoRefreshPolicy.recordFailure(url, currentTimeMillis())
+                            dev.local.veil.core.AppLog.event("Auto-refresh parse failed: $failure")
+                        }
+                    }
+                    .onFailure {
+                        autoRefreshPolicy.recordFailure(url, currentTimeMillis())
+                        dev.local.veil.core.AppLog.event("Auto-refresh skipped (${it.message ?: it::class.simpleName})")
+                    }
+            } finally {
+                if (backgroundRefreshJobs[url] === coroutineContext[Job]) {
+                    backgroundRefreshJobs.remove(url)
+                }
+            }
+        }
+        backgroundRefreshJobs[url] = job
+        job.start()
+    }
+
+    fun createAutoGroupForSource(subscription: Subscription?, manualNodes: List<ProxyConfig>) {
+        val group = if (subscription != null) {
+            dev.local.veil.core.ServerGroup(
+                name = subscription.displayName,
+                kind = GroupKind.URLTEST,
+                query = dev.local.veil.core.GroupQuery(sourceIds = listOf(subscription.url)),
+            )
+        } else {
+            if (manualNodes.isEmpty()) return
+            dev.local.veil.core.ServerGroup(
+                name = tr("Вручную", "Manual"),
+                kind = GroupKind.URLTEST,
+                memberIds = manualNodes.map { it.id },
+            )
+        }
+        upsertGroup(group)
+        showBulletin(
+            tr("Автогруппа «${group.name}» создана", "Fastest-node group “${group.name}” created"),
+            BulletinKind.SUCCESS,
+        )
+    }
+
+    fun isSubscriptionRefreshing(url: String): Boolean = url in subscriptionRefreshJobs
+
+    fun refreshSubscription(subscription: Subscription) {
+        val url = subscription.url
+        if (url in subscriptionRefreshJobs || subscriptions.none { it.url == url }) return
+        backgroundRefreshJobs.remove(url)?.cancel()
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            bulletin = null
+            try {
+                val result = container.subscriptions.fetch(
+                    url = url,
+                    userAgent = subscription.effectiveRequestUserAgent(),
+                    hwid = hwidFor(subscription),
+                    background = false,
+                )
+                ensureActive()
+                result
+                    .onSuccess { fetched ->
+                        val parsed = withContext(Dispatchers.Default) { SubscriptionPayload.classify(fetched.body) }
+                        val failure = applyBody(
                             parsed,
                             source = url,
                             replaceSource = true,
                             usage = fetched.usage,
                             fetched = fetched,
                         )
+                        if (failure == null) autoRefreshPolicy.recordSuccess(url)
                     }
                     .onFailure {
                         showBulletin(
@@ -790,19 +905,21 @@ class VeilState(
         val url = subscription.url
         val status = container.vpn.status.value
         val selectedProfileUsesSubscription = selected?.source == url || activeGroup?.let { group ->
-            group.source == url || (group.kind == GroupKind.URLTEST && group.members(servers).any { it.source == url })
+            group.source == url || (group.kind == GroupKind.URLTEST && group.members(servers, settings.annotations).any { it.source == url })
         } == true
         val pendingConnection = connectJob?.isActive == true || switchJob?.isActive == true
         val disconnect = url in status.profileSubscriptionUrls ||
             (selectedProfileUsesSubscription && (pendingConnection || status.isBusy))
 
         subscriptionRefreshJobs.remove(url)?.cancel()
+        backgroundRefreshJobs.remove(url)?.cancel()
+        autoRefreshPolicy.recordSuccess(url)
         saveSettings(settings.copy(groups = settings.groups.filterNot { it.source == url }))
         servers = servers.filterNot { it.source == url }
         subscriptions = subscriptions.filterNot { it.url == url }
         saveServersAsync(servers)
         container.store.saveSubscriptions(subscriptions)
-        if (servers.none { it.id == selectedId } && activeGroup?.representative(servers) == null) {
+        if (servers.none { it.id == selectedId } && activeGroup?.representative(servers, settings.annotations) == null) {
             selectedId = servers.firstOrNull { !it.isPlaceholder }?.id ?: servers.firstOrNull()?.id
             container.store.saveSelectedId(selectedId)
         }
@@ -823,9 +940,10 @@ class VeilState(
         fetched: SubscriptionFetch? = null,
         name: String = "",
         newHwidPlan: dev.local.veil.core.DeviceIds.SubscriptionPlan? = null,
+        silent: Boolean = false,
     ): String? {
         if (body is SubscriptionPayload.Body.Failure) {
-            showBulletin(body.message, BulletinKind.ERROR, subscriptionRefresh = replaceSource)
+            if (!silent) showBulletin(body.message, BulletinKind.ERROR, subscriptionRefresh = replaceSource)
             return body.message
         }
         body as SubscriptionPayload.Body.Ok
@@ -880,22 +998,24 @@ class VeilState(
             container.store.saveSubscriptions(subscriptions)
         }
 
-        if (next.none { it.id == selectedId } && activeGroup?.representative(next) == null) {
+        if (next.none { it.id == selectedId } && activeGroup?.representative(next, settings.annotations) == null) {
             selectedId = (next.firstOrNull { !it.isPlaceholder } ?: next.firstOrNull())?.id
             container.store.saveSelectedId(selectedId)
         }
 
-        showBulletin(when {
-            added > 0 -> buildString {
-                append(body.format.label).append(": +").append(added)
-                if (body.skipped.isNotEmpty()) append(" · ").append(body.skipped.first())
-            }
-            source != null -> {
-                val count = next.count { it.source == source }
-                tr("Подписка обновлена · $count нод", "Subscription refreshed · $count servers")
-            }
-            else -> tr("Новых серверов нет — эти уже добавлены", "No new servers — these are already added")
-        }, if (source != null) BulletinKind.SUCCESS else BulletinKind.INFO, subscriptionRefresh = replaceSource)
+        if (!silent) {
+            showBulletin(when {
+                added > 0 -> buildString {
+                    append(body.format.label).append(": +").append(added)
+                    if (body.skipped.isNotEmpty()) append(" · ").append(body.skipped.first())
+                }
+                source != null -> {
+                    val count = next.count { it.source == source }
+                    tr("Подписка обновлена · $count нод", "Subscription refreshed · $count servers")
+                }
+                else -> tr("Новых серверов нет — эти уже добавлены", "No new servers — these are already added")
+            }, if (source != null) BulletinKind.SUCCESS else BulletinKind.INFO, subscriptionRefresh = replaceSource)
+        }
         if (!replaceSource) operationBusy = false
         return null
     }

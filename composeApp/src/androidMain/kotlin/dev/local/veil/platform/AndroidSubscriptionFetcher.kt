@@ -6,10 +6,19 @@ import dev.local.veil.core.SubscriptionPayload
 import dev.local.veil.ui.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URL
 
-class AndroidSubscriptionFetcher(context: Context) : SubscriptionFetcher {
+class AndroidSubscriptionFetcher(
+    context: Context,
+    private val vpnProxyPort: () -> Int? = { VeilVpnService.activeLocalProxyPort() },
+) : SubscriptionFetcher {
+
+    private data class Timeouts(val connectMs: Int, val readMs: Int)
 
     private val prefs = context.getSharedPreferences("veil", Context.MODE_PRIVATE)
 
@@ -41,24 +50,59 @@ class AndroidSubscriptionFetcher(context: Context) : SubscriptionFetcher {
             prefs.edit().apply { if (custom == null) remove(KEY_UA) else putString(KEY_UA, custom) }.apply()
         }
 
-    override suspend fun fetch(url: String, userAgent: String?, hwid: String?): Result<SubscriptionFetch> = withContext(Dispatchers.IO) {
+    override suspend fun fetch(
+        url: String,
+        userAgent: String?,
+        hwid: String?,
+        background: Boolean,
+    ): Result<SubscriptionFetch> = withContext(Dispatchers.IO) {
+        val timeouts = if (background) BACKGROUND_TIMEOUTS else MANUAL_TIMEOUTS
+        val proxyPort = vpnProxyPort()?.takeIf { it in 1..65535 }
+        if (proxyPort != null) {
+            val proxy = Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", proxyPort))
+            val viaVpn = fetchWithAgentFallback(url, userAgent, hwid, proxy, timeouts)
+            if (viaVpn.isSuccess) return@withContext viaVpn
+
+            // Proxy may be unavailable (e.g. older veil-core without localProxyPort)
+            // or the subscription host may reject VPN exit IPs: fall back to direct.
+            val directTimeouts = if (background) BACKGROUND_FALLBACK_TIMEOUTS else timeouts
+            val direct = fetchWithAgentFallback(url, userAgent, hwid, Proxy.NO_PROXY, directTimeouts)
+            return@withContext if (direct.isSuccess || viaVpn.exceptionOrNull() is ConnectException) direct else viaVpn
+        }
+        fetchWithAgentFallback(url, userAgent, hwid, Proxy.NO_PROXY, timeouts)
+    }
+
+    private suspend fun fetchWithAgentFallback(
+        url: String,
+        userAgent: String?,
+        hwid: String?,
+        proxy: Proxy,
+        timeouts: Timeouts,
+    ): Result<SubscriptionFetch> {
         val explicit = userAgent?.trim()?.takeIf { it.isNotEmpty() }
         val stored = prefs.getString(KEY_UA, null)?.trim()?.takeUnless {
             it.isEmpty() || it in dev.local.veil.core.LEGACY_DEFAULT_USER_AGENTS
         }
         val agent = explicit ?: stored ?: SubscriptionPayload.HAPP_USER_AGENT
-        if (agent == SubscriptionPayload.HAPP_USER_AGENT) {
+        return if (agent == SubscriptionPayload.HAPP_USER_AGENT) {
             SubscriptionPayload.fetchWithHappFallback(
                 bodyOf = { it.body },
-                preferred = { fetchOnce(url, agent, hwid) },
-                fallback = { fetchOnce(url, dev.local.veil.AppVersion.USER_AGENT, hwid) },
+                preferred = { fetchOnce(url, agent, hwid, proxy, timeouts) },
+                fallback = { fetchOnce(url, dev.local.veil.AppVersion.USER_AGENT, hwid, proxy, timeouts) },
+                shouldFallbackOnError = { it !is IOException && it !is SubscriptionPayload.SubscriptionTransportException },
             )
         } else {
-            fetchOnce(url, agent, hwid)
+            fetchOnce(url, agent, hwid, proxy, timeouts)
         }
     }
 
-    private fun fetchOnce(url: String, agent: String, hwid: String?): Result<SubscriptionFetch> =
+    private fun fetchOnce(
+        url: String,
+        agent: String,
+        hwid: String?,
+        proxy: Proxy,
+        timeouts: Timeouts,
+    ): Result<SubscriptionFetch> =
         runCatching {
             val headers = SubscriptionPayload.requestHeaders(
                 userAgent = agent,
@@ -67,9 +111,9 @@ class AndroidSubscriptionFetcher(context: Context) : SubscriptionFetcher {
                 deviceModel = Build.MODEL ?: "Android",
                 osVersion = Build.VERSION.RELEASE ?: "",
             )
-            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20_000
-                readTimeout = 60_000
+            val connection = (URL(url).openConnection(proxy) as HttpURLConnection).apply {
+                connectTimeout = timeouts.connectMs
+                readTimeout = timeouts.readMs
                 instanceFollowRedirects = true
                 headers.forEach { (key, value) -> setRequestProperty(key, value) }
             }
@@ -137,5 +181,8 @@ class AndroidSubscriptionFetcher(context: Context) : SubscriptionFetcher {
         const val KEY_HWID = "hwid"
         const val KEY_UA = "user_agent"
         const val MAX_BODY_BYTES = 16L * 1024 * 1024
+        val MANUAL_TIMEOUTS = Timeouts(connectMs = 12_000, readMs = 20_000)
+        val BACKGROUND_TIMEOUTS = Timeouts(connectMs = 6_000, readMs = 10_000)
+        val BACKGROUND_FALLBACK_TIMEOUTS = Timeouts(connectMs = 5_000, readMs = 8_000)
     }
 }

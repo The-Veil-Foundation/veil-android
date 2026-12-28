@@ -144,7 +144,12 @@ data class SubscriptionFetch(
 
 interface SubscriptionFetcher {
 
-    suspend fun fetch(url: String, userAgent: String? = null, hwid: String? = deviceId): Result<SubscriptionFetch>
+    suspend fun fetch(
+        url: String,
+        userAgent: String? = null,
+        hwid: String? = deviceId,
+        background: Boolean = false,
+    ): Result<SubscriptionFetch>
 
     val deviceId: String
 
@@ -153,6 +158,22 @@ interface SubscriptionFetcher {
     fun setDeviceId(raw: String): String?
 
     var userAgent: String
+}
+
+enum class NetworkKind {
+    WIFI_OR_UNMETERED,
+    CELLULAR_OR_METERED,
+    OFFLINE,
+    UNKNOWN,
+}
+
+interface NetworkMonitor {
+    val network: StateFlow<NetworkKind>
+}
+
+object AlwaysUnmeteredNetworkMonitor : NetworkMonitor {
+    private val state = kotlinx.coroutines.flow.MutableStateFlow(NetworkKind.WIFI_OR_UNMETERED)
+    override val network: StateFlow<NetworkKind> = state
 }
 
 data class GeoDownloadProgress(val file: String, val bytes: Long, val total: Long?)
@@ -215,6 +236,7 @@ interface AppContainer {
     val geoDirectory: String
     val geo: GeoService
     val subscriptions: SubscriptionFetcher
+    val network: NetworkMonitor get() = AlwaysUnmeteredNetworkMonitor
     val packages: PackageLister
     val pinger: Pinger
 

@@ -31,6 +31,7 @@ internal class OutboundGraph private constructor(
             rules: List<RoutingRule>,
             servers: List<ProxyConfig>,
             groups: List<ServerGroup>,
+            annotations: Map<String, NodeAnnotation> = emptyMap(),
         ): OutboundGraph {
             val targets = rules.filter { it.enabled }.map { it.target }
                 .filter { it.needsProfile }
@@ -45,7 +46,7 @@ internal class OutboundGraph private constructor(
                     TargetKind.SERVER -> byId[id]?.takeIf { it.isUsable }?.let { wantedServers[it.id] = it }
                     TargetKind.GROUP -> {
                         val group = groups.firstOrNull { it.id == id } ?: continue
-                        val members = group.members(servers).filter { it.isUsable }
+                        val members = group.members(servers, annotations).filter { it.isUsable }
                         if (members.isEmpty()) continue
                         members.forEach { wantedServers[it.id] = it }
                         builtGroups += group to members

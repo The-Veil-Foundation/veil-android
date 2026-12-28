@@ -142,6 +142,7 @@ data class AppSettings(
     val showSharingTab: Boolean = false,
 
     val autoRefreshHours: Int = 6,
+    val autoRefreshWifiOnly: Boolean = false,
     val logLevel: String = "warning",
 
     val fragment: Boolean = false,
@@ -170,7 +171,7 @@ data class AppSettings(
     val backgroundPhotoVersion: Long = 0L,
 
     val dockActiveLabelOnly: Boolean = true,
-    val swipeTabs: Boolean = true,
+    val swipeTabs: Boolean = false,
     val animateTabTransitions: Boolean = true,
     val listGrouping: ListGrouping = ListGrouping.SUBSCRIPTION,
 
@@ -193,7 +194,7 @@ data class AppSettings(
 
     val communityLists: List<String> = emptyList(),
 
-    val communityListTarget: RuleTarget = RuleTarget.Direct,
+    val communityListTarget: RuleTarget = RuleTarget.Proxy,
 ) {
 
     fun effectiveRoutingRules(communityRules: List<RoutingRule> = emptyList()): List<RoutingRule> {
@@ -240,12 +241,8 @@ data class AppSettings(
 
         if (userAgent in LEGACY_DEFAULT_USER_AGENTS) return copy(userAgent = "").migrated()
 
-        if (settingsVersion < 2) {
-            return copy(
-                settingsVersion = 2,
-                communityListTarget = if (communityListTarget == RuleTarget.Proxy) RuleTarget.Direct
-                else communityListTarget,
-            ).migrated()
+        if (settingsVersion < 3) {
+            return copy(settingsVersion = 3).migrated()
         }
 
         if (dnsSettings.servers.any { it.tag == "dns-bootstrap" }) {
@@ -267,17 +264,7 @@ data class AppSettings(
             }
             return copy(bypassRu = false, routingPreset = preset).migrated()
         }
-        return when (routingPreset) {
-
-            RoutingPreset.BYPASS_RU -> copy(
-                routingPreset = RoutingPreset.BYPASS_LAN,
-                communityLists = if (RU_INSIDE_LIST in communityLists) communityLists
-                else communityLists + RU_INSIDE_LIST,
-                communityListTarget = if (communityLists.isEmpty()) RuleTarget.Direct else communityListTarget,
-            )
-            RoutingPreset.BYPASS_CHINA -> copy(routingPreset = RoutingPreset.BYPASS_LAN)
-            else -> this
-        }
+        return this
     }
 
     val routingFingerprint: RoutingFingerprint
@@ -314,16 +301,18 @@ data class AppSettings(
         communityRules: List<RoutingRule> = emptyList(),
         geoAvailable: Boolean = false,
     ): TunnelOptions {
-        val members = group?.members(servers).orEmpty()
+        val members = group?.members(servers, annotations).orEmpty()
         val chainServer = chainServerId?.let { id -> servers.firstOrNull { it.id == id && it.isUsable } }
+        val effectiveFakeDns = fakeDns || (dnsSettings.enabled && dnsSettings.fakeIpEnabled)
+        val effectiveIpv6 = ipv6 && !(dnsSettings.enabled && dnsSettings.strategy == "ipv4_only")
         return TunnelOptions(
             mtu = mtu,
-            ipv6 = ipv6,
+            ipv6 = effectiveIpv6,
             logLevel = logLevel,
             logFile = logFile,
             dnsServers = dns,
             fragment = fragment,
-            fakeDns = fakeDns,
+            fakeDns = effectiveFakeDns,
             tcpStack = tcpStack,
             serverDns = effectiveServerDns,
             chainServer = chainServer,
@@ -341,6 +330,7 @@ data class AppSettings(
             geoAvailable = geoAvailable,
             servers = servers,
             groups = groups,
+            annotations = annotations,
         )
     }
 }
@@ -391,6 +381,26 @@ data class RoutingFingerprint(
 )
 
 @Serializable
+enum class SubscriptionRequestProfile {
+    AUTOMATIC,
+    XRAY_JSON,
+    SINGBOX,
+    CUSTOM,
+    ;
+
+    val presetUserAgent: String?
+        get() = when (this) {
+            XRAY_JSON -> SubscriptionPayload.HAPP_USER_AGENT
+            SINGBOX -> SINGBOX_USER_AGENT
+            AUTOMATIC, CUSTOM -> null
+        }
+
+    companion object {
+        const val SINGBOX_USER_AGENT = "SFM/1.14.0"
+    }
+}
+
+@Serializable
 data class Subscription(
     val url: String,
     val title: String = "",
@@ -418,6 +428,8 @@ data class Subscription(
 
     val userAgent: String = "",
 
+    val requestAs: SubscriptionRequestProfile = SubscriptionRequestProfile.AUTOMATIC,
+
     val sendHwid: Boolean? = null,
 
     val hwid: String = "",
@@ -431,4 +443,11 @@ data class Subscription(
 
     val displayName: String
         get() = name.ifBlank { title }.ifBlank { host }
+
+    fun effectiveRequestUserAgent(): String? = when (requestAs) {
+        SubscriptionRequestProfile.AUTOMATIC, SubscriptionRequestProfile.CUSTOM ->
+            userAgent.trim().takeIf { it.isNotEmpty() }
+        SubscriptionRequestProfile.XRAY_JSON, SubscriptionRequestProfile.SINGBOX ->
+            requestAs.presetUserAgent
+    }
 }

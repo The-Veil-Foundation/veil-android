@@ -703,6 +703,7 @@ class AndroidContainer(activity: ComponentActivity) : AppContainer {
     override val geoDirectory: String = geoDir
     override val geo: GeoService = AndroidGeoService(File(geoDir))
     override val subscriptions: SubscriptionFetcher = AndroidSubscriptionFetcher(activity.applicationContext)
+    override val network: NetworkMonitor = AndroidNetworkMonitor(activity)
     override val packages: PackageLister = AndroidPackageLister(activity.applicationContext)
     override val pinger: Pinger = AndroidPinger()
 }

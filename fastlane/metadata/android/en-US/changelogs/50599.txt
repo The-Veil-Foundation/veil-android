@@ -1,0 +1,4 @@
+- Silent background subscription auto-refresh with 30-min failure cooldown, optional Wi-Fi-only toggle, and fetching through the active VPN tunnel (including TUN mode)
+- Full Sources screen parity with macOS (Request as, 3-state HWID, per-subscription auto-update, panel groups, autogroup creation) and Sources dock toggle
+- Redesigned Routing & Multi-hop UX (visual chain diagram, searchable ChainEntrySheet, RouteChainCard on Home) and unified Material 3 bottom sheets across all routing editors
+- Smoother Material 3 navigation animations (Fade Through for tabs, instant swipe navbar sync, Shared Axis X for Routing sub-tabs, single-curve predictive back)

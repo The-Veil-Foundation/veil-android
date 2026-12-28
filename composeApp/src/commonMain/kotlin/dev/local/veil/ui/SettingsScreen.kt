@@ -184,7 +184,6 @@ internal fun SettingsScreen(
     var confirmNewHwid by remember { mutableStateOf(false) }
     var editingHwid by remember { mutableStateOf(false) }
     var choosingLanguage by remember { mutableStateOf(false) }
-    var choosingChain by remember { mutableStateOf(false) }
     var showLicenses by remember { mutableStateOf(false) }
 
     PredictiveNavigation(
@@ -246,19 +245,6 @@ internal fun SettingsScreen(
                                     checked = settings.liveNotification,
                                     onCheckedChange = { state.saveSettings(settings.copy(liveNotification = it)) },
                                     icon = AppIcons.Bell,
-                                )
-                            },
-                            {
-                                val entry = settings.chainServerId?.let { id -> state.servers.firstOrNull { it.id == id } }
-                                SegmentAction(
-                                    title = tr("Цепочка серверов", "Server chain"),
-                                    subtitle = if (entry != null) {
-                                        tr("Вход: ${state.displayName(entry)}", "Entry: ${state.displayName(entry)}")
-                                    } else {
-                                        tr("Выключена — подключение напрямую к узлу", "Off — connect directly to the server")
-                                    },
-                                    onClick = { choosingChain = true },
-                                    icon = AppIcons.Routing,
                                 )
                             },
                             {
@@ -407,13 +393,22 @@ internal fun SettingsScreen(
                             {
                                 SegmentSwitch(
                                     title = tr("Анимация переходов", "Tab transition animation"),
-                                    subtitle = tr("Направление движения следует порядку вкладок", "Motion follows the order of the tabs"),
+                                    subtitle = tr("Плавное появление при смене вкладок", "Smooth fade-through when switching tabs"),
                                     checked = settings.animateTabTransitions,
                                     onCheckedChange = { state.saveSettings(state.settings.copy(animateTabTransitions = it)) },
                                     icon = AppIcons.Layers,
                                 )
                             },
                         ) + listOfNotNull<@Composable () -> Unit>(
+                            {
+                                SegmentSwitch(
+                                    title = tr("Источники в докбаре", "Sources in the dock"),
+                                    subtitle = tr("Отдельная вкладка со списком подписок", "Dedicated tab for the subscriptions list"),
+                                    checked = settings.showSourcesTab,
+                                    onCheckedChange = { state.saveSettings(state.settings.copy(showSourcesTab = it)) },
+                                    icon = AppIcons.Layers,
+                                )
+                            },
                             state.sharing?.let {
                                 @Composable {
                                     SegmentSwitch(
@@ -432,8 +427,8 @@ internal fun SettingsScreen(
                     SettingsGroup(
                         title = tr("Подписки", "Subscriptions"),
                         icon = AppIcons.Cloud,
-                        rows = listOf(
-                            {
+                        rows = buildList<@Composable () -> Unit> {
+                            add {
                                 SegmentAction(
                                     title = if (state.subscriptions.isEmpty()) {
                                         tr("Подписок нет", "No subscriptions")
@@ -444,8 +439,8 @@ internal fun SettingsScreen(
                                     onClick = onOpenSubscriptions,
                                     icon = AppIcons.Layers,
                                 )
-                            },
-                            {
+                            }
+                            add {
                                 SegmentChoice(
                                     title = tr("Автообновление", "Auto refresh"),
                                     subtitle = tr("Как часто обновлять при запуске", "How often to refresh on launch"),
@@ -459,16 +454,30 @@ internal fun SettingsScreen(
                                     },
                                     icon = AppIcons.Refresh,
                                 )
-                            },
-                            {
+                            }
+                            if (settings.autoRefreshHours > 0) {
+                                add {
+                                    SegmentSwitch(
+                                        title = tr("Только по Wi-Fi", "Wi-Fi only"),
+                                        subtitle = tr(
+                                            "Не запускать автообновление в мобильной сети; вручную доступно всегда",
+                                            "Skip auto-refresh on cellular; manual refresh still works",
+                                        ),
+                                        checked = settings.autoRefreshWifiOnly,
+                                        onCheckedChange = { state.saveSettings(settings.copy(autoRefreshWifiOnly = it)) },
+                                        icon = AppIcons.Wifi,
+                                    )
+                                }
+                            }
+                            add {
                                 SegmentAction(
                                     title = tr("Принять с другого устройства", "Receive from another device"),
                                     subtitle = tr("QR-код для переноса подписок", "QR code to transfer subscriptions"),
                                     onClick = onOpenReceive,
                                     icon = AppIcons.Qr,
                                 )
-                            },
-                        ),
+                            }
+                        },
                     )
                 }
                 SettingsPage.NETWORK -> {
@@ -496,8 +505,15 @@ internal fun SettingsScreen(
                                         "Мгновенный DNS без задержек и утечек (198.18.0.0/15)",
                                         "Instant DNS with zero leaks (198.18.0.0/15)",
                                     ),
-                                    checked = settings.fakeDns,
-                                    onCheckedChange = { state.saveSettings(state.settings.copy(fakeDns = it)) },
+                                    checked = settings.fakeDns || settings.dnsSettings.fakeIpEnabled,
+                                    onCheckedChange = {
+                                        state.saveSettings(
+                                            state.settings.copy(
+                                                fakeDns = it,
+                                                dnsSettings = state.settings.dnsSettings.copy(fakeIpEnabled = it),
+                                            ),
+                                        )
+                                    },
                                     icon = AppIcons.Bolt,
                                 )
                             }
@@ -893,39 +909,6 @@ internal fun SettingsScreen(
             selectedLanguage = settings.language,
             onSelect = { state.saveSettings(state.settings.copy(language = it)) },
             onDismiss = { choosingLanguage = false },
-        )
-    }
-
-    if (choosingChain) {
-        AlertDialog(
-            onDismissRequest = { choosingChain = false },
-            title = { Text(tr("Входной сервер цепочки", "Chain entry server"), fontWeight = FontWeight.Black) },
-            text = {
-                Column(
-                    Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    TextButton(onClick = {
-                        state.saveSettings(state.settings.copy(chainServerId = null))
-                        choosingChain = false
-                    }) {
-                        val mark = if (settings.chainServerId == null) "✓ " else ""
-                        Text(mark + tr("Выключена (напрямую)", "Off (direct)"))
-                    }
-                    state.visibleServers.filter { it.isUsable && !it.isPlaceholder }.forEach { srv ->
-                        TextButton(onClick = {
-                            state.saveSettings(state.settings.copy(chainServerId = srv.id))
-                            choosingChain = false
-                        }) {
-                            val mark = if (settings.chainServerId == srv.id) "✓ " else ""
-                            Text("$mark${state.displayName(srv)} (${srv.proto.wire.uppercase()})")
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { choosingChain = false }) { Text(tr("Закрыть", "Close")) }
-            },
         )
     }
 

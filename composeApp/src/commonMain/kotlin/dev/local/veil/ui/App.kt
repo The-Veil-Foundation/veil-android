@@ -106,6 +106,7 @@ fun App(container: AppContainer) {
     val state = remember(container) { VeilState(container, scope) }
     val status by container.vpn.status.collectAsState()
     val foreground by container.vpn.foreground.collectAsState()
+    val network by container.network.network.collectAsState()
 
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val darkTheme = when (state.settings.appearance) {
@@ -168,7 +169,7 @@ fun App(container: AppContainer) {
 
     var serverQuery by remember { mutableStateOf("") }
     var openFiltersSignal by remember { mutableStateOf(0) }
-    var openSourcesSignal by remember { mutableStateOf(0) }
+    var sourcesReturnTab by remember { mutableStateOf(Tab.SERVERS) }
     var startManualSelectSignal by remember { mutableStateOf(0) }
     var serversFilterActive by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
@@ -237,14 +238,27 @@ fun App(container: AppContainer) {
                 state.community.refreshCommunityDue()
             }
 
-            LaunchedEffect(state.subscriptionsLoaded) {
-                val hours = state.settings.autoRefreshHours
-                if (state.subscriptionsLoaded && hours > 0) {
-                    val refreshNow = currentTimeMillis()
-                    state.subscriptions
-                        .filter { it.autoUpdate && refreshNow - it.lastFetched >= hours * 3_600_000L }
-                        .forEach { state.refreshSubscription(it) }
+            LaunchedEffect(state.subscriptionsLoaded, foreground) {
+                if (state.subscriptionsLoaded && foreground) {
+                    state.refreshDueSubscriptions(network)
                 }
+            }
+
+            var lastNetwork by remember { mutableStateOf<dev.local.veil.platform.NetworkKind?>(null) }
+            LaunchedEffect(state.subscriptionsLoaded, network) {
+                if (state.subscriptionsLoaded) {
+                    state.onNetworkChanged(lastNetwork, network)
+                    lastNetwork = network
+                }
+            }
+
+            var wasVpnConnected by remember { mutableStateOf(false) }
+            LaunchedEffect(state.subscriptionsLoaded, status.isConnected, status.noNetwork) {
+                val connected = status.isConnected && !status.noNetwork
+                if (state.subscriptionsLoaded && connected && !wasVpnConnected) {
+                    state.onVpnConnected()
+                }
+                wasVpnConnected = connected
             }
         }
 
@@ -308,14 +322,15 @@ fun App(container: AppContainer) {
             },
             topBar = {
               Surface(color = MaterialTheme.colorScheme.background) {
-              val barEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+              val barEnter = remember { tween<Float>(durationMillis = 190, delayMillis = 45, easing = VeilMotion.emphasizedDecelerate) }
+              val barExit = remember { tween<Float>(durationMillis = 75, easing = VeilMotion.emphasizedAccelerate) }
               AnimatedContent(
                 targetState = if (showLogs) 100 else if (showSplit) 101 else if (showReceive) 102 else tab.ordinal,
                 transitionSpec = {
                     if (state.isTv || reduceMotion || !state.settings.animateTabTransitions) {
                         EnterTransition.None togetherWith ExitTransition.None
                     } else {
-                        fadeIn(barEffects) togetherWith fadeOut(barEffects)
+                        fadeIn(barEnter) togetherWith fadeOut(barExit)
                     }
                 },
                 label = "topbar",
@@ -339,7 +354,7 @@ fun App(container: AppContainer) {
                                         100 -> showLogs = false
                                         101 -> showSplit = false
                                         102 -> showReceive = false
-                                        else -> tab = Tab.SETTINGS
+                                        else -> tab = sourcesReturnTab
                                     }
                                 },
                                 shapes = IconButtonDefaults.shapes(),
@@ -492,7 +507,8 @@ fun App(container: AppContainer) {
                                                     badgeFg = scheme.onPrimaryContainer,
                                                 ) {
                                                     showTopMenu = false
-                                                    openSourcesSignal++
+                                                    sourcesReturnTab = Tab.SERVERS
+                                                    tab = Tab.SUBS
                                                 },
                                             )
                                         }
@@ -612,7 +628,7 @@ fun App(container: AppContainer) {
                     pageOrder = { it.ordinal },
                     previous = when {
                         showLogs || showSplit || showReceive || serverQuery.isNotEmpty() -> null
-                        tab == Tab.SUBS && Tab.SUBS !in tabs -> Tab.SETTINGS
+                        tab == Tab.SUBS && Tab.SUBS !in tabs -> sourcesReturnTab
                         tab == Tab.SETTINGS && settingsPage != SettingsPage.HOME -> null
                         tab != Tab.SERVERS -> Tab.SERVERS
                         else -> null
@@ -638,7 +654,6 @@ fun App(container: AppContainer) {
                             query = serverQuery,
                             onQueryChange = { serverQuery = it },
                             openFiltersSignal = openFiltersSignal,
-                            openSourcesSignal = openSourcesSignal,
                             startManualSelectSignal = startManualSelectSignal,
                             onFilterActiveChange = { serversFilterActive = it },
                         )
@@ -655,13 +670,21 @@ fun App(container: AppContainer) {
                             onAdd = { showAdd = true },
                             onOpenReceive = { showReceive = true },
                         )
-                        Tab.ROUTING -> RoutingScreen(state = state, modifier = modifier, homeScroll = routingScroll)
+                        Tab.ROUTING -> RoutingScreen(
+                            state = state,
+                            onOpenSplit = { showSplit = true },
+                            modifier = modifier,
+                            homeScroll = routingScroll,
+                        )
                         Tab.SHARING -> SharingScreen(state = state, modifier = modifier.fillMaxSize())
                         Tab.SETTINGS -> SettingsScreen(
                             state = state,
                             status = status,
                             onOpenSplit = { showSplit = true },
-                            onOpenSubscriptions = { tab = Tab.SUBS },
+                            onOpenSubscriptions = {
+                                sourcesReturnTab = Tab.SETTINGS
+                                tab = Tab.SUBS
+                            },
                             onOpenLogs = { showLogs = true },
                             onOpenReceive = { showReceive = true },
                             modifier = modifier,

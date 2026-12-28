@@ -72,6 +72,12 @@ class VeilVpnService : VpnService() {
         private val _status = MutableStateFlow(VpnStatus())
         val status: StateFlow<VpnStatus> = _status.asStateFlow()
 
+        internal fun activeLocalProxyPort(): Int? {
+            val current = _status.value
+            if (!current.isConnected || current.noNetwork) return null
+            return VeilCore.localProxyPort()
+        }
+
         fun reset(context: Context) {
             publish(context, VpnStatus())
         }
@@ -313,6 +319,7 @@ class VeilVpnService : VpnService() {
         serverDns = settings.serverDns,
         proxyOnly = settings.proxyOnly,
         proxyPort = settings.proxyPort,
+        localProxyPort = settings.localProxyPort,
         keepalive = settings.keepalive,
         background = settings.background,
         proxyHosts = settings.proxyHosts,
@@ -428,8 +435,11 @@ class VeilVpnService : VpnService() {
         return runCatching { java.net.ServerSocket(0).use { it.localPort } }.getOrDefault(fallback)
     }
 
-    private fun TunnelParams.withResolvedPort(): TunnelParams =
-        if (proxyOnly && randomLocalPort) copy(proxyPort = pickAvailableLocalPort(proxyPort)) else this
+    private fun TunnelParams.withResolvedPort(): TunnelParams = when {
+        proxyOnly && randomLocalPort -> copy(proxyPort = pickAvailableLocalPort(proxyPort), localProxyPort = 0)
+        proxyOnly -> copy(localProxyPort = 0)
+        else -> copy(localProxyPort = pickAvailableLocalPort(0))
+    }
 
     fun onServerFailing() {
         android.util.Log.w("VeilCore", "Server connection is failing")
@@ -467,6 +477,7 @@ class VeilVpnService : VpnService() {
         val serverDns: String = "auto",
         val proxyOnly: Boolean = false,
         val proxyPort: Int = 10808,
+        val localProxyPort: Int = 0,
         val randomLocalPort: Boolean = false,
         val autoReconnect: Boolean = true,
         val keepalive: Boolean = false,
@@ -712,10 +723,12 @@ class VeilVpnService : VpnService() {
                 profileSubscriptionUrls = profile.options.subscriptionUrlsFor(profile.server)
                 val rawNext = profile.toTunnelParams()
                 val prev = params
-                val nextParams = if (prev != null && prev.proxyOnly && rawNext.proxyOnly && prev.randomLocalPort && rawNext.randomLocalPort) {
-                    rawNext.copy(proxyPort = prev.proxyPort)
-                } else {
-                    rawNext
+                val nextParams = when {
+                    prev != null && prev.proxyOnly && rawNext.proxyOnly && prev.randomLocalPort && rawNext.randomLocalPort ->
+                        rawNext.copy(proxyPort = prev.proxyPort)
+                    prev != null && !prev.proxyOnly && !rawNext.proxyOnly ->
+                        rawNext.copy(localProxyPort = prev.localProxyPort)
+                    else -> rawNext
                 }
                 val needsRestart = prev?.requiresTunRestart(nextParams) ?: true
                 params = nextParams
@@ -937,8 +950,10 @@ class VeilVpnService : VpnService() {
         }
         publish(VpnStatus(VpnPhase.CONNECTING, serverName = activeServerName))
         notifyState()
-        if (!tunnelParams.proxyOnly) {
-            val fresh = runCatching { openTun(tunnelParams) }.getOrNull()
+        val resolvedParams = tunnelParams.withResolvedPort()
+        params = resolvedParams
+        if (!resolvedParams.proxyOnly) {
+            val fresh = runCatching { openTun(resolvedParams) }.getOrNull()
             if (fresh == null) {
                 paused = false
                 fail(tr("Не удалось вернуть VPN: проверьте разрешение на VPN", "Could not resume VPN: check VPN permission"))
@@ -960,7 +975,7 @@ class VeilVpnService : VpnService() {
                 coreVersion = VeilCore.version,
                 connectedSince = session.since,
                 noNetwork = !hasUnderlyingNetwork(),
-                proxyEndpoint = tunnelParams.proxyEndpoint,
+                proxyEndpoint = resolvedParams.proxyEndpoint,
             ),
         )
         notifyState()

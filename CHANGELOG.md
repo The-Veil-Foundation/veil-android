@@ -5,6 +5,19 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.5.5] — 2026-12-28
+
+### Added
+
+- **Smart subscription auto-refresh & tunnel routing**: background subscription refreshes now run silently without blocking the UI or showing error banners, apply a 30-minute per-URL cooldown on failures (reset on Wi-Fi/VPN reconnect), skip double timeouts on Happ→Veil transport fallback, add an optional **Wi-Fi only** toggle (`off` by default), and route subscription fetches through the active VPN tunnel's local loopback proxy (including TUN mode via updated `veil-core`).
+- **Sources screen macOS parity**: removed the legacy switcher filter sheet, routed `⋯ → Sources` directly to the full Sources screen, restored the **Sources in the dock** toggle in Customization, and added **Request as** (`Auto / Xray / sing-box / Custom`), 3-state HWID (`Default / On / Off`), per-subscription auto-update, panel-declared groups, fastest-node autogroup creation, and direct node inspection/editing.
+- **Redesigned Multi-hop & Routing UX**: moved **Server chain (Multi-hop)** and **Split tunnel** shortcut to the Routing tab with a live visual `Device → Entry → Exit` diagram, replaced the old `AlertDialog` with a searchable `ChainEntrySheet` grouped by subscription, and added `RouteChainCard` on the main Servers screen when chaining is active.
+- **Unified Material 3 bottom sheets**: converted Rule editor, Community list picker, Rule templates, Group editor, DNS resolver editor, Server/App pickers, and Happ/JSON import to `ModalBottomSheet`, and polished the "Russia inside" community list card.
+
+### Changed
+
+- **Smooth Material 3 navigation motion**: switched bottom-bar tab transitions to Material 3 **Fade Through** by default (`swipeTabs = false`), synced bottom bar and top bar immediately with `currentPage` during swipes, added directional **Shared Axis X** transitions for Routing sub-tabs (`Rules / Groups / DNS`), and removed double-easing in `PredictiveNavigation`.
+
 ## [0.5.4] — 2026-12-27
 
 ### Added

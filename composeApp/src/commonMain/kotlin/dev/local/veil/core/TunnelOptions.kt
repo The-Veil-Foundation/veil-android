@@ -27,6 +27,7 @@ data class TunnelOptions(
     val geoAvailable: Boolean = false,
     val servers: List<ProxyConfig> = emptyList(),
     val groups: List<ServerGroup> = emptyList(),
+    val annotations: Map<String, NodeAnnotation> = emptyMap(),
 ) {
 
     fun forProbe(): TunnelOptions = copy(
@@ -34,6 +35,7 @@ data class TunnelOptions(
         rules = emptyList(),
         servers = emptyList(),
         groups = emptyList(),
+        annotations = emptyMap(),
         dnsSettings = dnsSettings?.copy(rules = emptyList()),
     )
 }

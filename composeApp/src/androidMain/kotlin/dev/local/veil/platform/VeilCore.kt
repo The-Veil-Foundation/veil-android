@@ -29,6 +29,7 @@ internal data class CoreLaunchOptions(
     val serverDns: String = "auto",
     val proxyOnly: Boolean = false,
     val proxyPort: Int = 10808,
+    val localProxyPort: Int = 0,
     val keepalive: Boolean = false,
     val background: Boolean = false,
     val proxyHosts: List<String> = emptyList(),
@@ -42,10 +43,14 @@ internal object VeilCore {
     private var handle = 0L
     @Volatile
     private var activeService: VeilVpnService? = null
+    @Volatile
+    private var activeLocalProxyPort: Int = 0
     private var networkMonitor: NetworkMonitor? = null
 
     val isRunning: Boolean
         @Synchronized get() = handle != 0L
+
+    fun localProxyPort(): Int? = activeLocalProxyPort.takeIf { it > 0 && isRunning }
 
     fun activeService(): VeilVpnService? = activeService
 
@@ -144,6 +149,8 @@ internal object VeilCore {
         }
         if (launch.proxyOnly) {
             put("proxyPort", launch.proxyPort)
+        } else if (launch.localProxyPort > 0) {
+            put("localProxyPort", launch.localProxyPort)
         }
         if (launch.keepalive) put("keepalive", true)
         if (launch.background) put("background", true)
@@ -172,6 +179,7 @@ internal object VeilCore {
         if (hosts != "{}") runCatching { Native.addHosts(hosts) }
         handle = Native.start(service, tunFd, config, profileId, hosts, launch.mtu, launch.geoDir, optionsJson)
         check(handle != 0L) { "veil-core failed to start" }
+        activeLocalProxyPort = if (launch.proxyOnly) launch.proxyPort else launch.localProxyPort
         activeService = service
         if (connectivity != null) {
             val monitor = NetworkMonitor(connectivity, network, systemDns)
@@ -205,6 +213,7 @@ internal object VeilCore {
         if (!reconnecting) sharing = null
         if (handle != 0L) Native.stop(handle)
         handle = 0
+        activeLocalProxyPort = 0
         activeService = null
     }
 

@@ -121,14 +121,26 @@ private fun SourcesList(
             itemsIndexed(entries, key = { _, it -> it.key }) { index, entry ->
                 val sub = entry.subscription
                 val count = if (sub != null) state.servers.count { it.source == sub.url } else manualCount
+                val groupCount = if (sub != null) state.settings.groups.count { it.source == sub.url } else 0
+                val baseSubtitle = tr("Серверов: $count", if (count == 1) "1 server" else "$count servers")
+                val subtitle = buildString {
+                    append(baseSubtitle)
+                    if (sub != null && sub.lastFormat.isNotBlank()) {
+                        append(" · ").append(sub.lastFormat)
+                    }
+                    if (groupCount > 0) {
+                        append(" · ").append(tr("групп: $groupCount", if (groupCount == 1) "1 group" else "$groupCount groups"))
+                    }
+                }
                 SourceRow(
                     subscription = sub,
                     first = index == 0,
                     last = index == entries.lastIndex,
                     title = sub?.displayName ?: tr("Вручную", "Manual"),
-                    subtitle = tr("Серверов: $count", if (count == 1) "1 server" else "$count servers"),
+                    subtitle = subtitle,
                     icon = if (sub == null) AppIcons.Box else AppIcons.Layers,
                     pinned = sub?.pinned == true,
+                    hasSkipped = sub?.skipped?.isNotEmpty() == true,
                     onClick = { onOpen(entry.key) },
                 )
             }
@@ -164,6 +176,7 @@ private fun SourceRow(
     subtitle: String,
     icon: ImageVector,
     pinned: Boolean,
+    hasSkipped: Boolean,
     onClick: () -> Unit,
 ) {
     val top = if (first) 24.dp else 6.dp
@@ -192,6 +205,9 @@ private fun SourceRow(
                         )
                         if (pinned) {
                             AppIcon(AppIcons.Pin, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
+                        if (hasSkipped) {
+                            AppIcon(AppIcons.Danger, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.tertiary)
                         }
                     }
                     Text(

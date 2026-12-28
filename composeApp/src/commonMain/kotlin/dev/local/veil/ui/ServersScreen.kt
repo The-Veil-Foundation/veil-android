@@ -82,7 +82,6 @@ fun ServersScreen(
     query: String = "",
     onQueryChange: (String) -> Unit = {},
     openFiltersSignal: Int = 0,
-    openSourcesSignal: Int = 0,
     startManualSelectSignal: Int = 0,
     onFilterActiveChange: (Boolean) -> Unit = {},
 ) {
@@ -128,7 +127,7 @@ fun ServersScreen(
     var sheetServer by remember { mutableStateOf<ProxyConfig?>(null) }
     var sheetGroup by remember { mutableStateOf<ServerListGroup?>(null) }
     var showFiltersSheet by remember { mutableStateOf(false) }
-    var showSubscriptionsSheet by remember { mutableStateOf(false) }
+    var showChainSheet by remember { mutableStateOf(false) }
     var activeSourceKey by remember { mutableStateOf<String?>(null) } // null = All, "__manual__" = Manual, else subscription URL
     var selectingManual by remember { mutableStateOf(false) }
     var selectedForDelete by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -304,18 +303,11 @@ fun ServersScreen(
     val filtersActive = activeSourceKey != null || byPing || aliveOnly || countries.isNotEmpty() || tags.isNotEmpty() || grouping != dev.local.veil.core.ListGrouping.SUBSCRIPTION
     LaunchedEffect(filtersActive) { onFilterActiveChange(filtersActive) }
     var handledFiltersSignal by remember { mutableStateOf(openFiltersSignal) }
-    var handledSourcesSignal by remember { mutableStateOf(openSourcesSignal) }
     var handledManualSelectSignal by remember { mutableStateOf(startManualSelectSignal) }
     LaunchedEffect(openFiltersSignal) {
         if (openFiltersSignal > handledFiltersSignal) {
             handledFiltersSignal = openFiltersSignal
             showFiltersSheet = true
-        }
-    }
-    LaunchedEffect(openSourcesSignal) {
-        if (openSourcesSignal > handledSourcesSignal) {
-            handledSourcesSignal = openSourcesSignal
-            showSubscriptionsSheet = true
         }
     }
     LaunchedEffect(startManualSelectSignal) {
@@ -450,6 +442,15 @@ fun ServersScreen(
                     active = active,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
+            }
+            if (state.settings.chainServerId != null) {
+                item(key = "route-chain") {
+                    RouteChainCard(
+                        state = state,
+                        onEdit = { showChainSheet = true },
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
             }
         }
         item(key = "server-search-and-filters") {
@@ -648,6 +649,13 @@ fun ServersScreen(
                         now = now,
                         active = active,
                     )
+                    if (state.settings.chainServerId != null) {
+                        RouteChainCard(
+                            state = state,
+                            onEdit = { showChainSheet = true },
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
                 }
                 serverList(Modifier.weight(1f).fillMaxHeight(), false, false)
             }
@@ -656,26 +664,13 @@ fun ServersScreen(
         }
     }
 
-    if (showSubscriptionsSheet) {
-        SubscriptionsSwitcherSheet(
+    if (showChainSheet) {
+        ChainEntrySheet(
             state = state,
-            activeSourceKey = activeSourceKey,
-            hasManualServers = hasManualServers,
-            onSelect = {
-                activeSourceKey = it
-                showSubscriptionsSheet = false
-            },
-            onAdd = {
-                showSubscriptionsSheet = false
-                onAdd()
-            },
-            onMore = { group ->
-                showSubscriptionsSheet = false
-                sheetGroup = group
-            },
-            onDismiss = { showSubscriptionsSheet = false },
+            onDismiss = { showChainSheet = false },
         )
     }
+
     if (showFiltersSheet) {
         FiltersSheet(
             state = state,
@@ -793,237 +788,3 @@ fun ServersScreen(
 }
 
 private const val MANUAL_SOURCE_KEY = "__manual__"
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun SubscriptionsSwitcherSheet(
-    state: VeilState,
-    activeSourceKey: String?,
-    hasManualServers: Boolean,
-    onSelect: (String?) -> Unit,
-    onAdd: () -> Unit,
-    onMore: (ServerListGroup) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    val scheme = MaterialTheme.colorScheme
-    val ordered = state.orderedSubscriptions
-    val allVisible = remember(state.servers, state.settings.annotations) { state.visibleServers }
-    val manualCount = remember(allVisible) { allVisible.count { it.source == null } }
-
-    var closing by remember { mutableStateOf(false) }
-
-    fun dismissSmooth(after: () -> Unit = {}) {
-        if (closing) return
-        closing = true
-        scope.launch {
-            try {
-                sheetState.hide()
-            } finally {
-                onDismiss()
-                after()
-            }
-        }
-    }
-
-    val blockUpwardPull = rememberNoUpwardPullNestedScroll()
-    CompositionLocalProvider(LocalOverscrollFactory provides null) {
-    ModalBottomSheet(
-        onDismissRequest = { if (!closing) onDismiss() },
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
-    ) {
-        CompositionLocalProvider(LocalOverscrollFactory provides null) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .nestedScroll(blockUpwardPull)
-                .verticalScroll(rememberScrollState(), overscrollEffect = null)
-                .padding(start = 16.dp, end = 16.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                AccentIcon(AppIcons.Layers, Accent.PRIMARY, 42.dp)
-                Text(
-                    tr("Подписки", "Subscriptions"),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                if (ordered.isNotEmpty()) {
-                    FilledTonalIconButton(
-                        onClick = { state.refreshAll() },
-                        enabled = !state.busy,
-                        shapes = IconButtonDefaults.shapes(),
-                    ) {
-                        if (state.busy) ExpressiveLoader(diameter = 18.dp)
-                        else AppIcon(AppIcons.Refresh, contentDescription = tr("Обновить все", "Refresh all"), modifier = Modifier.size(20.dp))
-                    }
-                }
-                FilledTonalIconButton(onClick = onAdd, shapes = IconButtonDefaults.shapes()) {
-                    AppIcon(AppIcons.Add, contentDescription = tr("Добавить", "Add"), modifier = Modifier.size(20.dp))
-                }
-                IconButton(onClick = { dismissSmooth() }, shapes = IconButtonDefaults.shapes()) {
-                    AppIcon(AppIcons.Close, contentDescription = tr("Закрыть", "Close"), modifier = Modifier.size(20.dp))
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val totalEntries = 1 + ordered.size + if (hasManualServers) 1 else 0
-                var rowIdx = 0
-
-                // "All subscriptions" entry
-                SubscriptionSheetRow(
-                    title = tr("Все подписки", "All subscriptions"),
-                    subtitle = tr(
-                        "Подписок: ${ordered.size} · серверов: ${allVisible.size}",
-                        "${ordered.size} subscriptions · ${allVisible.size} servers",
-                    ),
-                    selected = activeSourceKey == null,
-                    first = rowIdx == 0,
-                    last = rowIdx == totalEntries - 1,
-                    subscription = null,
-                    pinned = false,
-                    icon = AppIcons.Layers,
-                    onClick = { onSelect(null) },
-                    onMore = null,
-                )
-                rowIdx++
-
-                ordered.forEach { sub ->
-                    val count = allVisible.count { it.source == sub.url }
-                    SubscriptionSheetRow(
-                        title = sub.displayName,
-                        subtitle = tr("Серверов: $count", "$count servers"),
-                        selected = activeSourceKey == sub.url,
-                        first = rowIdx == 0,
-                        last = rowIdx == totalEntries - 1,
-                        subscription = sub,
-                        pinned = sub.pinned,
-                        icon = AppIcons.Cloud,
-                        onClick = { onSelect(sub.url) },
-                        onMore = {
-                            onMore(
-                                ServerListGroup(
-                                    key = sub.url,
-                                    title = sub.displayName,
-                                    source = sub.url,
-                                    servers = state.servers.filter { it.source == sub.url },
-                                    subscription = sub,
-                                ),
-                            )
-                        },
-                    )
-                    rowIdx++
-                }
-
-                if (hasManualServers) {
-                    SubscriptionSheetRow(
-                        title = tr("Вручную", "Manual"),
-                        subtitle = tr("Серверов: $manualCount", "$manualCount servers"),
-                        selected = activeSourceKey == MANUAL_SOURCE_KEY,
-                        first = rowIdx == 0,
-                        last = rowIdx == totalEntries - 1,
-                        subscription = null,
-                        pinned = false,
-                        icon = AppIcons.Box,
-                        onClick = { onSelect(MANUAL_SOURCE_KEY) },
-                        onMore = {
-                            onMore(
-                                ServerListGroup(
-                                    key = "manual",
-                                    title = tr("Вручную", "Manual"),
-                                    source = null,
-                                    servers = state.servers.filter { it.source == null },
-                                    isManual = true,
-                                ),
-                            )
-                        },
-                    )
-                }
-            }
-        }
-        }
-    }
-    }
-}
-
-@Composable
-private fun SubscriptionSheetRow(
-    title: String,
-    subtitle: String,
-    selected: Boolean,
-    first: Boolean,
-    last: Boolean,
-    subscription: Subscription?,
-    pinned: Boolean,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit,
-    onMore: (() -> Unit)?,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val top = if (first) 26.dp else 6.dp
-    val bottom = if (last) 26.dp else 6.dp
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
-        color = if (selected) scheme.primaryContainer else scheme.surfaceContainerLow,
-        contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(rememberMorphShape(selected, MaterialShapePresets.Cookie, turn = 0.2f))
-                        .background(if (selected) scheme.primary else scheme.surfaceContainerHigh),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AppIcon(
-                        if (selected) AppIcons.Check else icon,
-                        tint = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (pinned) {
-                            AppIcon(AppIcons.Pin, modifier = Modifier.size(14.dp), tint = scheme.primary)
-                        }
-                    }
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                    )
-                }
-                if (onMore != null) {
-                    IconButton(onClick = onMore) {
-                        AppIcon(AppIcons.More, contentDescription = tr("Действия", "Actions"), modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
-            if (subscription != null) {
-                val now = remember(subscription.lastFetched) { currentTimeMillis() }
-                SubscriptionUsage(subscription, now, Modifier.padding(top = 10.dp, end = 8.dp))
-            }
-        }
-    }
-}

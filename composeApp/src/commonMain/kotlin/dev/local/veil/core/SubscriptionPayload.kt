@@ -67,10 +67,17 @@ object SubscriptionPayload {
         }
     }
 
+    /**
+     * Marks transport-level failures (timeouts, unreachable hosts, dropped packets)
+     * where retrying the exact same host with a different User-Agent only doubles wait time.
+     */
+    class SubscriptionTransportException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
     suspend fun <T> fetchWithHappFallback(
         bodyOf: (T) -> String,
         preferred: suspend () -> Result<T>,
         fallback: suspend () -> Result<T>,
+        shouldFallbackOnError: (Throwable) -> Boolean = { it !is SubscriptionTransportException },
     ): Result<T> {
         val happ = preferred()
         val value = happ.getOrNull()
@@ -79,6 +86,11 @@ object SubscriptionPayload {
             if (parsed is Body.Ok && parsed.format.isFullConfig && parsed.nodes.isNotEmpty()) {
                 return happ
             }
+            return fallback()
+        }
+        val error = happ.exceptionOrNull()
+        if (error != null && !shouldFallbackOnError(error)) {
+            return happ
         }
         return fallback()
     }

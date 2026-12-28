@@ -225,6 +225,18 @@ class SubscriptionConfigArrayTest {
                 fallback = { Result.success(linksFallback) },
             )
             assertEquals(linksFallback, afterError.getOrNull())
+
+            var transportFallbackCalled = false
+            val afterTransportError = SubscriptionPayload.fetchWithHappFallback(
+                bodyOf = { it },
+                preferred = { Result.failure(SubscriptionPayload.SubscriptionTransportException("timeout")) },
+                fallback = {
+                    transportFallbackCalled = true
+                    Result.success(linksFallback)
+                },
+            )
+            assertTrue(afterTransportError.isFailure)
+            assertEquals(false, transportFallbackCalled)
         }
     }
 }

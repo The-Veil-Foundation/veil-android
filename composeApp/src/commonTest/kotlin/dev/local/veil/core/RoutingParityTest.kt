@@ -172,41 +172,36 @@ class RoutingParityTest {
     }
 
     @Test
-    fun legacyBypassRuMigratesToTheRussiaList() {
+    fun legacyBypassRuMigratesToBypassRussiaPreset() {
         val migrated = AppSettings(bypassRu = true).migrated()
-        assertEquals(RoutingPreset.BYPASS_LAN, migrated.routingPreset)
-        assertEquals(listOf(RU_INSIDE_LIST), migrated.communityLists)
+        assertEquals(RoutingPreset.BYPASS_RU, migrated.routingPreset)
         assertFalse(migrated.bypassRu)
     }
 
     @Test
-    fun hiddenCountryPresetsMigrateToBypassLan() {
-        val ru = AppSettings(settingsVersion = 2, routingPreset = RoutingPreset.BYPASS_RU).migrated()
-        assertEquals(RoutingPreset.BYPASS_LAN, ru.routingPreset)
-        assertEquals(listOf(RU_INSIDE_LIST), ru.communityLists)
-        assertEquals(RuleTarget.Direct, ru.communityListTarget)
-
-        val kept = AppSettings(
-            settingsVersion = 2,
-            routingPreset = RoutingPreset.BYPASS_RU,
-            communityLists = listOf(RU_INSIDE_LIST),
-            communityListTarget = RuleTarget.Proxy,
-        ).migrated()
-        assertEquals(listOf(RU_INSIDE_LIST), kept.communityLists)
-        assertEquals(RuleTarget.Proxy, kept.communityListTarget)
-
-        val cn = AppSettings(settingsVersion = 2, routingPreset = RoutingPreset.BYPASS_CHINA).migrated()
-        assertEquals(RoutingPreset.BYPASS_LAN, cn.routingPreset)
-        assertTrue(cn.communityLists.isEmpty())
-
-        assertEquals(cn, cn.migrated())
-        assertTrue(RoutingPreset.selectable.none { it == RoutingPreset.BYPASS_RU || it == RoutingPreset.BYPASS_CHINA })
+    fun allMacOsPresetsAreSelectableAndPreservedAcrossMigration() {
+        assertEquals(
+            listOf(
+                RoutingPreset.GLOBAL,
+                RoutingPreset.BYPASS_LAN,
+                RoutingPreset.BYPASS_CHINA,
+                RoutingPreset.BYPASS_RU,
+                RoutingPreset.CUSTOM,
+            ),
+            RoutingPreset.selectable,
+        )
+        for (preset in RoutingPreset.entries) {
+            val migrated = AppSettings(settingsVersion = 3, routingPreset = preset).migrated()
+            assertEquals(preset, migrated.routingPreset)
+        }
     }
 
     @Test
     fun geoAssetsAreNeededOnlyForGeoFeatures() {
         assertFalse(AppSettings().needsGeoAssets)
         assertTrue(AppSettings(blockAds = true).needsGeoAssets)
+        assertTrue(AppSettings(routingPreset = RoutingPreset.BYPASS_RU).needsGeoAssets)
+        assertTrue(AppSettings(routingPreset = RoutingPreset.BYPASS_CHINA).needsGeoAssets)
         assertTrue(
             AppSettings(customRules = listOf(RoutingRule(name = "cn", domains = listOf("geosite:cn")))).needsGeoAssets,
         )
@@ -216,20 +211,78 @@ class RoutingParityTest {
     }
 
     @Test
-    fun onlyRussiaInsideListRemains() {
-        assertEquals(listOf("ru-inside"), CommunityCatalog.all.map { it.id })
+    fun communityCatalogMatchesMacOsWithRussiaInsideFirst() {
+        val ids = CommunityCatalog.all.map { it.id }
+        assertEquals("ru-inside", ids.first())
+        assertEquals(13, ids.size)
+        assertTrue(listOf("ru-inside", "ru-outside", "ua-inside", "youtube", "telegram", "discord", "meta", "twitter", "tiktok", "google-ai", "cloudflare", "geoblock", "block").all { it in ids })
     }
 
     @Test
-    fun legacyCommunityTargetMigratesToDirectOnce() {
-        val migrated = AppSettings(communityListTarget = RuleTarget.Proxy).migrated()
-        assertEquals(RuleTarget.Direct, migrated.communityListTarget)
-        assertEquals(2, migrated.settingsVersion)
+    fun defaultCommunityTargetMatchesMacOsProxyAndPreservesStoredTarget() {
+        assertEquals(RuleTarget.Proxy, AppSettings().communityListTarget)
+        val direct = AppSettings(communityListTarget = RuleTarget.Direct).migrated()
+        assertEquals(RuleTarget.Direct, direct.communityListTarget)
+        assertEquals(3, direct.settingsVersion)
+    }
 
-        assertEquals(
-            RuleTarget.Proxy,
-            migrated.copy(communityListTarget = RuleTarget.Proxy).migrated().communityListTarget,
+    @Test
+    fun quickRulePresetsToggleCleanly() {
+        var rules = emptyList<RoutingRule>()
+        for (preset in QuickRulePreset.all) {
+            assertFalse(preset.isActive(rules), "${preset.id} should start inactive")
+            rules = preset.toggle(rules)
+            assertTrue(preset.isActive(rules), "${preset.id} should activate")
+        }
+        for (preset in QuickRulePreset.all) {
+            rules = preset.toggle(rules)
+            assertFalse(preset.isActive(rules), "${preset.id} should deactivate")
+        }
+        assertTrue(rules.isEmpty())
+    }
+
+    @Test
+    fun automaticGroupQueryFiltersByCountryTagProtocolSourceNameAndHidden() {
+        val nl = node.copy(id = "nl", name = "🇳🇱 Amsterdam VLESS", proto = ProxyProtocol.VLESS, source = "sub-a")
+        val de = node.copy(id = "de", name = "🇩🇪 Frankfurt Trojan", proto = ProxyProtocol.TROJAN, source = "sub-a")
+        val hidden = node.copy(id = "hid", name = "🇳🇱 Hidden", proto = ProxyProtocol.VLESS, source = "sub-a")
+        val otherSub = node.copy(id = "us", name = "🇺🇸 New York", proto = ProxyProtocol.VLESS, source = "sub-b")
+        val servers = listOf(nl, de, hidden, otherSub)
+        val annotations = mapOf(
+            "nl" to NodeAnnotation(tags = listOf("fast", "streaming")),
+            "hid" to NodeAnnotation(hidden = true, tags = listOf("fast")),
         )
+
+        val group = ServerGroup(
+            name = "NL Fast",
+            kind = GroupKind.URLTEST,
+            query = GroupQuery(
+                sourceIds = listOf("sub-a"),
+                countries = listOf("NL"),
+                tags = listOf("FAST"),
+                protocols = listOf(ProxyProtocol.VLESS),
+                nameContains = "amsterdam",
+                excludeHidden = true,
+            ),
+        )
+        assertEquals(listOf("nl"), group.members(servers, annotations).map { it.id })
+
+        val includeHidden = group.copy(query = GroupQuery(countries = listOf("NL"), excludeHidden = false))
+        assertEquals(listOf("nl", "hid"), includeHidden.members(servers, annotations).map { it.id })
+    }
+
+    @Test
+    fun dnsFakeIpAndIpv4OnlyPropagateToTunnelOptionsAndProfile() {
+        val settings = AppSettings(
+            ipv6 = true,
+            fakeDns = false,
+            dnsSettings = DnsSettings(enabled = true, strategy = "ipv4_only", fakeIpEnabled = true),
+        )
+        val options = settings.toTunnelOptions()
+        assertTrue(options.fakeDns)
+        assertFalse(options.ipv6)
+        val profile = testProfile.build(node, options)
+        assertEquals("UseIPv4", profile.getValue("dns").jsonObject.getValue("queryStrategy").jsonPrimitive.content)
     }
 
     @Test

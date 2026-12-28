@@ -15,7 +15,6 @@ enum class TargetKind { PROXY, DIRECT, BLOCK, SERVER, GROUP }
 @Serializable
 data class RuleTarget(
     val kind: TargetKind = TargetKind.PROXY,
-
     val id: String? = null,
 ) {
     val title: String
@@ -53,7 +52,13 @@ data class RuleTarget(
 @Serializable
 enum class RuleDirection { DESTINATION, SOURCE }
 
-fun communityRoutingRules(id: String, name: String, target: RuleTarget, domains: List<String>, ips: List<String>): List<RoutingRule> = buildList {
+fun communityRoutingRules(
+    id: String,
+    name: String,
+    target: RuleTarget,
+    domains: List<String>,
+    ips: List<String>,
+): List<RoutingRule> = buildList {
     if (domains.isNotEmpty()) add(RoutingRule(id = "$id:domains", name = name, target = target, domains = domains))
     if (ips.isNotEmpty()) add(RoutingRule(id = "$id:ips", name = name, target = target, ips = ips))
 }
@@ -117,28 +122,40 @@ data class RoutingRule(
         require(port.isBlank() || portRange != null) {
             tr("veil-core: недопустимый порт в правиле «$name»", "veil-core: invalid port in rule “$name”")
         }
+        val normalizedDomains = domains.mapNotNull { raw ->
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) null
+            else if (':' in trimmed) trimmed
+            else "domain:$trimmed"
+        }
+        val normalizedIps = ips.map { it.trim() }.filter { it.isNotEmpty() }
+        val normalizedProcs = processNames.map { it.trim() }.filter { it.isNotEmpty() }
+        val normalizedProtocols = protocols.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        val normalizedNetwork = network.trim().lowercase()
+        if (normalizedDomains.isEmpty() && normalizedIps.isEmpty() && normalizedProcs.isEmpty() &&
+            normalizedProtocols.isEmpty() && portRange == null && normalizedNetwork.isEmpty()
+        ) return null
         return buildJsonObject {
             put("type", "field")
             put(if (balancer) "balancerTag" else "outboundTag", tag)
-            if (processNames.isNotEmpty()) putJsonArray("processName") { processNames.forEach { add(it) } }
-            if (protocols.isNotEmpty()) putJsonArray("protocol") { protocols.forEach { add(it) } }
-            if (domains.isNotEmpty()) {
-                putJsonArray("domain") { domains.forEach { add(it) } }
+            if (normalizedProcs.isNotEmpty()) putJsonArray("processName") { normalizedProcs.forEach { add(it) } }
+            if (normalizedProtocols.isNotEmpty()) putJsonArray("protocol") { normalizedProtocols.forEach { add(it) } }
+            if (normalizedDomains.isNotEmpty()) {
+                putJsonArray("domain") { normalizedDomains.forEach { add(it) } }
             }
-            if (ips.isNotEmpty()) {
+            if (normalizedIps.isNotEmpty()) {
                 putJsonArray(if (direction == RuleDirection.SOURCE) "source" else "ip") {
-                    ips.forEach { add(it) }
+                    normalizedIps.forEach { add(it) }
                 }
             }
             if (portRange != null) {
                 put(if (direction == RuleDirection.SOURCE) "sourcePort" else "port", portRange)
             }
-            if (network.isNotBlank()) put("network", network)
+            if (normalizedNetwork.isNotEmpty()) put("network", normalizedNetwork)
         }
     }
 
     companion object {
-
         fun needsProfile(rules: List<RoutingRule>): Boolean =
             rules.any { it.enabled && it.target.needsProfile }
     }
@@ -213,7 +230,6 @@ enum class RoutingPreset {
                 id = "preset:ru-sites",
                 name = "RU gov & category direct",
                 target = RuleTarget.Direct,
-
                 domains = listOf(
                     "geosite:category-gov-ru",
                     "geosite:category-ru",
@@ -227,8 +243,7 @@ enum class RoutingPreset {
     }
 
     companion object {
-
-        val selectable = listOf(GLOBAL, BYPASS_LAN, CUSTOM)
+        val selectable: List<RoutingPreset> = entries.toList()
 
         val PRIVATE_CIDRS = listOf(
             "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
@@ -247,10 +262,10 @@ enum class GeoAssetSource {
 
     val title: String
         get() = when (this) {
-            LOYALSOILDIER -> "Loyalsoldier"
+            LOYALSOILDIER -> "Loyalsoldier (global + CN)"
             RUNETFREEDOM -> "runetfreedom (RU)"
-            V2FLY -> "v2fly"
-            CUSTOM -> "Custom"
+            V2FLY -> "v2fly (official)"
+            CUSTOM -> "Custom URLs"
         }
 
     fun geoipUrl(custom: String = ""): String = when (this) {
@@ -304,26 +319,45 @@ data class ServerGroup(
     val source: String? = null,
     val sourceName: String? = null,
 ) {
+    val isAutomatic: Boolean get() = query != null
 
-    fun members(servers: List<ProxyConfig>): List<ProxyConfig> {
+    fun members(
+        servers: List<ProxyConfig>,
+        annotations: Map<String, NodeAnnotation> = emptyMap(),
+    ): List<ProxyConfig> {
         val byId = servers.associateBy { it.id }
-        val picked = memberIds.mapNotNull { byId[it] }
-        if (query == null) return picked
-        return servers.filter { server -> matches(server) }
+        if (query == null) return memberIds.mapNotNull { byId[it] }
+        return servers.filter { server -> matches(server, annotations[server.id]) }
     }
 
-    private fun matches(server: ProxyConfig): Boolean {
+    private fun matches(server: ProxyConfig, annotation: NodeAnnotation?): Boolean {
         val q = query ?: return true
+        val ann = annotation ?: NodeAnnotation()
+        if (q.excludeHidden && ann.hidden) return false
         if (q.sourceIds.isNotEmpty() && server.source !in q.sourceIds) return false
         if (q.protocols.isNotEmpty() && server.proto !in q.protocols) return false
-        if (q.nameContains.isNotBlank() &&
-            !server.name.contains(q.nameContains, ignoreCase = true)
-        ) return false
+        if (q.tags.isNotEmpty()) {
+            val wanted = q.tags.map { it.lowercase() }.toSet()
+            val held = ann.tags.map { it.lowercase() }.toSet()
+            if (held.none { it in wanted }) return false
+        }
+        val displayName = ann.nameOverride.ifBlank { server.name }
+        if (q.countries.isNotEmpty()) {
+            val code = NodeFacets.country(displayName, server.proto) ?: return false
+            if (q.countries.none { it.equals(code, ignoreCase = true) }) return false
+        }
+        val fragment = q.nameContains.trim()
+        if (fragment.isNotEmpty() && !displayName.contains(fragment, ignoreCase = true)) {
+            return false
+        }
         return true
     }
 
-    fun representative(servers: List<ProxyConfig>): ProxyConfig? {
-        val members = members(servers)
+    fun representative(
+        servers: List<ProxyConfig>,
+        annotations: Map<String, NodeAnnotation> = emptyMap(),
+    ): ProxyConfig? {
+        val members = members(servers, annotations)
         val chosen = members.firstOrNull { it.id == selectedId } ?: members.firstOrNull() ?: return null
         return chosen.copy(id = id, name = name, balanced = members.size)
     }
@@ -331,7 +365,6 @@ data class ServerGroup(
 
 @Serializable
 data class NodeAnnotation(
-
     val nameOverride: String = "",
     val note: String = "",
     val tags: List<String> = emptyList(),

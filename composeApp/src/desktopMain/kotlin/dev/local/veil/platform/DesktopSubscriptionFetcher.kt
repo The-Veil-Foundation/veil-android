@@ -47,24 +47,38 @@ class DesktopSubscriptionFetcher : SubscriptionFetcher {
             }
         }
 
-    override suspend fun fetch(url: String, userAgent: String?, hwid: String?): Result<SubscriptionFetch> = withContext(Dispatchers.IO) {
+    override suspend fun fetch(
+        url: String,
+        userAgent: String?,
+        hwid: String?,
+        background: Boolean,
+    ): Result<SubscriptionFetch> = withContext(Dispatchers.IO) {
         val explicit = userAgent?.trim()?.takeIf { it.isNotEmpty() }
         val stored = runCatching { uaFile.readText() }.getOrNull()?.trim()?.takeUnless {
             it.isEmpty() || it in dev.local.veil.core.LEGACY_DEFAULT_USER_AGENTS
         }
         val agent = explicit ?: stored ?: SubscriptionPayload.HAPP_USER_AGENT
+        val connectTimeoutMs = if (background) 6_000 else 12_000
+        val readTimeoutMs = if (background) 10_000 else 20_000
         if (agent == SubscriptionPayload.HAPP_USER_AGENT) {
             SubscriptionPayload.fetchWithHappFallback(
                 bodyOf = { it.body },
-                preferred = { fetchOnce(url, agent, hwid) },
-                fallback = { fetchOnce(url, dev.local.veil.AppVersion.USER_AGENT, hwid) },
+                preferred = { fetchOnce(url, agent, hwid, connectTimeoutMs, readTimeoutMs) },
+                fallback = { fetchOnce(url, dev.local.veil.AppVersion.USER_AGENT, hwid, connectTimeoutMs, readTimeoutMs) },
+                shouldFallbackOnError = { it !is java.io.IOException && it !is SubscriptionPayload.SubscriptionTransportException },
             )
         } else {
-            fetchOnce(url, agent, hwid)
+            fetchOnce(url, agent, hwid, connectTimeoutMs, readTimeoutMs)
         }
     }
 
-    private fun fetchOnce(url: String, agent: String, hwid: String?): Result<SubscriptionFetch> =
+    private fun fetchOnce(
+        url: String,
+        agent: String,
+        hwid: String?,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+    ): Result<SubscriptionFetch> =
         runCatching {
             val headers = SubscriptionPayload.requestHeaders(
                 userAgent = agent,
@@ -74,8 +88,8 @@ class DesktopSubscriptionFetcher : SubscriptionFetcher {
                 osVersion = System.getProperty("os.version") ?: "",
             )
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20_000
-                readTimeout = 60_000
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
                 instanceFollowRedirects = true
                 headers.forEach { (key, value) -> setRequestProperty(key, value) }
             }

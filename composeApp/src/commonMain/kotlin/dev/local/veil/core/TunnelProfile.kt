@@ -24,6 +24,7 @@ internal class TunnelProfile(private val resolve: (ProxyConfig) -> JsonObject) {
             rules = options.rules,
             servers = options.servers,
             groups = options.groups,
+            annotations = options.annotations,
         )
 
         val urltestGroups = graph.groups.filter { (group, members) ->
@@ -136,7 +137,8 @@ internal class TunnelProfile(private val resolve: (ProxyConfig) -> JsonObject) {
                     } else {
                         putJsonArray("servers") { options.dnsServers.forEach { add(it) } }
                     }
-                    put("queryStrategy", if (options.ipv6) "UseIP" else "UseIPv4")
+                    val ipv4Only = !options.ipv6 || dnsSettings?.strategy == "ipv4_only"
+                    put("queryStrategy", if (ipv4Only) "UseIPv4" else "UseIP")
                 }
                 put("dns", if (options.geoAvailable) dnsObject else withoutGeoDns(dnsObject))
             }

@@ -1,6 +1,7 @@
 package dev.local.veil.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,6 +41,13 @@ internal fun rememberNoUpwardPullNestedScroll(): NestedScrollConnection = rememb
 internal val LocalReduceMotion = staticCompositionLocalOf { false }
 
 internal object VeilMotion {
+    /** Material 3 Emphasized Decelerate (entries, fade-through, shared axis). */
+    val emphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+    /** Material 3 Emphasized Accelerate (exits). */
+    val emphasizedAccelerate = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
+    /** Material 3 Standard curve. */
+    val standard = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+
     val fastSpatial = spring<Float>(dampingRatio = 0.9f, stiffness = 1400f)
     val defaultSpatial = spring<Float>(dampingRatio = 0.9f, stiffness = 700f)
     val slowSpatial = spring<Float>(dampingRatio = 0.9f, stiffness = 300f)
