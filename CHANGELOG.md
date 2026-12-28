@@ -5,6 +5,12 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.5.6] — 2026-12-29
+
+### Added
+
+- **Privacy-preserving update check pings**: ported `UpdatePingTracker` from macOS so non-F-Droid builds send anonymous UTC calendar period flags (`X-Veil-Ping: d,w,m`) only to the `veil-updates.faustyu.xyz` update proxy — enabling aggregate DAU/WAU/MAU counters with zero device IDs or IP tracking. Completely disabled on `-Pfdroid` builds (`SELF_UPDATE_ENABLED = false`).
+
 ## [0.5.5] — 2026-12-28
 
 ### Added

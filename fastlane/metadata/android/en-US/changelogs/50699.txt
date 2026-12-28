@@ -1,0 +1,1 @@
+- Added privacy-preserving UTC period flags (`X-Veil-Ping: d,w,m`) on update proxy checks (macOS parity, zero device IDs; completely disabled on F-Droid builds)
