@@ -5,6 +5,12 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.5.7] — 2026-12-30
+
+### Changed
+
+- Updated bundled `veil-core` to **v0.2.9** (Yggdrasil outbound and `yggdrasil-proto`/`petrified` dependencies removed, refreshed `THIRD_PARTY_LICENSES.txt`).
+
 ## [0.5.6] — 2026-12-29
 
 ### Added

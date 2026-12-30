@@ -1,0 +1,1 @@
+- Обновлён `veil-core` до v0.2.9: полностью удалена поддержка Yggdrasil и зависимости `yggdrasil-proto`/`petrified`
