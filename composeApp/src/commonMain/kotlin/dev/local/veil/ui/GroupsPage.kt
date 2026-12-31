@@ -1,7 +1,6 @@
 package dev.local.veil.ui
 
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,8 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
@@ -37,6 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,12 +49,18 @@ import dev.local.veil.core.GroupKind
 import dev.local.veil.core.GroupQuery
 import dev.local.veil.core.NodeFacets
 import dev.local.veil.core.ProxyConfig
-import dev.local.veil.core.ProxyProtocol
 import dev.local.veil.core.ServerGroup
+
+private fun formatMemberPreview(names: List<String>, limit: Int): String {
+    if (names.isEmpty()) return ""
+    val shown = names.take(limit).joinToString(", ")
+    val remaining = names.size - limit
+    return if (remaining > 0) "$shown +$remaining" else shown
+}
 
 /**
  * Server groups editor matching macOS `ServerGroupsEditor.swift`:
- * manual & automatic (GroupQuery) membership, "Fastest of everything" one-tap group,
+ * manual & automatic (GroupQuery) membership, "Fastest" one-tap group,
  * live match preview, and active member picker for Manual selector groups.
  */
 @Composable
@@ -62,6 +71,7 @@ internal fun GroupsPane(
     val settings = state.settings
     var editing by remember { mutableStateOf<ServerGroup?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var deletingGroup by remember { mutableStateOf<ServerGroup?>(null) }
 
     fun addFastestOfEverything() {
         val group = ServerGroup(
@@ -88,15 +98,15 @@ internal fun GroupsPane(
                 ) {
                     AccentIcon(AppIcons.Structure, Accent.SECONDARY, size = 56.dp)
                     Text(
-                        tr("Групп пока нет.", "No groups yet."),
+                        tr("Групп пока нет", "No groups yet"),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
                     )
                     Text(
                         tr(
-                            "Группа работает как один сервер: выберите участника вручную или отдайте выбор самому быстрому.",
-                            "A group behaves like one server: pick a member by hand, or let the fastest one win.",
+                            "Объедините серверы в одну группу: выбирайте нужный вручную или автоматически по пингу.",
+                            "Combine servers into one group: pick a member manually or switch to the fastest automatically.",
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -117,7 +127,7 @@ internal fun GroupsPane(
                     ) {
                         AppIcon(AppIcons.Bolt, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(tr("Самый быстрый из всех", "Fastest of everything"))
+                        Text(tr("Создать «Самый быстрый»", "Create fastest group"))
                     }
                 }
             }
@@ -129,7 +139,7 @@ internal fun GroupsPane(
                     resolved = resolved,
                     state = state,
                     onEdit = { editing = group },
-                    onDelete = { state.removeGroup(group.id) },
+                    onDelete = { deletingGroup = group },
                 )
             }
 
@@ -144,7 +154,7 @@ internal fun GroupsPane(
                 ) {
                     AppIcon(AppIcons.Add, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(tr("Добавить", "Add group"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(tr("Добавить группу", "Add group"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 FilledTonalButton(
                     onClick = ::addFastestOfEverything,
@@ -153,12 +163,31 @@ internal fun GroupsPane(
                 ) {
                     AppIcon(AppIcons.Bolt, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(tr("Самый быстрый", "Fastest of all"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(tr("Создать быструю", "Create fastest"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
 
         Spacer(Modifier.height(16.dp))
+    }
+
+    deletingGroup?.let { group ->
+        AlertDialog(
+            onDismissRequest = { deletingGroup = null },
+            title = { Text(tr("Удалить группу?", "Delete group?"), fontWeight = FontWeight.SemiBold) },
+            text = { Text(group.name.ifBlank { tr("Группа", "Group") }) },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.removeGroup(group.id)
+                    deletingGroup = null
+                }) {
+                    Text(tr("Удалить", "Delete"), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingGroup = null }) { Text(tr("Отмена", "Cancel")) }
+            },
+        )
     }
 
     if (creating || editing != null) {
@@ -191,7 +220,7 @@ private fun GroupCard(
     onDelete: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    RoutingCard(modifier = Modifier.clickable(onClick = onEdit)) {
+    RoutingCard(onClick = onEdit) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -210,27 +239,46 @@ private fun GroupCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val meta = buildList {
-                    add(groupKindTitle(group.kind))
-                    add(tr("${resolved.size} серв.", "${resolved.size} servers"))
-                    if (group.isAutomatic) add(tr("Авто", "Auto"))
-                }.joinToString(" · ")
-                Text(
-                    meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (resolved.isEmpty()) scheme.error else scheme.onSurfaceVariant,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val tone = if (resolved.isEmpty()) scheme.error else scheme.onSurfaceVariant
+                    Text(
+                        groupKindTitle(group.kind),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tone,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        tr(
+                            "${resolved.size} ${ruPlural(resolved.size.toLong(), "сервер", "сервера", "серверов")}",
+                            if (resolved.size == 1) "1 server" else "${resolved.size} servers",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tone,
+                        maxLines = 1,
+                    )
+                    if (group.isAutomatic) {
+                        Text(
+                            tr("Авто", "Auto"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.primary,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
-            IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+            IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
                 AppIcon(AppIcons.Trash, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
+            AppIcon(AppIcons.ChevronRight, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
 
         if (resolved.isNotEmpty()) {
-            val preview = resolved.take(5).joinToString(" · ") { state.displayName(it) } +
-                if (resolved.size > 5) " …" else ""
             Text(
-                preview,
+                formatMemberPreview(resolved.map { state.displayName(it) }, limit = 5),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 maxLines = 2,
@@ -262,6 +310,7 @@ private fun GroupEditorDialog(
     var selectedId by remember { mutableStateOf(initial.selectedId) }
     var query by remember { mutableStateOf(initial.query ?: GroupQuery()) }
     var search by remember { mutableStateOf("") }
+    var showAllActiveMembers by remember { mutableStateOf(false) }
 
     val draft = initial.copy(
         name = name.trim(),
@@ -286,9 +335,10 @@ private fun GroupEditorDialog(
     }
 
     EditorDialog(
-        title = if (isNew) tr("Новая группа", "Add group") else tr("Группа", "Group"),
+        title = if (isNew) tr("Новая группа", "New group") else tr("Редактировать группу", "Edit group"),
         onDismiss = onDismiss,
         onDelete = if (isNew) null else onDelete,
+        saveLabel = if (isNew) tr("Создать группу", "Create group") else tr("Сохранить", "Save"),
         icon = AppIcons.Structure,
         onSave = {
             val validSelected = selectedId?.takeIf { id -> resolvedMembers.any { it.id == id } }
@@ -301,30 +351,29 @@ private fun GroupEditorDialog(
             onValueChange = { name = it },
             label = { Text(tr("Название", "Name")) },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth(),
         )
 
         ChipRow(
-            title = tr("Выбор", "Picks"),
+            title = tr("Режим", "Mode"),
             options = GroupKind.entries.map { groupKindTitle(it) to (kind == it) },
         ) { index -> kind = GroupKind.entries[index] }
 
         ChipRow(
             title = tr("Участники", "Members"),
             options = listOf(
-                tr("Вручную", "Chosen by hand") to !automatic,
-                tr("По фильтру", "Everything that matches") to automatic,
+                tr("Вручную", "Manual") to !automatic,
+                tr("Автоматически", "Automatic") to automatic,
             ),
         ) { index -> automatic = index == 1 }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
         if (automatic) {
-            // Automatic GroupQuery editor (matching macOS ServerGroupsEditor.queryRows)
             if (subscriptions.isNotEmpty()) {
                 ChipRow(
-                    title = tr("Источники", "From"),
+                    title = tr("Источники", "Sources"),
                     options = subscriptions.map { sub ->
                         sub.displayName to (sub.url in query.sourceIds)
                     },
@@ -362,7 +411,7 @@ private fun GroupEditorDialog(
             if (protocolsInUse.isNotEmpty()) {
                 ChipRow(
                     title = tr("Протокол", "Protocol"),
-                    options = protocolsInUse.map { proto -> proto.wire.uppercase() to (proto in query.protocols) },
+                    options = protocolsInUse.map { proto -> proto.displayName to (proto in query.protocols) },
                 ) { index ->
                     val proto = protocolsInUse[index]
                     val next = if (proto in query.protocols) query.protocols - proto else query.protocols + proto
@@ -377,12 +426,20 @@ private fun GroupEditorDialog(
                 label = { Text(tr("Имя содержит", "Name contains")) },
                 placeholder = { Text(tr("Любое", "Any")) },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .toggleable(
+                        value = !query.excludeHidden,
+                        role = Role.Switch,
+                        onValueChange = { query = query.copy(excludeHidden = !it) },
+                    )
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -390,15 +447,11 @@ private fun GroupEditorDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                Switch(
-                    checked = !query.excludeHidden,
-                    onCheckedChange = { query = query.copy(excludeHidden = !it) },
-                )
+                Switch(checked = !query.excludeHidden, onCheckedChange = null)
             }
 
-            // Live match count + preview
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -406,15 +459,14 @@ private fun GroupEditorDialog(
                     Text(
                         tr(
                             "Подходит серверов: ${resolvedMembers.size}",
-                            "${resolvedMembers.size} servers match right now",
+                            if (resolvedMembers.size == 1) "1 matching server" else "${resolvedMembers.size} matching servers",
                         ),
                         style = MaterialTheme.typography.labelLarge,
                         color = if (resolvedMembers.isEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     )
                     if (resolvedMembers.isNotEmpty()) {
                         Text(
-                            resolvedMembers.take(6).joinToString(" · ") { state.displayName(it) } +
-                                if (resolvedMembers.size > 6) " …" else "",
+                            formatMemberPreview(resolvedMembers.map { state.displayName(it) }, limit = 6),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -424,7 +476,6 @@ private fun GroupEditorDialog(
                 }
             }
         } else {
-            // Hand-picked members
             if (servers.isEmpty()) {
                 Text(
                     tr("Сначала добавьте сервер.", "Add a server first."),
@@ -441,9 +492,17 @@ private fun GroupEditorDialog(
                         colors = veilFieldColors(),
                         value = search,
                         onValueChange = { search = it },
-                        label = { Text(tr("Поиск серверов", "Search servers")) },
+                        placeholder = { Text(tr("Поиск серверов…", "Search servers…")) },
+                        leadingIcon = { AppIcon(AppIcons.Search, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = if (search.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { search = "" }) {
+                                    AppIcon(AppIcons.Close, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        } else null,
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(
@@ -459,39 +518,44 @@ private fun GroupEditorDialog(
                         s.address.contains(search, ignoreCase = true)
                 }
                 Column(
-                    modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .heightIn(max = 220.dp)
+                        .verticalScroll(rememberScrollState(), overscrollEffect = null),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     filtered.forEach { server ->
                         val checked = server.id in memberIds
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    memberIds = if (checked) memberIds - server.id else memberIds + server.id
-                                },
+                        val scheme = MaterialTheme.colorScheme
+                        Surface(
+                            onClick = {
+                                memberIds = if (checked) memberIds - server.id else memberIds + server.id
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (checked) scheme.primaryContainer else scheme.surfaceContainerLow,
+                            contentColor = if (checked) scheme.onPrimaryContainer else scheme.onSurface,
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = {
-                                    memberIds = if (checked) memberIds - server.id else memberIds + server.id
-                                },
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    state.displayName(server),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    server.endpoint,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                            ) {
+                                Checkbox(checked = checked, onCheckedChange = null)
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        state.displayName(server),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        server.endpoint,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (checked) scheme.onPrimaryContainer.copy(alpha = 0.8f) else scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -499,9 +563,16 @@ private fun GroupEditorDialog(
             }
         }
 
-        // Active member picker for Selector groups (matching macOS ServerGroupsEditor)
         if (kind == GroupKind.SELECTOR && resolvedMembers.isNotEmpty()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            val cap = 8
+            val shownMembers = if (showAllActiveMembers || resolvedMembers.size <= cap) {
+                resolvedMembers
+            } else {
+                val base = resolvedMembers.take(cap)
+                val active = resolvedMembers.firstOrNull { it.id == selectedId }
+                if (active != null && active !in base) base + active else base
+            }
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     tr("Активный участник", "Active member"),
@@ -512,16 +583,23 @@ private fun GroupEditorDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    ChipSmall(
-                        text = tr("Первый участник", "First member"),
+                    ExpressiveToggleChip(
                         selected = selectedId == null || resolvedMembers.none { it.id == selectedId },
                         onClick = { selectedId = null },
+                        label = tr("Первый участник", "First member"),
                     )
-                    resolvedMembers.forEach { server ->
-                        ChipSmall(
-                            text = state.displayName(server),
+                    shownMembers.forEach { server ->
+                        ExpressiveToggleChip(
                             selected = selectedId == server.id,
                             onClick = { selectedId = server.id },
+                            label = state.displayName(server),
+                        )
+                    }
+                    if (!showAllActiveMembers && resolvedMembers.size > shownMembers.size) {
+                        ExpressiveToggleChip(
+                            selected = false,
+                            onClick = { showAllActiveMembers = true },
+                            label = tr("Показать ещё (${resolvedMembers.size - shownMembers.size})", "Show more (${resolvedMembers.size - shownMembers.size})"),
                         )
                     }
                 }

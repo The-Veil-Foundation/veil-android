@@ -7,7 +7,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.material3.toShape
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.animateColorAsState
@@ -38,13 +37,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,10 +50,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -268,24 +265,34 @@ fun StatusCard(
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (connected && !LocalTvMode.current) {
                             val seconds = rememberConnectedSeconds(true, status.connectedSince, now, active)
                             AppIcon(AppIcons.Clock, tint = Color.White, modifier = Modifier.size(18.dp))
                             Text(
-                                buildString {
-                                    append(formatDuration(seconds))
-                                    status.proxyEndpoint?.let { append(" · $it") }
-                                },
+                                formatDuration(seconds),
                                 color = Color.White,
                                 style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                                 maxLines = 1,
+                            )
+                            status.proxyEndpoint?.let { endpoint ->
+                                Text(
+                                    endpoint,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else {
+                            Text(
+                                if (working || connected) current?.proto?.displayName.orEmpty() else action,
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                        } else {
-                            Text(if (working || connected) current?.proto?.wire?.uppercase().orEmpty() else action,
-                                color = Color.White, style = MaterialTheme.typography.titleMedium)
                             if (!working && !connected) AppIcon(AppIcons.ChevronRight, tint = Color.White, modifier = Modifier.size(20.dp))
                         }
                     }
@@ -329,13 +336,12 @@ private fun ConnectionSwitch(
         else MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "power turn",
     )
-    val orbitAngle = if (!reduced && (connected || busy)) {
+    val orbitAngle = if (!reduced && busy) {
         val spin = rememberInfiniteTransition(label = "power-orbit")
-        val duration = if (busy) 3200 else 24000
         val value by spin.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(duration, easing = LinearEasing)),
+            animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing)),
             label = "power-orbit-deg",
         )
         value
@@ -438,13 +444,12 @@ fun CompactStatusBar(
             else MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "compact-power-turn",
     )
-    val orbitAngle = if (!reduced && (connected || busy)) {
+    val orbitAngle = if (!reduced && busy) {
         val spin = rememberInfiniteTransition(label = "compact-orbit")
-        val duration = if (busy) 3000 else 24000
         val value by spin.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(duration, easing = LinearEasing)),
+            animationSpec = infiniteRepeatable(tween(3000, easing = LinearEasing)),
             label = "compact-orbit-deg",
         )
         value
@@ -546,19 +551,28 @@ fun CompactStatusBar(
                             },
                         ),
                 )
+                val statusTone = when {
+                    status.phase == VpnPhase.ERROR || degraded -> scheme.error
+                    connected -> scheme.primary
+                    else -> scheme.onSurfaceVariant
+                }
                 Text(
-                    phaseLabel(status, checkingServer != null) +
-                        if (status.isConnected && !LocalTvMode.current) " · " + formatDuration(seconds) else "",
-                    color = when {
-                        status.phase == VpnPhase.ERROR || degraded -> scheme.error
-                        connected -> scheme.primary
-                        else -> scheme.onSurfaceVariant
-                    },
-                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = if (connected) FontWeight.SemiBold else FontWeight.Medium,
+                    phaseLabel(status, checkingServer != null),
+                    color = statusTone,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (status.isConnected && !LocalTvMode.current) {
+                    Text(
+                        formatDuration(seconds),
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -570,25 +584,23 @@ fun PingPill(ms: Int?, measured: Boolean, pinging: Boolean) {
     val scheme = MaterialTheme.colorScheme
     if (!pinging && !measured) return
     val (bgTarget, fgTarget) = when {
-        !measured -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
+        !measured -> Color.Transparent to scheme.onSurfaceVariant
         ms == null -> scheme.errorContainer to scheme.onErrorContainer
-        ms < 120 -> scheme.primaryContainer to scheme.onPrimaryContainer
-        ms < 300 -> scheme.tertiaryContainer to scheme.onTertiaryContainer
-        else -> scheme.secondaryContainer to scheme.onSecondaryContainer
+        ms >= 300 -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+        ms < 120 -> Color.Transparent to scheme.secondary
+        else -> Color.Transparent to scheme.onSurfaceVariant
     }
 
     val bg by animateColorAsState(bgTarget, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "ping-bg")
     val fg by animateColorAsState(fgTarget, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "ping-fg")
     Surface(shape = CircleShape, color = bg, contentColor = fg) {
         Row(
-            Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             if (pinging && !measured) {
-                ExpressiveLoader(diameter = 12.dp, color = fg)
+                ExpressiveLoader(diameter = 14.dp, color = fg)
             } else {
-                AppIcon(AppIcons.Bolt, modifier = Modifier.size(12.dp))
                 val pingSlide = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
                 val pingFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
                 AnimatedContent(
@@ -601,8 +613,9 @@ fun PingPill(ms: Int?, measured: Boolean, pinging: Boolean) {
                 ) { value ->
                     Text(
                         text = value?.let { tr("$it мс", "$it ms") } ?: "—",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
                     )
                 }
             }
@@ -646,6 +659,11 @@ fun ruPlural(n: Long, one: String, few: String, many: String): String {
     }
 }
 
+fun formatServerCount(count: Int): String = tr(
+    "$count ${ruPlural(count.toLong(), "сервер", "сервера", "серверов")}",
+    if (count == 1) "1 server" else "$count servers",
+)
+
 fun formatRemaining(epochSeconds: Long, now: Long = currentTimeMillis()): String {
     val seconds = epochSeconds - now / 1000
     if (seconds <= 0) return tr("истекла", "expired")
@@ -685,9 +703,6 @@ fun formatDate(epochSeconds: Long): String {
     val year = if (month <= 2) yearBase + 1 else yearBase
     return "${day.toString().padStart(2, '0')}.${month.toString().padStart(2, '0')}.$year"
 }
-
-fun daysUntil(epochSeconds: Long, now: Long = currentTimeMillis()): Long =
-    if (epochSeconds <= 0) Long.MAX_VALUE else (epochSeconds - now / 1000) / 86400
 
 fun formatAgo(timestamp: Long, now: Long = currentTimeMillis()): String {
     if (timestamp <= 0) return tr("не обновлялась", "never updated")

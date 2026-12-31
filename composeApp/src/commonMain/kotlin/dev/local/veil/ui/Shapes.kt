@@ -1,18 +1,11 @@
 package dev.local.veil.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.progressSemantics
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -25,16 +18,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -46,51 +35,18 @@ import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.circle
 import kotlin.math.min
 
-object Md3Shapes {
-    val xs = 8.dp
-    val sm = 12.dp
-    val md = 20.dp
-    val lg = 28.dp
-    val xl = 36.dp
-
-    val card = RoundedCornerShape(lg)
-    val cardLarge = RoundedCornerShape(xl)
-    val segmentOuter = RoundedCornerShape(lg)
-    val segmentInner = RoundedCornerShape(10.dp)
-    val sheet = RoundedCornerShape(topStart = xl, topEnd = xl)
-    val dialog = RoundedCornerShape(lg)
-    val pill = RoundedCornerShape(percent = 50)
-}
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 object CachedMaterialShapes {
-    val Cookie7Sided: Shape @Composable get() = MaterialShapes.Cookie7Sided.toShape()
     val Cookie9Sided: Shape @Composable get() = MaterialShapes.Cookie9Sided.toShape()
     val Cookie12Sided: Shape @Composable get() = MaterialShapes.Cookie12Sided.toShape()
     val Clover4Leaf: Shape @Composable get() = MaterialShapes.Clover4Leaf.toShape()
-    val Clover8Leaf: Shape @Composable get() = MaterialShapes.Clover8Leaf.toShape()
-    val SoftBurst: Shape @Composable get() = MaterialShapes.SoftBurst.toShape()
-    val Sunny: Shape @Composable get() = MaterialShapes.Sunny.toShape()
-    val VerySunny: Shape @Composable get() = MaterialShapes.VerySunny.toShape()
     val Gem: Shape @Composable get() = MaterialShapes.Gem.toShape()
-    val Flower: Shape @Composable get() = MaterialShapes.Flower.toShape()
-    val Ghostish: Shape @Composable get() = MaterialShapes.Ghostish.toShape()
 }
 
 object MaterialShapePresets {
     val Circle = RoundedPolygon.circle(numVertices = 16)
-    val SoftTriangle = RoundedPolygon(3, rounding = CornerRounding(0.4f))
-    val Clover = RoundedPolygon(4, rounding = CornerRounding(0.6f))
-    val SoftPentagon = RoundedPolygon(5, rounding = CornerRounding(0.45f))
-    val Flower = RoundedPolygon(6, rounding = CornerRounding(0.45f))
-    val Sunny = RoundedPolygon(8, rounding = CornerRounding(0.35f))
     val Cookie = RoundedPolygon(9, rounding = CornerRounding(0.5f))
-    val Scallop = RoundedPolygon(12, rounding = CornerRounding(0.35f))
     val SoftSquare = RoundedPolygon(4, rounding = CornerRounding(0.5f))
-    val Burst = RoundedPolygon(12, rounding = CornerRounding(0.18f))
-    val Diamond = RoundedPolygon(4, rounding = CornerRounding(0.25f)).also {
-
-    }
 }
 
 private fun writeCubics(path: Path, cubics: List<Cubic>) {
@@ -112,7 +68,6 @@ class CubicsShape(
         val s = min(size.width, size.height) / 2f
         if (s != 0f) {
             val matrix = Matrix()
-
             matrix.resetToPivotedTransform(
                 pivotX = 0f,
                 pivotY = 0f,
@@ -128,7 +83,7 @@ class CubicsShape(
     }
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun rememberMorphShape(
     active: Boolean,
@@ -203,7 +158,7 @@ fun ExpressiveContainedLoader(
     }
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveLoader(
     modifier: Modifier = Modifier,
@@ -218,103 +173,19 @@ fun ExpressiveLoader(
 }
 
 @Composable
-internal fun PullLoadingShape(progress: () -> Float) {
-    val morph = remember { Morph(RoundedPolygon.circle().normalized(), LoadingShapes.sequence.first()) }
-    val path = remember { Path() }
-    val matrix = remember { Matrix() }
-    val color = MaterialTheme.colorScheme.onSecondaryContainer
-    Canvas(Modifier.size(36.dp)) {
-        val fraction = progress().coerceIn(0f, 1f)
-        path.reset()
-        writeCubics(path, morph.asCubics(fraction))
-        matrix.reset()
-        matrix.scale(size.width * .72f, size.height * .72f)
-        path.transform(matrix)
-        path.translate(center - path.getBounds().center)
-        rotate(-progress() * 180f) { drawPath(path, color) }
-    }
-}
-
-@Composable
 fun CookieBadge(
     modifier: Modifier = Modifier,
     diameter: Dp = 48.dp,
     color: Color = MaterialTheme.colorScheme.secondaryContainer,
-    spinning: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    if (LocalTvMode.current || LocalReduceMotion.current || !spinning) {
-        val staticCookiePath = remember { cookiePathForBadge() }
-        Box(modifier.size(diameter), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.matchParentSize()) {
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val s = min(size.width, size.height) / 2f
-                translate(left = cx, top = cy) {
-                    scale(scale = s, pivot = Offset.Zero) {
-                        drawPath(staticCookiePath, color)
-                    }
-                }
-            }
-            content()
-        }
-        return
-    }
-    val spin = rememberInfiniteTransition(label = "cookie")
-    val rotation by spin.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(12000, easing = LinearEasing)),
-        label = "cookie-rotation",
-    )
-    val cookiePath = remember { Path().also { writeCubics(it, MaterialShapePresets.Cookie.cubics) } }
-
-    Box(modifier.size(diameter), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.matchParentSize()) {
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            val s = min(size.width, size.height) / 2f
-            rotate(degrees = if (spinning) rotation else 0f, pivot = Offset(cx, cy)) {
-                translate(left = cx, top = cy) {
-                    scale(scale = s, pivot = Offset.Zero) {
-                        drawPath(cookiePath, color)
-                    }
-                }
-            }
-        }
+    Box(
+        modifier
+            .size(diameter)
+            .clip(CachedMaterialShapes.Cookie9Sided)
+            .background(color),
+        contentAlignment = Alignment.Center,
+    ) {
         content()
-    }
-}
-
-private fun cookiePathForBadge(): Path =
-    Path().also { writeCubics(it, MaterialShapePresets.Cookie.cubics) }
-
-@Composable
-fun VpnConnectSpinner(
-    modifier: Modifier = Modifier,
-    diameter: Dp = 22.dp,
-    color: Color = MaterialTheme.colorScheme.primary,
-) {
-    ExpressiveLoader(modifier = modifier, diameter = diameter, color = color)
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun StatusShape(connected: Boolean, working: Boolean, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    val color by animateColorAsState(
-        when {
-            connected -> scheme.primary
-            working -> scheme.tertiary
-            else -> scheme.outline
-        },
-        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-        label = "status-shape-color",
-    )
-    if (working) {
-        ExpressiveLoader(modifier, 18.dp, color)
-    } else {
-        val shape = rememberMorphShape(active = connected, to = MaterialShapePresets.SoftPentagon)
-        Box(modifier.size(18.dp).clip(shape).background(color))
     }
 }

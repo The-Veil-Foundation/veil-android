@@ -7,7 +7,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -62,13 +61,21 @@ internal fun BackgroundSettings(state: VeilState) {
         icon = AppIcons.Global,
         rows = buildList<@Composable () -> Unit> {
             add {
-                Box(Modifier.fillMaxWidth().height(162.dp).clip(MaterialTheme.shapes.medium)
-                    .then(if (image != null) Modifier.cover(image) else Modifier.valley(scheme.primaryContainer, scheme.primary)))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(162.dp)
+                        .then(if (image != null) Modifier.cover(image) else Modifier.valley(scheme.primaryContainer, scheme.primary)),
+                )
             }
             add {
                 SegmentChoice(
                     title = tr("Пейзаж", "Landscape"),
-                    subtitle = tr("Страна определяется по флагу или названию сервера", "Country comes from the flag or server name"),
+                    subtitle = if (settings.backgroundMode == BackgroundMode.COUNTRY) {
+                        tr("Страна определяется по флагу или названию сервера", "Country comes from the flag or server name")
+                    } else {
+                        null
+                    },
                     options = buildList {
                         add(SegmentOption(tr("По стране", "Country"), settings.backgroundMode == BackgroundMode.COUNTRY) { choose(BackgroundMode.COUNTRY) })
                         add(SegmentOption("Veil", settings.backgroundMode == BackgroundMode.VEIL) { choose(BackgroundMode.VEIL) })

@@ -2,11 +2,6 @@ package dev.local.veil.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -37,7 +32,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -58,8 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -77,7 +69,7 @@ internal fun EmptyServers(
     state: VeilState,
     onAdd: () -> Unit,
     onOpenReceive: () -> Unit,
-    onOpenSpoofer: () -> Unit = {},
+    onOpenSpoofer: (() -> Unit)? = null,
     onScanQr: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     tv: Boolean = false,
@@ -150,18 +142,6 @@ internal fun EmptyServers(
         }
     }
 
-    val reduced = LocalReduceMotion.current || tv
-    val heroOrbit = if (!reduced) {
-        val spin = rememberInfiniteTransition(label = "welcome-orbit")
-        val deg by spin.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(26000, easing = LinearEasing)),
-            label = "welcome-orbit-deg",
-        )
-        deg
-    } else 0f
-
     Box(
         modifier
             .fillMaxSize()
@@ -175,7 +155,6 @@ internal fun EmptyServers(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Expressive MD3E Welcome Hero
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -187,7 +166,6 @@ internal fun EmptyServers(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { rotationZ = heroOrbit }
                             .clip(CachedMaterialShapes.Cookie9Sided)
                             .background(scheme.primaryContainer),
                     )
@@ -195,19 +173,6 @@ internal fun EmptyServers(
                         size = if (tv) 60.dp else 72.dp,
                         background = scheme.primary,
                         foreground = scheme.onPrimary,
-                    )
-                }
-
-                Surface(
-                    shape = CircleShape,
-                    color = scheme.secondaryContainer,
-                    contentColor = scheme.onSecondaryContainer,
-                ) {
-                    Text(
-                        tr("Привет!", "Hi there!"),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                     )
                 }
 
@@ -225,8 +190,8 @@ internal fun EmptyServers(
                         )
                     } else {
                         tr(
-                            "Вставьте ссылку на подписку или импортируйте конфиг — всё готово к старту",
-                            "Paste a subscription URL or import a config to get started",
+                            "Добавьте подписку или сервер для подключения",
+                            "Add a subscription or server to connect",
                         )
                     },
                     style = MaterialTheme.typography.bodyMedium,
@@ -355,7 +320,7 @@ internal fun EmptyServers(
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 val hint = when {
                                     pairing -> tr("QR-ссылка устройства", "Device pairing link")
-                                    kind is AddInput.Kind.Subscription -> tr("Подписка · ${kind.host}", "Subscription · ${kind.host}")
+                                    kind is AddInput.Kind.Subscription -> tr("Подписка: ${kind.host}", "Subscription: ${kind.host}")
                                     kind is AddInput.Kind.Servers -> tr(
                                         "Найдено серверов: ${kind.body.nodes.size}",
                                         "Servers found: ${kind.body.nodes.size}",
@@ -402,6 +367,7 @@ internal fun EmptyServers(
                                         Spacer(Modifier.size(8.dp))
                                         Text(
                                             when {
+                                                pairing -> tr("Отправить на устройство", "Send to device")
                                                 kind is AddInput.Kind.Subscription -> tr("Добавить подписку", "Add subscription")
                                                 kind is AddInput.Kind.Servers -> tr("Добавить серверы", "Add servers")
                                                 else -> tr("Добавить", "Add")
@@ -455,19 +421,17 @@ internal fun EmptyServers(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             if (pickConfigFile != null) {
-                                WelcomeImportTile(
+                                ImportTile(
                                     icon = AppIcons.Folder,
-                                    accent = Accent.PRIMARY,
-                                    label = tr("Файл", "File"),
+                                    label = tr("Из файла", "From file"),
                                     enabled = !working,
                                     onClick = pickConfigFile,
                                     modifier = Modifier.weight(1f),
                                 )
                             }
                             if (onScanQr != null) {
-                                WelcomeImportTile(
+                                ImportTile(
                                     icon = AppIcons.Scan,
-                                    accent = Accent.SECONDARY,
                                     label = tr("Сканер QR", "Scan QR"),
                                     enabled = !working,
                                     onClick = onScanQr,
@@ -475,9 +439,8 @@ internal fun EmptyServers(
                                 )
                             }
                             if (pickQrImage != null) {
-                                WelcomeImportTile(
+                                ImportTile(
                                     icon = AppIcons.Qr,
-                                    accent = Accent.TERTIARY,
                                     label = tr("QR фото", "QR photo"),
                                     enabled = !working,
                                     onClick = pickQrImage,
@@ -517,63 +480,30 @@ internal fun EmptyServers(
                     }
                 }
 
-                // Quick Spoofer / HWID shortcut before first subscription fetch
-                Surface(
-                    onClick = onOpenSpoofer,
-                    enabled = !working,
-                    shape = CircleShape,
-                    color = scheme.surfaceContainerLow,
-                    contentColor = scheme.onSurfaceVariant,
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                if (onOpenSpoofer != null) {
+                    Surface(
+                        onClick = onOpenSpoofer,
+                        enabled = !working,
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerLow,
+                        contentColor = scheme.onSurfaceVariant,
                     ) {
-                        AppIcon(AppIcons.Incognito, tint = scheme.primary, modifier = Modifier.size(18.dp))
-                        Text(
-                            tr("Настроить Spoofer и HWID", "Configure Spoofer & HWID"),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = scheme.onSurface,
-                        )
-                        AppIcon(AppIcons.ChevronRight, modifier = Modifier.size(16.dp))
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AppIcon(AppIcons.Incognito, tint = scheme.primary, modifier = Modifier.size(18.dp))
+                            Text(
+                                tr("ID устройства и маскировка", "Device ID & spoofing"),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = scheme.onSurface,
+                            )
+                            AppIcon(AppIcons.ChevronRight, modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun WelcomeImportTile(
-    icon: ImageVector,
-    accent: Accent,
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.heightIn(min = 96.dp),
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-        ) {
-            AccentIcon(icon, accent, size = 42.dp)
-            Text(
-                label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
@@ -585,7 +515,7 @@ internal fun SearchPill(
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     autoFocus: Boolean = false,
-    resultCount: Int? = null,
+    placeholder: String = tr("Поиск серверов…", "Search servers…"),
 ) {
     val scheme = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
@@ -607,13 +537,13 @@ internal fun SearchPill(
     Surface(
         shape = CircleShape,
         color = scheme.surfaceContainer,
-        border = if (hasQuery) BorderStroke(1.dp, borderColor) else null,
+        border = BorderStroke(1.dp, borderColor),
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(
             Modifier
                 .heightIn(min = 46.dp)
-                .padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -635,7 +565,7 @@ internal fun SearchPill(
                 decorationBox = { inner ->
                     if (query.isEmpty()) {
                         Text(
-                            tr("Поиск серверов…", "Search servers…"),
+                            placeholder,
                             style = MaterialTheme.typography.bodyMedium,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
@@ -646,42 +576,20 @@ internal fun SearchPill(
                 },
             )
             AnimatedVisibility(
-                visible = hasQuery && resultCount != null,
-                enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.8f),
-                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.8f),
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = scheme.primaryContainer,
-                    contentColor = scheme.onPrimaryContainer,
-                ) {
-                    Text(
-                        (resultCount ?: 0).toString(),
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                    )
-                }
-            }
-            AnimatedVisibility(
                 visible = hasQuery,
                 enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.7f),
                 exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.7f),
             ) {
-                Surface(
+                IconButton(
                     onClick = { onQueryChange("") },
-                    shape = CircleShape,
-                    color = scheme.surfaceContainerLow,
-                    contentColor = scheme.onSurface,
-                    modifier = Modifier.size(34.dp),
+                    shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.size(38.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        AppIcon(
-                            AppIcons.Close,
-                            contentDescription = tr("Очистить", "Clear"),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
+                    AppIcon(
+                        AppIcons.Close,
+                        contentDescription = tr("Очистить", "Clear"),
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
         }

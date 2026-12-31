@@ -18,6 +18,20 @@ enum class ProxyProtocol(val wire: String) {
     @SerialName("http") HTTP("http"),
     ;
 
+    val displayName: String
+        get() = when (this) {
+            VLESS -> "VLESS"
+            VMESS -> "VMess"
+            TROJAN -> "Trojan"
+            SHADOWSOCKS -> "Shadowsocks"
+            HYSTERIA2 -> "Hysteria2"
+            TUIC -> "TUIC"
+            WIREGUARD -> "WireGuard"
+            ANYTLS -> "AnyTLS"
+            SOCKS -> "SOCKS"
+            HTTP -> "HTTP"
+        }
+
     companion object {
         fun fromWire(value: String): ProxyProtocol? = entries.firstOrNull { it.wire == value.lowercase() }
     }

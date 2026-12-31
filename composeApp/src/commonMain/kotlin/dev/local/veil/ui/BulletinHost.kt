@@ -9,8 +9,10 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
@@ -22,6 +24,8 @@ internal fun BulletinHost(
 ) {
     val hostState = remember { SnackbarHostState() }
     val dismiss by rememberUpdatedState(onDismiss)
+    var lastKind by remember { mutableStateOf(BulletinKind.INFO) }
+    if (bulletin != null) lastKind = bulletin.kind
 
     LaunchedEffect(bulletin?.id) {
         val current = bulletin ?: return@LaunchedEffect
@@ -35,12 +39,12 @@ internal fun BulletinHost(
 
     SnackbarHost(hostState = hostState, modifier = modifier.widthIn(max = 560.dp)) { data ->
         val colors = MaterialTheme.colorScheme
-        val container = when (bulletin?.kind) {
+        val container = when (lastKind) {
             BulletinKind.ERROR -> colors.errorContainer
             BulletinKind.SUCCESS -> colors.secondaryContainer
             else -> colors.surfaceContainerHigh
         }
-        val content = when (bulletin?.kind) {
+        val content = when (lastKind) {
             BulletinKind.ERROR -> colors.onErrorContainer
             BulletinKind.SUCCESS -> colors.onSecondaryContainer
             else -> colors.onSurface

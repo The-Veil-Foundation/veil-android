@@ -31,10 +31,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -189,29 +188,31 @@ actual fun QrScannerDialog(onResult: (String) -> Unit, onDismiss: () -> Unit) {
                 }
             }
 
-            ViewfinderOverlay(frame = frame, shift = frameShift, active = granted && error == null)
+            if (granted) {
+                ViewfinderOverlay(frame = frame, shift = frameShift, active = error == null)
 
-            Text(
-                error ?: tr(
-                    "Наведите на QR-код подписки или сервера",
-                    "Point at a subscription or server QR code",
-                ),
-                color = if (error == null) Color.White else Color(0xFFFFB4AB),
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .offset(y = frameShift + frame / 2 + 36.dp)
-                    .padding(horizontal = 32.dp),
-            )
+                Text(
+                    error ?: tr(
+                        "Наведите на QR-код подписки или сервера",
+                        "Point at a subscription or server QR code",
+                    ),
+                    color = if (error == null) Color.White else Color(0xFFFFB4AB),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .offset(y = frameShift + frame / 2 + 36.dp)
+                        .padding(horizontal = 32.dp),
+                )
+            }
 
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RoundControl(Icons.Rounded.Close, tr("Закрыть", "Close"), onClick = onDismiss)
+                    RoundControl(AppIcons.Close, tr("Закрыть", "Close"), onClick = onDismiss)
                     Text(
                         tr("Сканер QR", "Scan QR"),
                         color = Color.White,
@@ -239,6 +240,18 @@ actual fun QrScannerDialog(onResult: (String) -> Unit, onDismiss: () -> Unit) {
                 Spacer(Modifier.weight(1f))
 
                 if (!granted) {
+                    Text(
+                        error ?: tr(
+                            "Разрешите доступ к камере для сканирования или выберите фото с QR-кодом.",
+                            "Allow camera access to scan, or choose a photo with a QR code.",
+                        ),
+                        color = if (error == null) Color.White else Color(0xFFFFB4AB),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
+                    )
+                    Spacer(Modifier.height(24.dp))
                     PillButton(
                         text = tr("Разрешить камеру", "Allow camera"),
                         onClick = {
@@ -253,7 +266,7 @@ actual fun QrScannerDialog(onResult: (String) -> Unit, onDismiss: () -> Unit) {
                     Spacer(Modifier.height(12.dp))
                 }
                 PillButton(
-                    text = if (decodingImage) tr("Ищу QR…", "Looking for QR…") else tr("Из фото", "From photo"),
+                    text = if (decodingImage) tr("Сканирование…", "Scanning…") else tr("Выбрать фото", "Choose photo"),
                     icon = Icons.Rounded.PhotoLibrary,
                     onClick = {
                         if (decodingImage) return@PillButton
@@ -262,7 +275,7 @@ actual fun QrScannerDialog(onResult: (String) -> Unit, onDismiss: () -> Unit) {
                     },
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(if (granted) 28.dp else 48.dp))
             }
         }
     }
@@ -351,12 +364,13 @@ private fun PillButton(
 ) {
     Row(
         modifier
+            .widthIn(min = 168.dp)
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = 0.48f))
             .clickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
         if (icon != null) Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
         Text(text, color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)

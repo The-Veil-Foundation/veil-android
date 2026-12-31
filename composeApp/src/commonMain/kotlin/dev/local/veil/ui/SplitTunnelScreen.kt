@@ -24,21 +24,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -49,12 +44,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,159 +93,162 @@ fun SplitTunnelScreen(
             Spacer(Modifier.size(12.dp))
         }
 
-        item(key = "hint") {
-            val warn = settings.splitMode == SplitMode.INCLUDE && settings.splitPackages.isEmpty()
-            InfoCard(
-                icon = if (warn) AppIcons.Danger else AppIcons.Info,
-                text = when {
-                    warn -> tr("Отметьте хотя бы одно приложение — иначе в туннель нечего пускать.", "Select at least one app — otherwise nothing will go through the tunnel.")
-                    settings.splitMode == SplitMode.OFF -> tr("Весь трафик идёт через VPN. Выберите «Кроме» или «Только», чтобы отметить приложения.", "All traffic goes through the VPN. Choose “Except” or “Only” to select apps.")
-                    settings.splitMode == SplitMode.EXCLUDE -> tr("Отмеченные приложения пойдут мимо туннеля.", "Selected apps will bypass the tunnel.")
-                    else -> tr("Через туннель пойдут только отмеченные приложения. Остальные — напрямую.", "Only selected apps will go through the tunnel. The rest go direct.")
-                },
-                warning = warn,
-            )
-            Spacer(Modifier.size(12.dp))
-        }
-
-        item(key = "search") {
-            TextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                shape = RoundedCornerShape(999.dp),
-                placeholder = { Text(tr("Поиск приложения", "Search apps")) },
-                leadingIcon = { AppIcon(AppIcons.Search) },
-                trailingIcon = {
-                    AnimatedVisibility(
-                        visible = query.isNotEmpty(),
-                        enter = scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
-                        exit = scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
-                    ) {
-                        IconButton(onClick = { query = "" }, shapes = IconButtonDefaults.shapes()) {
-                            AppIcon(AppIcons.Close, contentDescription = tr("Очистить", "Clear"))
-                        }
-                    }
-                },
-                keyboardOptions = KeyboardOptions.Default,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ExpressiveToggleChip(
-                    selected = showSystem,
-                    onClick = { showSystem = !showSystem },
-                    label = tr("Системные", "System"),
+        val warn = settings.splitMode == SplitMode.INCLUDE && settings.splitPackages.isEmpty()
+        if (warn) {
+            item(key = "hint") {
+                InfoCard(
+                    icon = AppIcons.Danger,
+                    text = tr("Отметьте хотя бы одно приложение — иначе в туннель нечего пускать.", "Select at least one app — otherwise nothing will go through the tunnel."),
+                    warning = true,
                 )
-                val countSlide = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
-                val countFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-                AnimatedContent(
-                    targetState = settings.splitPackages.size,
-                    transitionSpec = {
-                        val up = targetState > initialState
-                        (slideInVertically(countSlide) { if (up) it else -it } + fadeIn(countFade)) togetherWith
-                            (slideOutVertically(countSlide) { if (up) -it else it } + fadeOut(countFade))
-                    },
-                    modifier = Modifier.weight(1f),
-                    label = "count",
-                ) { count ->
-                    Text(
-                        text = tr("Выбрано: $count", "Selected: $count"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                AnimatedVisibility(
-                    visible = settings.splitPackages.isNotEmpty(),
-                    enter = scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
-                    exit = scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
-                ) {
-                    TextButton(onClick = state::clearSplitPackages) { Text(tr("Сбросить", "Reset")) }
-                }
+                Spacer(Modifier.size(12.dp))
             }
         }
 
-        if (state.appsLoading) {
-            item(key = "loading") {
-                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    ExpressiveLoader(diameter = 48.dp)
-                }
-            }
-        } else if (filtered.isEmpty()) {
-            item(key = "empty") {
+        if (!enabled) {
+            item(key = "off-note") {
                 Text(
-                    text = if (state.apps.isEmpty()) tr("Список приложений недоступен", "App list unavailable") else tr("Ничего не найдено", "Nothing found"),
+                    text = tr(
+                        "Выберите «Кроме» или «Только», чтобы настроить список приложений.",
+                        "Choose Except or Only to pick specific apps.",
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(32.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
                 )
             }
         } else {
-            val last = filtered.lastIndex
-            items(filtered.size, key = { filtered[it].packageName }) { index ->
-                val app = filtered[index]
-                val checked = app.packageName in settings.splitPackages
-                val color by animateColorAsState(
-                    if (checked && enabled) MaterialTheme.colorScheme.secondaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerLow,
-                    label = "app-bg",
+            item(key = "search") {
+                SearchPill(
+                    query = query,
+                    onQueryChange = { query = it },
+                    placeholder = tr("Поиск приложений…", "Search apps…"),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-
-                val popped = checked && enabled
-                val cornerSpec = spring<androidx.compose.ui.unit.Dp>(dampingRatio = 0.6f, stiffness = 420f)
-                val top by animateDpAsState(
-                    if (popped) 28.dp else if (index == 0) 24.dp else 6.dp, cornerSpec, label = "top",
-                )
-                val bottom by animateDpAsState(
-                    if (popped) 28.dp else if (index == last) 24.dp else 6.dp, cornerSpec, label = "bottom",
-                )
-                val source = remember { MutableInteractionSource() }
-                val scale = pressScale(source, 0.97f)
-                Surface(
-                    onClick = { state.toggleSplitPackage(app.packageName) },
-                    enabled = enabled,
-                    interactionSource = source,
-                    shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
-                    color = color,
-                    modifier = Modifier
+                Row(
+                    Modifier
                         .fillMaxWidth()
-                        .animateItem()
-                        .graphicsLayer { scaleX = scale; scaleY = scale }
-                        .alpha(if (enabled) 1f else 0.5f),
+                        .heightIn(min = 48.dp)
+                        .padding(top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    ExpressiveToggleChip(
+                        selected = showSystem,
+                        onClick = { showSystem = !showSystem },
+                        label = tr("Системные", "System"),
+                    )
+                    val countSlide = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+                    val countFade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                    AnimatedContent(
+                        targetState = settings.splitPackages.size,
+                        transitionSpec = {
+                            val up = targetState > initialState
+                            (slideInVertically(countSlide) { if (up) it else -it } + fadeIn(countFade)) togetherWith
+                                (slideOutVertically(countSlide) { if (up) -it else it } + fadeOut(countFade))
+                        },
+                        modifier = Modifier.weight(1f),
+                        label = "count",
+                    ) { count ->
+                        Text(
+                            text = tr("Выбрано: $count", "Selected: $count"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = settings.splitPackages.isNotEmpty(),
+                        enter = scaleIn(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                        exit = scaleOut(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
                     ) {
-                        AppIcon(state, app.packageName, app.label, popped)
-                        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                            Text(
-                                text = app.label,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = if (app.isSystem) tr("${app.packageName} · системное", "${app.packageName} · system") else app.packageName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        TextButton(onClick = state::clearSplitPackages) { Text(tr("Сбросить", "Reset")) }
+                    }
+                }
+            }
+
+            if (state.appsLoading) {
+                item(key = "loading") {
+                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        ExpressiveLoader(diameter = 48.dp)
+                    }
+                }
+            } else if (filtered.isEmpty()) {
+                item(key = "empty") {
+                    Text(
+                        text = if (state.apps.isEmpty()) tr("Список приложений недоступен", "App list unavailable") else tr("Ничего не найдено", "Nothing found"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(32.dp),
+                    )
+                }
+            } else {
+                val last = filtered.lastIndex
+                items(filtered.size, key = { filtered[it].packageName }) { index ->
+                    val app = filtered[index]
+                    val checked = app.packageName in settings.splitPackages
+                    val color by animateColorAsState(
+                        if (checked) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerLow,
+                        label = "app-bg",
+                    )
+
+                    val cornerSpec = spring<androidx.compose.ui.unit.Dp>(dampingRatio = 0.6f, stiffness = 420f)
+                    val top by animateDpAsState(
+                        if (checked) 28.dp else if (index == 0) 24.dp else 6.dp, cornerSpec, label = "top",
+                    )
+                    val bottom by animateDpAsState(
+                        if (checked) 28.dp else if (index == last) 24.dp else 6.dp, cornerSpec, label = "bottom",
+                    )
+                    val source = remember { MutableInteractionSource() }
+                    val scale = pressScale(source, 0.97f)
+                    Surface(
+                        onClick = { state.toggleSplitPackage(app.packageName) },
+                        interactionSource = source,
+                        shape = RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom),
+                        color = color,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem()
+                            .graphicsLayer { scaleX = scale; scaleY = scale },
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AppIcon(state, app.packageName, app.label, checked)
+                            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                                Text(
+                                    text = app.label,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = app.packageName,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (app.isSystem) {
+                                        Text(
+                                            text = tr("Системное", "System"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                            CheckBadge(checked = checked, enabled = true)
                         }
-                        CheckBadge(checked = checked, enabled = enabled)
                     }
                 }
             }

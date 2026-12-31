@@ -7,12 +7,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -75,14 +78,14 @@ internal fun NodeEditorDialog(
         checking = false
         return when (outcome) {
             VeilState.NodeCheck.Ok -> {
-                message = tr("Ядро приняло эту конфигурацию.", "The core accepted this configuration."); bad = false; node
+                message = tr("Конфигурация корректна.", "Configuration is valid."); bad = false; node
             }
             is VeilState.NodeCheck.Failed -> {
                 message = outcome.message; bad = true; null
             }
 
             VeilState.NodeCheck.Unavailable -> {
-                message = tr("Ядра нет, поэтому конфигурация не проверена.", "The core is not available, so this was not checked."); bad = false; node
+                message = tr("Проверка недоступна.", "Validation unavailable."); bad = false; node
             }
         }
     }
@@ -94,13 +97,29 @@ internal fun NodeEditorDialog(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
         ) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    state.displayName(server),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        state.displayName(server),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        modifier = Modifier.tvFocusRing(CircleShape),
+                        onClick = {
+                            clipboard.setText(AnnotatedString(text))
+                            state.showBulletin(tr("Скопировано", "Copied"), BulletinKind.SUCCESS)
+                        },
+                    ) {
+                        AppIcon(AppIcons.Copy, contentDescription = tr("Копировать", "Copy"), modifier = Modifier.size(20.dp))
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     kinds.forEach { option ->
                         ExpressiveToggleChip(
@@ -120,14 +139,11 @@ internal fun NodeEditorDialog(
                         colors = veilFieldColors(),
                         value = text,
                         onValueChange = { text = it },
-                        readOnly = !editable,
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         shape = RoundedCornerShape(16.dp),
-
                         modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(min = 120.dp, max = 360.dp),
                     )
                 } else {
-
                     val textScroll = rememberScrollState()
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -156,35 +172,47 @@ internal fun NodeEditorDialog(
                 }
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(modifier = Modifier.tvFocusRing(CircleShape), onClick = {
-                        clipboard.setText(AnnotatedString(text))
-
-                        message = tr("Скопировано", "Copied"); bad = false
-                    }) { Text(tr("Копировать", "Copy")) }
                     if (!editable) {
-                        TextButton(modifier = Modifier.tvFocusRing(CircleShape), onClick = {
-                            state.duplicateToManual(server)
-                            onDismiss()
-                        }) { Text(tr("Дублировать", "Duplicate")) }
+                        TextButton(
+                            modifier = Modifier.tvFocusRing(CircleShape),
+                            onClick = {
+                                state.duplicateToManual(server)
+                                onDismiss()
+                            },
+                        ) { Text(tr("В «Вручную»", "Duplicate to Manual"), maxLines = 1) }
                     }
                     Spacer(Modifier.weight(1f))
                     if (checking) ExpressiveLoader(diameter = 20.dp)
                     if (editable) {
-                        TextButton(modifier = Modifier.tvFocusRing(CircleShape), enabled = !checking, onClick = { scope.launch { check() } }) {
-                            Text(tr("Проверить", "Check"))
+                        TextButton(
+                            modifier = Modifier.tvFocusRing(CircleShape),
+                            enabled = !checking,
+                            onClick = { scope.launch { check() } },
+                        ) {
+                            Text(tr("Проверить", "Check"), maxLines = 1)
                         }
-                        TextButton(modifier = Modifier.tvFocusRing(CircleShape), enabled = !checking, onClick = {
-                            scope.launch {
-                                val node = check() ?: return@launch
-                                state.replaceServer(node)
-                                onDismiss()
-                            }
-                        }) { Text(tr("Сохранить", "Save"), fontWeight = FontWeight.Bold) }
+                        TextButton(modifier = Modifier.tvFocusRing(CircleShape), onClick = onDismiss) {
+                            Text(tr("Закрыть", "Close"), maxLines = 1)
+                        }
+                        Button(
+                            modifier = Modifier.tvFocusRing(CircleShape),
+                            enabled = !checking,
+                            onClick = {
+                                scope.launch {
+                                    val node = check() ?: return@launch
+                                    state.replaceServer(node)
+                                    onDismiss()
+                                }
+                            },
+                        ) { Text(tr("Сохранить", "Save"), maxLines = 1) }
+                    } else {
+                        TextButton(modifier = Modifier.tvFocusRing(CircleShape), onClick = onDismiss) {
+                            Text(tr("Закрыть", "Close"), maxLines = 1)
+                        }
                     }
-                    TextButton(modifier = Modifier.tvFocusRing(CircleShape), onClick = onDismiss) { Text(tr("Закрыть", "Close")) }
                 }
             }
         }
@@ -215,7 +243,9 @@ internal fun TextDialog(
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (hint.isNotBlank()) {
+                    Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         },
         confirmButton = { TextButton(onClick = { onSave(value) }) { Text(tr("Сохранить", "Save")) } },

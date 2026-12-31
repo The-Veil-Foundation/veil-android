@@ -16,8 +16,6 @@ Adapted Source Files
 --------------------
 - ShellContextCompat.kt — Adapted from v2rayNG PR #5903 (GPL-3.0)
   https://github.com/2dust/v2rayNG/pull/5903
-- LoadingShapes.kt — Copyright 2024 The Android Open Source Project (Apache-2.0)
-  https://www.apache.org/licenses/LICENSE-2.0
 
 Libraries & Frameworks
 ----------------------

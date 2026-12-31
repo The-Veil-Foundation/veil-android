@@ -1,6 +1,5 @@
 package dev.local.veil.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,6 +7,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,48 +42,45 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.RuleTarget
 import dev.local.veil.core.ServerGroup
 import dev.local.veil.core.TargetKind
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun RoutingCard(
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = modifier.fillMaxWidth(),
-    ) {
+    val body: @Composable () -> Unit = {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             content = content,
         )
     }
-}
-
-@Composable
-internal fun CountBadge(count: Int, modifier: Modifier = Modifier) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        modifier = modifier,
-    ) {
-        Text(
-            text = count.toString(),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = modifier.fillMaxWidth(),
+            content = body,
+        )
+    } else {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = modifier.fillMaxWidth(),
+            content = body,
         )
     }
 }
@@ -97,10 +94,15 @@ internal fun RuleTargetBadge(
 ) {
     val scheme = MaterialTheme.colorScheme
     val (tint, bg) = when (target.kind) {
-        TargetKind.DIRECT -> Color(0xFF2E9E5B) to Color(0xFF2E9E5B).copy(alpha = 0.14f)
-        TargetKind.BLOCK -> scheme.error to scheme.error.copy(alpha = 0.14f)
+        TargetKind.DIRECT -> scheme.secondary to scheme.secondaryContainer
+        TargetKind.BLOCK -> scheme.error to scheme.errorContainer
         TargetKind.PROXY, TargetKind.SERVER, TargetKind.GROUP ->
-            scheme.primary to scheme.primary.copy(alpha = 0.14f)
+            scheme.primary to scheme.primaryContainer
+    }
+    val fg = when (target.kind) {
+        TargetKind.DIRECT -> scheme.onSecondaryContainer
+        TargetKind.BLOCK -> scheme.onErrorContainer
+        TargetKind.PROXY, TargetKind.SERVER, TargetKind.GROUP -> scheme.onPrimaryContainer
     }
     val icon = when (target.kind) {
         TargetKind.DIRECT -> AppIcons.OpenInNew
@@ -112,7 +114,7 @@ internal fun RuleTargetBadge(
     Surface(
         shape = CircleShape,
         color = bg,
-        border = BorderStroke(0.5.dp, tint.copy(alpha = 0.30f)),
+        contentColor = fg,
         modifier = modifier,
     ) {
         Row(
@@ -125,7 +127,7 @@ internal fun RuleTargetBadge(
                 text = ruleTargetLabel(target, servers, groups),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = tint,
+                color = fg,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -133,56 +135,14 @@ internal fun RuleTargetBadge(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun EmptyHint(text: String) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(16.dp),
-        )
-    }
-}
-
-@Composable
-internal fun AddButton(text: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            AppIcon(AppIcons.Add)
-            Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun EditorDialog(
-    title: String,
+internal fun VeilBottomSheet(
     onDismiss: () -> Unit,
-    onDelete: (() -> Unit)?,
-    onSave: () -> Unit,
-    saveEnabled: Boolean = true,
-    icon: ImageVector = AppIcons.Routing,
-    content: @Composable () -> Unit,
+    content: @Composable ColumnScope.(dismissSmooth: (after: () -> Unit) -> Unit) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    val scheme = MaterialTheme.colorScheme
     var closing by remember { mutableStateOf(false) }
 
     fun dismissSmooth(after: () -> Unit = {}) {
@@ -205,79 +165,178 @@ internal fun EditorDialog(
             sheetState = sheetState,
             shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
         ) {
-            CompositionLocalProvider(LocalOverscrollFactory provides null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .nestedScroll(blockUpwardPull)
-                        .imePadding()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        AccentIcon(icon, Accent.PRIMARY, 42.dp)
-                        Text(
-                            title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = { dismissSmooth() }, shapes = IconButtonDefaults.shapes()) {
-                            AppIcon(AppIcons.Close, contentDescription = tr("Закрыть", "Close"), modifier = Modifier.size(20.dp))
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                            .heightIn(max = 460.dp)
-                            .verticalScroll(rememberScrollState(), overscrollEffect = null),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) { content() }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (onDelete != null) {
-                            FilledTonalButton(
-                                onClick = { dismissSmooth { onDelete() } },
-                                shape = RoundedCornerShape(18.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = scheme.errorContainer,
-                                    contentColor = scheme.onErrorContainer,
-                                ),
-                                modifier = Modifier.height(48.dp),
-                            ) {
-                                AppIcon(AppIcons.Trash, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(tr("Удалить", "Remove"))
-                            }
-                        }
-                        Button(
-                            onClick = { dismissSmooth { onSave() } },
-                            enabled = saveEnabled,
-                            shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier.weight(1f).height(48.dp),
-                        ) {
-                            Text(
-                                tr("Сохранить", "Save"),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .nestedScroll(blockUpwardPull)
+                    .imePadding()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                content(::dismissSmooth)
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun SheetHeader(
+    title: String,
+    icon: ImageVector,
+    onClose: () -> Unit,
+    subtitle: String? = null,
+    onBack: (() -> Unit)? = null,
+    accent: Accent = Accent.PRIMARY,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
+                AppIcon(AppIcons.ArrowLeft, contentDescription = tr("Назад", "Back"), modifier = Modifier.size(20.dp))
+            }
+        } else {
+            AccentIcon(icon, accent, 42.dp)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        trailing?.invoke(this)
+        IconButton(onClick = onClose, shapes = IconButtonDefaults.shapes()) {
+            AppIcon(AppIcons.Close, contentDescription = tr("Закрыть", "Close"), modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+internal fun SheetEditorFooter(
+    saveLabel: String,
+    saveEnabled: Boolean,
+    onSave: () -> Unit,
+    onDelete: (() -> Unit)?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var confirmingDelete by remember { mutableStateOf(false) }
+
+    if (confirmingDelete && onDelete != null) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilledTonalButton(
+                onClick = { confirmingDelete = false },
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.weight(1f).height(48.dp),
+            ) {
+                Text(tr("Отмена", "Cancel"))
+            }
+            Button(
+                onClick = {
+                    confirmingDelete = false
+                    onDelete()
+                },
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = scheme.error,
+                    contentColor = scheme.onError,
+                ),
+                modifier = Modifier.weight(1f).height(48.dp),
+            ) {
+                AppIcon(AppIcons.Trash, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(tr("Удалить", "Delete"))
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onDelete != null) {
+                FilledTonalButton(
+                    onClick = { confirmingDelete = true },
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = scheme.surfaceContainerHigh,
+                        contentColor = scheme.onSurface,
+                    ),
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    AppIcon(AppIcons.Trash, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr("Удалить", "Delete"))
+                }
+            }
+            Button(
+                onClick = onSave,
+                enabled = saveEnabled,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.weight(1f).height(48.dp),
+            ) {
+                Text(
+                    saveLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun EditorDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    onDelete: (() -> Unit)?,
+    onSave: () -> Unit,
+    saveEnabled: Boolean = true,
+    saveLabel: String = tr("Сохранить", "Save"),
+    icon: ImageVector = AppIcons.Routing,
+    content: @Composable () -> Unit,
+) {
+    VeilBottomSheet(onDismiss = onDismiss) { dismissSmooth ->
+        SheetHeader(
+            title = title,
+            icon = icon,
+            onClose = { dismissSmooth {} },
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+                .heightIn(max = 460.dp)
+                .verticalScroll(rememberScrollState(), overscrollEffect = null),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) { content() }
+
+        SheetEditorFooter(
+            saveLabel = saveLabel,
+            saveEnabled = saveEnabled,
+            onSave = { dismissSmooth(onSave) },
+            onDelete = onDelete?.let { delete -> { dismissSmooth(delete) } },
+        )
     }
 }
 
@@ -295,7 +354,7 @@ internal fun ChipRow(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             options.forEachIndexed { index, (label, selected) ->
-                ChipSmall(text = label, selected = selected, onClick = { onSelect(index) })
+                ExpressiveToggleChip(selected = selected, onClick = { onSelect(index) }, label = label)
             }
         }
     }
@@ -306,17 +365,24 @@ internal fun MultilineField(
     label: String,
     value: String,
     placeholder: String = "",
+    monospace: Boolean = false,
     onChange: (String) -> Unit,
 ) {
+    val style = if (monospace) {
+        MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+    } else {
+        MaterialTheme.typography.bodyMedium
+    }
     OutlinedTextField(
         colors = veilFieldColors(),
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
         placeholder = if (placeholder.isNotBlank()) ({ Text(placeholder) }) else null,
+        textStyle = style,
         minLines = 2,
         maxLines = 4,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth(),
     )
 }

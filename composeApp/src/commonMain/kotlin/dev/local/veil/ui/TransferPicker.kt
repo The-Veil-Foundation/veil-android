@@ -1,18 +1,17 @@
 package dev.local.veil.ui
 
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -28,6 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,20 +48,17 @@ internal fun TransferPicker(state: VeilState) {
         onDismissRequest = state::dismissTransfer,
         shape = RoundedCornerShape(32.dp),
         icon = { AppIcon(AppIcons.Qr) },
-        title = { Text(tr("Отправить на приставку", "Send to the TV box"), fontWeight = FontWeight.Black) },
+        title = { Text(tr("Отправить на устройство", "Send to device"), fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    tr(
-                        "Отметьте, что перенести. Данные уйдут напрямую на устройство в вашей сети.",
-                        "Choose what to transfer. It goes straight to the device on your network.",
-                    ),
+                    tr("Выберите, что перенести.", "Choose what to transfer."),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 if (subscriptions.isEmpty() && manualCount == 0) {
                     Text(
-                        tr("Здесь пока нечего отправлять: добавьте подписку или сервер.", "Nothing to send yet: add a subscription or a server."),
-                        color = MaterialTheme.colorScheme.error,
+                        tr("Пока нечего отправлять: добавьте подписку или сервер.", "Nothing to send yet: add a subscription or server."),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -69,15 +67,15 @@ internal fun TransferPicker(state: VeilState) {
                         val title = sub.title.ifBlank { sub.url.substringAfter("://").substringBefore('/') }
                         PickRow(
                             title = title,
-                            subtitle = tr("Подписка · серверов: ${sub.nodeCount}", "Subscription · ${sub.nodeCount} servers"),
+                            subtitle = formatServerCount(sub.nodeCount),
                             checked = sub.url in chosen,
                             onToggle = { excluded = if (sub.url in excluded) excluded - sub.url else excluded + sub.url },
                         )
                     }
                     if (manualCount > 0) {
                         PickRow(
-                            title = tr("Добавленные вручную", "Added by hand"),
-                            subtitle = tr("Серверов: $manualCount", if (manualCount == 1) "1 server" else "$manualCount servers"),
+                            title = tr("Вручную", "Manual"),
+                            subtitle = formatServerCount(manualCount),
                             checked = manual,
                             onToggle = { manualOff = !manualOff },
                         )
@@ -107,14 +105,20 @@ private fun PickRow(title: String, subtitle: String, checked: Boolean, onToggle:
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onToggle)
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() })
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked = checked, onCheckedChange = { onToggle() })
+        Checkbox(checked = checked, onCheckedChange = null)
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -161,8 +165,8 @@ internal fun TransferProgressDialog(state: VeilState) {
                     }
                 }
                 val title = when (progress) {
-                    is VeilState.TransferProgress.Sending -> tr("Передаём на приставку…", "Sending to the TV box…")
-                    is VeilState.TransferProgress.Receiving -> tr("Получаем подписки…", "Receiving subscriptions…")
+                    is VeilState.TransferProgress.Sending -> tr("Отправка на устройство…", "Sending to device…")
+                    is VeilState.TransferProgress.Receiving -> tr("Получение подписок…", "Receiving subscriptions…")
                     is VeilState.TransferProgress.Finished -> progress.title
                 }
                 val body = when (progress) {
@@ -177,7 +181,7 @@ internal fun TransferProgressDialog(state: VeilState) {
                     }
                     is VeilState.TransferProgress.Finished -> progress.message
                 }
-                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Text(
                     body,
                     style = MaterialTheme.typography.bodyMedium,
