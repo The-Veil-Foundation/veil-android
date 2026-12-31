@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import dev.local.veil.core.ImportedCoreRules
+import dev.local.veil.core.PingCache
 import dev.local.veil.core.PingMode
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.ProxyPingRequest
@@ -288,7 +289,7 @@ class AndroidVpnController(
         val reported = HashSet<String>(servers.size)
         val modeCode = when (mode) {
             PingMode.TCP -> 0
-            PingMode.PROXY_HEAD, PingMode.PROXY_GET -> 1
+            PingMode.PROXY_HEAD, PingMode.PROXY_GET -> if (request?.warm == true) 3 else 1
             PingMode.ICMP -> 2
         }
         val url = request?.let {
@@ -456,8 +457,10 @@ class AndroidServerStore(context: Context) : ServerStore {
     private val appContext = context.applicationContext
     private val prefs = context.getSharedPreferences("veil", Context.MODE_PRIVATE)
     private val serversFile = java.io.File(appContext.filesDir, SERVERS_FILE_NAME)
+    private val pingCacheFile = java.io.File(appContext.filesDir, PING_CACHE_FILE_NAME)
     private val serializer = ListSerializer(ProxyConfig.serializer())
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
+    private val pingJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val subscriptionStore = AndroidSubscriptionStore(context)
 
     override fun load(): List<ProxyConfig> {
@@ -519,11 +522,34 @@ class AndroidServerStore(context: Context) : ServerStore {
     override fun saveSubscriptions(subscriptions: List<Subscription>) =
         subscriptionStore.save(subscriptions)
 
+    override fun loadPingCache(): PingCache? = synchronized(pingLock) {
+        if (!pingCacheFile.exists()) return null
+        runCatching {
+            pingJson.decodeFromString(PingCache.serializer(), pingCacheFile.readText(Charsets.UTF_8))
+        }.getOrNull()
+    }
+
+    override fun savePingCache(cache: PingCache) {
+        synchronized(pingLock) {
+            runCatching {
+                pingCacheFile.parentFile?.mkdirs()
+                val tmp = java.io.File(pingCacheFile.parentFile, "$PING_CACHE_FILE_NAME.tmp")
+                tmp.writeText(pingJson.encodeToString(PingCache.serializer(), cache), Charsets.UTF_8)
+                if (!tmp.renameTo(pingCacheFile)) {
+                    pingCacheFile.writeText(tmp.readText(Charsets.UTF_8), Charsets.UTF_8)
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
     private companion object {
         const val KEY_SERVERS = "servers"
         const val KEY_SELECTED = "selected"
         const val SERVERS_FILE_NAME = "servers.json"
+        const val PING_CACHE_FILE_NAME = "pings.json"
         val fileLock = Any()
+        val pingLock = Any()
     }
 }
 

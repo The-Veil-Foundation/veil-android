@@ -59,6 +59,24 @@ class VeilState(
     var selectedId by mutableStateOf<String?>(null)
         private set
 
+    var homeFavoritesOnly by mutableStateOf(false)
+    var homeAliveOnly by mutableStateOf(false)
+    var homeSelectedTags by mutableStateOf<Set<String>>(emptySet())
+    var homeSelectedCountries by mutableStateOf<Set<String>>(emptySet())
+
+    fun clearHomeFilters() {
+        homeFavoritesOnly = false
+        homeAliveOnly = false
+        homeSelectedTags = emptySet()
+        homeSelectedCountries = emptySet()
+    }
+
+    fun setCollapsedGroups(next: Set<String>) {
+        if (next != settings.collapsedGroups) {
+            saveSettings(settings.copy(collapsedGroups = next))
+        }
+    }
+
     private val notify: (String, BulletinKind) -> Unit = { text, kind -> showBulletin(text, kind) }
     internal val community = CommunityState(container, scope, notify, { settings }, ::saveSettings, ::applyRouting)
     internal val ping = PingState(container, scope, notify, { settings }, ::saveSettings, { servers }, { tunnelOptions() })
@@ -88,11 +106,13 @@ class VeilState(
             val s = container.store.load()
             val subs = container.store.loadSubscriptions()
             val sel = container.store.loadSelectedId() ?: s.firstOrNull()?.id
+            val pingCache = container.store.loadPingCache()
             community.load(loadedSettings.communityLists)
             withContext(Dispatchers.Main) {
                 servers = s
                 subscriptions = subs
                 selectedId = sel
+                ping.restore(pingCache, s.mapTo(HashSet()) { it.id })
                 subscriptionsLoaded = true
                 container.store.selectionChanges.collect { id ->
                     if (id != null && id != selectedId) selectedId = id
@@ -288,18 +308,13 @@ class VeilState(
                 var received = 0
                 var sumMs = 0
                 val options = tunnelOptions()
-                val req = ProxyPingRequest(
-                    url = settings.pingUrl.trim().ifEmpty { ProxyPingRequest.DEFAULT.url },
-                    method = if (settings.pingMode == PingMode.PROXY_HEAD) {
-                        dev.local.veil.core.ProxyPingMethod.HEAD
-                    } else {
-                        dev.local.veil.core.ProxyPingMethod.GET
-                    },
-                )
+                val req = ProxyPingRequest.from(settings.pingMode, settings.pingUrl, settings.pingWarm)
+                    ?: ProxyPingRequest.DEFAULT
+                val proxyTimeoutMs = if (req.warm) 6000 else 4000
                 repeat(attempts) {
                     ensureActive()
-                    val ms = if (container.vpn.coreAvailable && settings.pingMode != PingMode.TCP && settings.pingMode != PingMode.ICMP) {
-                        container.vpn.realPing(server, options, req, timeoutMs = 4000)
+                    val ms = if (container.vpn.coreAvailable && settings.pingMode.usesProxy) {
+                        container.vpn.realPing(server, options, req, timeoutMs = proxyTimeoutMs)
                     } else if (settings.pingMode == PingMode.ICMP) {
                         container.pinger.icmp(server, timeoutMs = 3000)
                     } else {
@@ -355,14 +370,19 @@ class VeilState(
     }
 
     fun moveSubscription(url: String, delta: Int) {
-        val list = subscriptions.toMutableList()
-        val index = list.indexOfFirst { it.url == url }
-        val target = index + delta
-        if (index < 0 || target !in list.indices) return
-        val item = list.removeAt(index)
-        list.add(target, item)
-        subscriptions = list
-        container.store.saveSubscriptions(list)
+        val next = dev.local.veil.core.moveSubscriptionInOrder(subscriptions, url, delta)
+        if (next != subscriptions) {
+            subscriptions = next
+            container.store.saveSubscriptions(next)
+        }
+    }
+
+    fun reorderSubscriptions(orderedUrls: List<String>) {
+        val next = dev.local.veil.core.reorderSubscriptions(subscriptions, orderedUrls)
+        if (next != subscriptions) {
+            subscriptions = next
+            container.store.saveSubscriptions(next)
+        }
     }
 
     fun saveGroups(groups: List<ServerGroup>) {
@@ -914,9 +934,15 @@ class VeilState(
         subscriptionRefreshJobs.remove(url)?.cancel()
         backgroundRefreshJobs.remove(url)?.cancel()
         autoRefreshPolicy.recordSuccess(url)
-        saveSettings(settings.copy(groups = settings.groups.filterNot { it.source == url }))
+        saveSettings(
+            settings.copy(
+                groups = settings.groups.filterNot { it.source == url },
+                collapsedGroups = settings.collapsedGroups - url,
+            ),
+        )
         servers = servers.filterNot { it.source == url }
         subscriptions = subscriptions.filterNot { it.url == url }
+        ping.prune(servers.mapTo(HashSet()) { it.id })
         saveServersAsync(servers)
         container.store.saveSubscriptions(subscriptions)
         if (servers.none { it.id == selectedId } && activeGroup?.representative(servers, settings.annotations) == null) {
@@ -953,6 +979,7 @@ class VeilState(
         val added = next.count { it.id !in previousIds }
 
         servers = next
+        ping.prune(next.mapTo(HashSet()) { it.id })
         saveServersAsync(next)
         if (body.format == SubscriptionPayload.Format.MIHOMO || (replaceSource && source != null)) {
             saveSettings(settings.copy(groups = dev.local.veil.core.mergeImportedGroups(
@@ -996,6 +1023,9 @@ class VeilState(
                 subscriptions + entry
             }
             container.store.saveSubscriptions(subscriptions)
+            if (existing == null && settings.homeSourceKey != dev.local.veil.core.SOURCE_FILTER_ALL) {
+                saveSettings(settings.copy(homeSourceKey = source))
+            }
         }
 
         if (next.none { it.id == selectedId } && activeGroup?.representative(next, settings.annotations) == null) {
@@ -1069,7 +1099,8 @@ class VeilState(
         }
         val mode = settings.pingMode
         val url = settings.pingUrl
-        val request = ProxyPingRequest.from(mode, url) ?: ProxyPingRequest.DEFAULT
+        val warm = settings.pingWarm
+        val request = ProxyPingRequest.from(mode, url, warm) ?: ProxyPingRequest.DEFAULT
         scope.launch {
             checking = true
             checkingServer = server
@@ -1081,7 +1112,7 @@ class VeilState(
                     var tcpResult: Int? = null
                     container.vpn.pingBatch(listOf(server), PingMode.TCP, options, timeoutMs = 4000) { _, ms -> tcpResult = ms }
                     tcp = tcpResult
-                    real = container.vpn.realPing(server, options, request, timeoutMs = 6000)
+                    real = container.vpn.realPing(server, options, request, timeoutMs = if (request.warm) 7500 else 6000)
                 } else {
                     tcp = withContext(Dispatchers.IO) { container.pinger.ping(server, timeoutMs = 4000) }
                     real = null
@@ -1092,7 +1123,9 @@ class VeilState(
             }
             when {
                 real != null -> {
-                    if (mode.usesProxy && settings.pingMode == mode && settings.pingUrl == url) ping.record(server.id, real)
+                    if (mode.usesProxy && settings.pingMode == mode && settings.pingUrl == url && settings.pingWarm == warm) {
+                        ping.record(server.id, real)
+                    }
                     val tcpPart = tcp?.let { tr(" · TCP $it мс", " · TCP $it ms") }.orEmpty()
                     showBulletin(
                         tr(
@@ -1125,6 +1158,7 @@ class VeilState(
         val next = servers.filterNot { it.id in ids }
         if (next.size == servers.size) return
         servers = next
+        ping.prune(next.mapTo(HashSet()) { it.id })
         saveServersAsync(next)
         if (selectedId != null && selectedId in ids) {
             selectedId = (next.firstOrNull { !it.isPlaceholder } ?: next.firstOrNull())?.id

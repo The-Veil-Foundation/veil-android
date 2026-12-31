@@ -44,12 +44,78 @@ import dev.local.veil.core.SubscriptionRequestProfile
 import dev.local.veil.platform.VpnStatus
 
 @Composable
+internal fun SourceDetailHeaderActions(
+    state: VeilState,
+    subscription: Subscription?,
+) {
+    val source = subscription?.url
+    val nodes = state.servers.filter { it.source == source }
+    val pingableNodes = remember(nodes) { nodes.filterNot { it.isPlaceholder } }
+    val sourcePinging = pingableNodes.any { it.id in state.ping.pingingIds }
+    val refreshing = subscription != null && state.isSubscriptionRefreshing(subscription.url)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(end = 8.dp),
+    ) {
+        if (pingableNodes.isNotEmpty()) {
+            FilledTonalIconButton(
+                onClick = { if (sourcePinging) state.ping.cancelPing() else state.ping.pingSource(source) },
+                enabled = sourcePinging || !state.ping.pinging,
+                modifier = Modifier.size(40.dp),
+            ) {
+                if (sourcePinging) {
+                    ExpressiveLoader(diameter = 18.dp)
+                } else {
+                    AppIcon(
+                        AppIcons.Stopwatch,
+                        contentDescription = tr("Проверить пинг", "Test ping"),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+        if (nodes.isNotEmpty()) {
+            FilledTonalIconButton(
+                onClick = { state.createAutoGroupForSource(subscription, nodes) },
+                modifier = Modifier.size(40.dp),
+            ) {
+                AppIcon(
+                    AppIcons.Bolt,
+                    contentDescription = tr("Создать автогруппу", "Make a fastest-node group"),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        if (subscription != null) {
+            FilledTonalIconButton(
+                onClick = { state.refreshSubscription(subscription) },
+                enabled = !refreshing,
+                modifier = Modifier.size(40.dp),
+            ) {
+                if (refreshing) {
+                    ExpressiveLoader(diameter = 18.dp)
+                } else {
+                    AppIcon(
+                        AppIcons.Refresh,
+                        contentDescription = tr("Обновить сейчас", "Refresh now"),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun SourceDetail(
     state: VeilState,
     status: VpnStatus,
     subscription: Subscription?,
     modifier: Modifier,
     onBack: () -> Unit,
+    showHeader: Boolean = true,
 ) {
     val clipboard = LocalClipboardManager.current
     var confirmRemove by remember { mutableStateOf(false) }
@@ -62,53 +128,31 @@ internal fun SourceDetail(
     }
     val title = subscription?.displayName ?: tr("Вручную", "Manual")
     val refreshing = subscription != null && state.isSubscriptionRefreshing(subscription.url)
+    val pingableNodes = remember(nodes) { nodes.filterNot { it.isPlaceholder } }
+    val sourcePinging = pingableNodes.any { it.id in state.ping.pingingIds }
     var customAgentDraft by remember(subscription?.url, subscription?.userAgent) {
         mutableStateOf(subscription?.userAgent.orEmpty())
     }
 
     Column(modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Surface(onClick = onBack, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                AppIcon(AppIcons.ArrowLeft, contentDescription = tr("Назад", "Back"), modifier = Modifier.padding(12.dp))
-            }
-            Text(
-                title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (nodes.isNotEmpty()) {
-                FilledTonalIconButton(
-                    onClick = { state.createAutoGroupForSource(subscription, nodes) },
-                ) {
-                    AppIcon(
-                        AppIcons.Bolt,
-                        contentDescription = tr("Создать автогруппу", "Make a fastest-node group"),
-                        modifier = Modifier.size(20.dp),
-                    )
+        if (showHeader) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(onClick = onBack, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    AppIcon(AppIcons.ArrowLeft, contentDescription = tr("Назад", "Back"), modifier = Modifier.padding(12.dp))
                 }
-            }
-            if (subscription != null) {
-                FilledTonalIconButton(
-                    onClick = { state.refreshSubscription(subscription) },
-                    enabled = !refreshing,
-                ) {
-                    if (refreshing) {
-                        ExpressiveLoader(diameter = 18.dp)
-                    } else {
-                        AppIcon(
-                            AppIcons.Refresh,
-                            contentDescription = tr("Обновить сейчас", "Refresh now"),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                SourceDetailHeaderActions(state = state, subscription = subscription)
             }
         }
 
@@ -203,6 +247,18 @@ internal fun SourceDetail(
                                     enabled = !refreshing,
                                     onClick = { state.refreshSubscription(subscription) },
                                 )
+                            }
+                            if (pingableNodes.isNotEmpty()) {
+                                add {
+                                    SegmentAction(
+                                        title = if (sourcePinging) tr("Остановить пинг", "Stop ping") else tr("Проверить пинг", "Test ping"),
+                                        icon = if (sourcePinging) AppIcons.Close else AppIcons.Stopwatch,
+                                        enabled = sourcePinging || !state.ping.pinging,
+                                        onClick = {
+                                            if (sourcePinging) state.ping.cancelPing() else state.ping.pingSource(source)
+                                        },
+                                    )
+                                }
                             }
                             if (nodes.isNotEmpty()) {
                                 add {
@@ -358,33 +414,6 @@ internal fun SourceDetail(
                                 onClick = { state.createAutoGroupForSource(null, nodes) },
                             )
                         },
-                    )
-                }
-            }
-
-            if (subscription != null && state.subscriptions.size > 1 && !subscription.pinned) {
-                item(key = "order-title") { SectionLabel(tr("Порядок", "Order")) }
-                item(key = "order") {
-                    val index = state.subscriptions.indexOfFirst { it.url == subscription.url }
-                    SegmentedGroup(
-                        rows = listOf(
-                            {
-                                SegmentAction(
-                                    title = tr("Выше", "Move up"),
-                                    icon = AppIcons.Up,
-                                    enabled = index > 0,
-                                    onClick = { state.moveSubscription(subscription.url, -1) },
-                                )
-                            },
-                            {
-                                SegmentAction(
-                                    title = tr("Ниже", "Move down"),
-                                    icon = AppIcons.Down,
-                                    enabled = index >= 0 && index < state.subscriptions.lastIndex,
-                                    onClick = { state.moveSubscription(subscription.url, 1) },
-                                )
-                            },
-                        ),
                     )
                 }
             }

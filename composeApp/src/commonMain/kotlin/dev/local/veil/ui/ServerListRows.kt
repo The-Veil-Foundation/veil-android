@@ -70,6 +70,7 @@ internal fun GroupHeader(
     pingEnabled: Boolean,
     onToggle: () -> Unit,
     onPing: () -> Unit,
+    onCancelPing: () -> Unit = {},
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -84,26 +85,46 @@ internal fun GroupHeader(
     val scheme = MaterialTheme.colorScheme
     var showAll by remember { mutableStateOf(false) }
     val cardNow = remember(subscription?.lastFetched) { currentTimeMillis() }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale = pressScale(interaction, 0.985f)
+    val haptics = LocalHapticFeedback.current
     val bottom by animateDpAsState(
         targetValue = if (expanded) Md3Shapes.xs else 28.dp,
         animationSpec = if (reduced) androidx.compose.animation.core.snap()
             else MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "card-bottom",
     )
-    val toggleShape = rememberMorphShape(
-        active = expanded,
-        from = MaterialShapePresets.Circle,
-        to = MaterialShapePresets.Cookie,
-        turn = 0.25f,
+    val cardColor by animateColorAsState(
+        targetValue = if (pressed) scheme.surfaceContainerHigh else scheme.surfaceContainer,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "group-bg",
     )
+    val cardShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = bottom, bottomEnd = bottom)
     Surface(
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = bottom, bottomEnd = bottom),
-        color = scheme.surfaceContainer,
-        modifier = modifier.fillMaxWidth().padding(bottom = 2.dp),
+        shape = cardShape,
+        color = cardColor,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = 2.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(cardShape)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onToggle,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onMore()
+                },
+            ),
     ) {
         Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = if (subscription != null) 14.dp else 6.dp)) {
             Row(
-                Modifier.fillMaxWidth().combinedClickable(onClick = onToggle, onLongClick = onMore),
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AccentIcon(AppIcons.Layers, Accent.SECONDARY, 42.dp)
@@ -125,7 +146,11 @@ internal fun GroupHeader(
                 }
 
                 if (group.servers.count { !it.isPlaceholder } > 1) {
-                    IconButton(onClick = onPing, enabled = pingEnabled, shapes = IconButtonDefaults.shapes()) {
+                    IconButton(
+                        onClick = if (pinging) onCancelPing else onPing,
+                        enabled = pinging || pingEnabled,
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
                         if (pinging) {
                             ExpressiveLoader(diameter = 18.dp)
                         } else {
@@ -143,22 +168,21 @@ internal fun GroupHeader(
                 Box(
                     modifier = Modifier
                         .padding(end = 6.dp)
-                        .size(30.dp)
-                        .clip(toggleShape)
-                        .background(if (expanded) scheme.primaryContainer else scheme.surfaceContainerHighest),
+                        .size(32.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     AppIcon(
                         AppIcons.ChevronDown,
                         contentDescription = if (expanded) tr("Свернуть", "Collapse") else tr("Развернуть", "Expand"),
-                        modifier = Modifier.size(18.dp).rotate(chevron),
-                        tint = if (expanded) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp).rotate(chevron),
+                        tint = scheme.onSurfaceVariant,
                     )
                 }
             }
 
             if (subscription != null) {
                 if (subscription.description.isNotBlank()) {
+                    val descInteraction = remember { MutableInteractionSource() }
                     Text(
                         subscription.description,
                         style = MaterialTheme.typography.bodySmall,
@@ -167,7 +191,11 @@ internal fun GroupHeader(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .padding(end = 12.dp, top = 2.dp, bottom = 8.dp)
-                            .combinedClickable(onClick = { showAll = !showAll }),
+                            .combinedClickable(
+                                interactionSource = descInteraction,
+                                indication = null,
+                                onClick = { showAll = !showAll },
+                            ),
                     )
                 }
 
@@ -347,7 +375,7 @@ internal fun ServerRow(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = if (highlighted) FontWeight.Bold else FontWeight.SemiBold,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = if (server.isPlaceholder) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )

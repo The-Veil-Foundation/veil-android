@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.local.veil.core.AppSettings
+import dev.local.veil.core.PingCache
 import dev.local.veil.core.PingMode
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.ProxyPingRequest
@@ -18,7 +19,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 
 internal class PingState(
@@ -31,6 +34,9 @@ internal class PingState(
     private val tunnelOptions: () -> TunnelOptions,
 ) {
     private val settings get() = currentSettings()
+    private val persistMutex = Mutex()
+    @kotlin.concurrent.Volatile
+    private var persistSeq = 0L
 
     var pings by mutableStateOf<Map<String, Int?>>(emptyMap())
         private set
@@ -44,8 +50,45 @@ internal class PingState(
     var pingingIds by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    private fun persistAsync(mode: PingMode, pingUrl: String, warm: Boolean, results: Map<String, Int?>) {
+        val seq = ++persistSeq
+        val snapshot = PingCache(mode = mode, pingUrl = pingUrl.trim(), warm = warm, results = results)
+        scope.launch(Dispatchers.IO) {
+            persistMutex.withLock {
+                if (seq == persistSeq) {
+                    container.store.savePingCache(snapshot)
+                }
+            }
+        }
+    }
+
+    fun restore(cache: PingCache?, validIds: Set<String>) {
+        if (cache == null) return
+        if (!cache.matches(settings)) {
+            if (cache.results.isNotEmpty()) {
+                persistAsync(settings.pingMode, settings.pingUrl, settings.pingWarm, emptyMap())
+            }
+            return
+        }
+        val pruned = cache.pruned(validIds)
+        pings = pruned.results
+        if (pruned.results.size != cache.results.size) {
+            persistAsync(settings.pingMode, settings.pingUrl, settings.pingWarm, pruned.results)
+        }
+    }
+
+    fun prune(validIds: Set<String>) {
+        val kept = pings.filterKeys { it in validIds }
+        if (kept.size != pings.size) {
+            pings = kept
+            persistAsync(settings.pingMode, settings.pingUrl, settings.pingWarm, kept)
+        }
+    }
+
     fun record(id: String, ms: Int?) {
-        pings = pings + (id to ms)
+        val next = pings + (id to ms)
+        pings = next
+        persistAsync(settings.pingMode, settings.pingUrl, settings.pingWarm, next)
     }
 
     fun choosePingMode(mode: PingMode) {
@@ -57,19 +100,27 @@ internal class PingState(
         if (url != settings.pingUrl) updatePingSettings(settings.copy(pingUrl = url))
     }
 
-    private fun updatePingSettings(next: AppSettings) {
-        cancelPing()
-        pings = emptyMap()
-        saveSettings(next)
+    fun setPingWarm(warm: Boolean) {
+        if (warm != settings.pingWarm) updatePingSettings(settings.copy(pingWarm = warm))
     }
 
-    fun cancelPing() {
+    private fun updatePingSettings(next: AppSettings) {
+        cancelPing(persistPartial = false)
+        pings = emptyMap()
+        saveSettings(next)
+        persistAsync(next.pingMode, next.pingUrl, next.pingWarm, emptyMap())
+    }
+
+    fun cancelPing(persistPartial: Boolean = true) {
         val job = pingJob
         pingJob = null
         if (job != null) container.vpn.cancelPing()
         job?.cancel()
         pinging = false
         pingingIds = emptySet()
+        if (persistPartial && job != null) {
+            persistAsync(settings.pingMode, settings.pingUrl, settings.pingWarm, pings)
+        }
     }
 
     fun pingSource(source: String?) = pingTargets(servers().filter { it.source == source })
@@ -81,7 +132,9 @@ internal class PingState(
         val realTargets = targets.filterNot { it.isPlaceholder }
         if (realTargets.isEmpty()) return
         val mode = settings.pingMode
-        val request = ProxyPingRequest.from(mode, settings.pingUrl)
+        val pingUrl = settings.pingUrl
+        val warm = settings.pingWarm
+        val request = ProxyPingRequest.from(mode, pingUrl, warm)
         if (request != null && !container.vpn.coreAvailable) {
             showBulletin(tr("Для пинга через прокси нужно ядро. Выберите TCP или ICMP", "Proxy ping requires a bundled core. Choose TCP or ICMP"), BulletinKind.ERROR)
             return
@@ -100,7 +153,7 @@ internal class PingState(
                     val timeoutMs = when (mode) {
                         PingMode.TCP -> 1500
                         PingMode.ICMP -> 2000
-                        PingMode.PROXY_HEAD, PingMode.PROXY_GET -> 5000
+                        PingMode.PROXY_HEAD, PingMode.PROXY_GET -> if (warm) 7000 else 5000
                     }
                     var done = 0
                     val updates = Channel<Pair<String, Int?>>(Channel.UNLIMITED)
@@ -154,10 +207,15 @@ internal class PingState(
                     pingJob = null
                     pinging = false
                     pingingIds = emptySet()
+                    if (settings.pingMode == mode &&
+                        settings.pingUrl.trim() == pingUrl.trim() &&
+                        (!mode.usesProxy || settings.pingWarm == warm)
+                    ) {
+                        persistAsync(mode, pingUrl, warm, pings)
+                    }
                 }
             }
         }
         pingJob?.start()
     }
-
 }

@@ -3,6 +3,7 @@ package dev.local.veil.platform
 import dev.local.veil.ui.tr
 
 import dev.local.veil.core.AppSettings
+import dev.local.veil.core.PingCache
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.Subscription
 import dev.local.veil.core.TunnelOptions
@@ -51,6 +52,19 @@ class DesktopServerStore : ServerStore {
             val f = File(System.getProperty("user.home"), ".veil/selected.txt")
             f.parentFile?.mkdirs()
             f.writeText(id ?: "")
+        }
+    }
+
+    override fun loadPingCache(): PingCache? = runCatching {
+        val f = File(System.getProperty("user.home"), ".veil/pings.json")
+        if (f.exists()) json.decodeFromString(PingCache.serializer(), f.readText()) else null
+    }.getOrNull()
+
+    override fun savePingCache(cache: PingCache) {
+        runCatching {
+            val f = File(System.getProperty("user.home"), ".veil/pings.json")
+            f.parentFile?.mkdirs()
+            f.writeText(json.encodeToString(PingCache.serializer(), cache))
         }
     }
 }
