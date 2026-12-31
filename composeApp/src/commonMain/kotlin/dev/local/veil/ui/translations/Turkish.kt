@@ -123,6 +123,7 @@ internal fun translationsTR(): Map<String, String> = mapOf(
     "v2fly (official)" to "v2fly (resmî)",
     "Custom URLs" to "Özel adresler",
     "About" to "Hakkında",
+    "Developer" to "Geliştirici",
     "App version" to "Uygulama sürümü",
     "Block ads" to "Reklamları engelle",
     "Blocking" to "Engelleme",

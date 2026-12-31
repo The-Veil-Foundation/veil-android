@@ -123,6 +123,7 @@ internal fun translationsJA(): Map<String, String> = mapOf(
     "v2fly (official)" to "v2fly（公式）",
     "Custom URLs" to "カスタム URL",
     "About" to "情報",
+    "Developer" to "開発元",
     "App version" to "アプリバージョン",
     "Block ads" to "広告をブロック",
     "Blocking" to "ブロック",

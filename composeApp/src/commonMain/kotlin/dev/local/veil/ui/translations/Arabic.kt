@@ -123,6 +123,7 @@ internal fun translationsAR(): Map<String, String> = mapOf(
     "v2fly (official)" to "v2fly (رسمي)",
     "Custom URLs" to "روابط مخصصة",
     "About" to "حول",
+    "Developer" to "المطوّر",
     "App version" to "إصدار التطبيق",
     "Block ads" to "حظر الإعلانات",
     "Blocking" to "الحظر",
