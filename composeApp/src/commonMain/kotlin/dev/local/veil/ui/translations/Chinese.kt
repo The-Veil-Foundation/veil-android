@@ -123,6 +123,7 @@ internal fun translationsZH(): Map<String, String> = mapOf(
     "v2fly (official)" to "v2fly（官方）",
     "Custom URLs" to "自定义地址",
     "About" to "关于",
+    "Developer" to "开发者",
     "App version" to "应用版本",
     "Block ads" to "拦截广告",
     "Blocking" to "拦截",

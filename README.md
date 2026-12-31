@@ -197,7 +197,7 @@ Scripts/         core download and APK packaging scripts
 
 ## License
 
-Copyright (C) 2026 Daniil Shashimov.
+Copyright (C) 2026 The Veil Foundation.
 
 Veil for Android is free software, licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** —
 see [LICENSE](LICENSE). The bundled [veil-core](https://github.com/The-Veil-Foundation/veil-core)

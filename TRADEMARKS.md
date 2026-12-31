@@ -6,7 +6,7 @@ license covering this repository does **not** grant any trademark rights.
 
 The names **Veil**, **The Veil Foundation**, **veil-core**, as well as the Veil
 app icons, wordmarks, and logos (collectively, the "Marks") remain the property
-of Daniil Shashimov / The Veil Foundation.
+of The Veil Foundation.
 
 ## What you may do
 

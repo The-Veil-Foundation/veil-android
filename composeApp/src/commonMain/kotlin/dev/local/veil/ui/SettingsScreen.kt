@@ -878,6 +878,7 @@ internal fun SettingsScreen(
                         title = tr("Сведения", "Details"),
                         icon = AppIcons.Info,
                         rows = listOf(
+                            { SegmentInfo(tr("Разработчик", "Developer"), "The Veil Foundation") },
                             { SegmentInfo(tr("Приложение", "App version"), state.updates.appVersion) },
                             { SegmentInfo(tr("Ядро", "Core"), coreLabel) },
                             { SegmentInfo(tr("Узлов / подписок", "Servers / subscriptions"), "${state.servers.size} / ${state.subscriptions.size}") },
@@ -923,8 +924,8 @@ internal fun SettingsScreen(
                 ) {
                     Text(
                         tr(
-                            "Veil для Android — свободное ПО под лицензией GNU GPL-3.0-or-later. Поставляется «как есть», без каких-либо гарантий.\nCopyright © 2026 Daniil Shashimov · The Veil Foundation.",
-                            "Veil for Android is free software licensed under GNU GPL-3.0-or-later, provided AS IS without any warranty.\nCopyright © 2026 Daniil Shashimov · The Veil Foundation.",
+                            "Veil для Android — свободное ПО под лицензией GNU GPL-3.0-or-later. Поставляется «как есть», без каких-либо гарантий.\nCopyright © 2026 The Veil Foundation.",
+                            "Veil for Android is free software licensed under GNU GPL-3.0-or-later, provided AS IS without any warranty.\nCopyright © 2026 The Veil Foundation.",
                         ),
                         style = MaterialTheme.typography.bodySmall,
                     )
