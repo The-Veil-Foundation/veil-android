@@ -314,18 +314,11 @@ internal fun FloatingConnectionControl(
                             color = scheme.onSurface,
                             maxLines = 1,
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            AppIcon(AppIcons.Down, tint = scheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
-                            Text(
-                                text = formatSpeed(status.downlinkSpeed.coerceAtLeast(0)),
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
+                        SpeedStat(
+                            icon = AppIcons.Down,
+                            speed = status.downlinkSpeed,
+                            tint = scheme.onSurfaceVariant,
+                        )
                     } else {
                         Text(
                             text = phaseLabel(status, checkingServer != null),

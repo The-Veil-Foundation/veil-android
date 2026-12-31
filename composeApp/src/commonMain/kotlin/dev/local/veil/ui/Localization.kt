@@ -39,14 +39,14 @@ fun routingPresetTitle(preset: dev.local.veil.core.RoutingPreset): String = when
 }
 
 fun routingPresetSubtitle(preset: dev.local.veil.core.RoutingPreset): String = when (preset) {
-    dev.local.veil.core.RoutingPreset.GLOBAL -> tr("Весь трафик через прокси.", "All traffic through the proxy.")
+    dev.local.veil.core.RoutingPreset.GLOBAL -> tr("Весь трафик, включая локальные адреса", "All traffic including local addresses")
     dev.local.veil.core.RoutingPreset.BYPASS_LAN ->
-        tr("Всё через прокси, кроме локальных адресов.", "Proxy everything except local/LAN addresses.")
+        tr("Всё через прокси, кроме локальных адресов", "Proxy everything except local/LAN addresses")
     dev.local.veil.core.RoutingPreset.BYPASS_CHINA ->
-        tr("Сайты Китая и LAN напрямую, остальное через прокси.", "Mainland China sites & LAN go direct, rest via proxy.")
+        tr("Сайты Китая и LAN напрямую, остальное через прокси", "Mainland China sites & LAN go direct, rest via proxy")
     dev.local.veil.core.RoutingPreset.BYPASS_RU ->
-        tr("Российские и госсайты .ru напрямую, остальное через прокси.", "Russian & .ru-gov sites go direct, rest via proxy.")
-    dev.local.veil.core.RoutingPreset.CUSTOM -> tr("Свой упорядоченный список правил.", "Your own ordered rule list.")
+        tr("Российские и госсайты .ru напрямую, остальное через прокси", "Russian & .ru and .gov.ru sites go direct, rest via proxy")
+    dev.local.veil.core.RoutingPreset.CUSTOM -> tr("Свой упорядоченный список правил", "Your own ordered rule list")
 }
 
 fun groupKindTitle(kind: dev.local.veil.core.GroupKind): String =
@@ -67,7 +67,7 @@ fun ruleTargetTitle(target: dev.local.veil.core.RuleTarget): String = when (targ
     dev.local.veil.core.TargetKind.PROXY -> tr("Прокси", "Proxy")
     dev.local.veil.core.TargetKind.DIRECT -> tr("Напрямую", "Direct")
     dev.local.veil.core.TargetKind.BLOCK -> tr("Блокировать", "Block")
-    dev.local.veil.core.TargetKind.SERVER -> tr("Узел", "Server")
+    dev.local.veil.core.TargetKind.SERVER -> tr("Сервер", "Server")
     dev.local.veil.core.TargetKind.GROUP -> tr("Группа", "Group")
 }
 

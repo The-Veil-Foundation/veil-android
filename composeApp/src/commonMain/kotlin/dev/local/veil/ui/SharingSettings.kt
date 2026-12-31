@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.local.veil.platform.SharingMode
@@ -32,28 +33,29 @@ internal fun SharingSettings(state: VeilState) {
                 title = tr("Раздача через VPN", "Share VPN connection"),
                 subtitle = when {
                     status.busy -> tr("Настройка…", "Setting up…")
-                    status.active && status.mode == SharingMode.SHIZUKU -> "Shizuku · " + tr("включено", "on")
+                    status.active && status.mode == SharingMode.SHIZUKU -> tr("Shizuku включён", "Shizuku active")
                     status.active -> "${status.host}:${status.port}"
                     else -> tr("Выключено", "Off")
                 },
+                subtitleMonospace = status.active && status.mode != SharingMode.SHIZUKU,
                 icon = AppIcons.Power,
                 onClick = { show = true },
             )
         }),
     )
     if (show) {
-        ModalBottomSheet(
-            onDismissRequest = { show = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
-        ) {
-            SharingScreen(state, Modifier.fillMaxWidth())
+        VeilBottomSheet(onDismiss = { show = false }) {
+            SharingScreen(state, Modifier.fillMaxWidth(), contentPadding = PaddingValues(0.dp))
         }
     }
 }
 
 @Composable
-internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
+internal fun SharingScreen(
+    state: VeilState,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+) {
     val sharing = state.sharing ?: return
     val status by sharing.status.collectAsState()
     val shizuku by sharing.shizuku.collectAsState()
@@ -84,7 +86,7 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
     Column(
         modifier
             .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+            .padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val scheme = MaterialTheme.colorScheme
@@ -100,13 +102,8 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            if (experimental) "Shizuku" else "HTTP / SOCKS5",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (status.active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                        )
-                        Text(
                             when {
-                                status.busy -> tr("Подготовка…", "Setting up…")
+                                status.busy -> tr("Настройка…", "Setting up…")
                                 status.active -> tr("Раздача включена", "Sharing is on")
                                 else -> tr("Раздача выключена", "Sharing is off")
                             },
@@ -117,7 +114,7 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                             when {
                                 status.message.isNotBlank() -> status.message
                                 status.active -> tr("Устройства идут через VPN", "Devices route through VPN")
-                                vpnConnected -> tr("VPN подключён · можно запускать", "VPN connected · ready to start")
+                                vpnConnected -> tr("Можно запускать", "Ready to start")
                                 else -> tr("Сначала подключите VPN", "Connect VPN first")
                             },
                             style = MaterialTheme.typography.bodyMedium,
@@ -163,13 +160,7 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 AppIcon(if (i == 0) AppIcons.Bolt else AppIcons.Global, modifier = Modifier.size(18.dp))
-                Column {
-                    Text(if (i == 0) "Shizuku" else tr("Прокси", "Proxy"), style = MaterialTheme.typography.labelLarge)
-                    Text(
-                        if (i == 0) "Android 13+" else "Android 7+",
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
+                Text(if (i == 0) "Shizuku" else tr("Прокси", "Proxy"), style = MaterialTheme.typography.labelLarge)
             }
         }
 
@@ -183,8 +174,8 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                             AppIcons.Power,
                             tr("Сервис", "Service"),
                             if (shizuku.running) {
-                                if (shizuku.root) tr("Запущен · root", "Running · root")
-                                else tr("Запущен · ADB", "Running · ADB")
+                                if (shizuku.root) tr("Запущен (root)", "Running (root)")
+                                else tr("Запущен (ADB)", "Running (ADB)")
                             } else {
                                 tr("Не запущен", "Not running")
                             },
@@ -199,12 +190,14 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                             shizuku.authorized,
                         )
                     }
-                    add {
-                        SegmentAction(
-                            title = tr("Обновить статус", "Refresh status"),
-                            icon = AppIcons.Refresh,
-                            onClick = sharing::refreshShizuku,
-                        )
+                    if (!shizuku.running || !shizuku.authorized) {
+                        add {
+                            SegmentAction(
+                                title = tr("Обновить статус", "Refresh status"),
+                                icon = AppIcons.Refresh,
+                                onClick = sharing::refreshShizuku,
+                            )
+                        }
                     }
                     if (!shizuku.running) {
                         add {
@@ -264,12 +257,14 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                                         Text(
                                             candidate,
                                             modifier = Modifier.weight(1f),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
+                                            style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace),
+                                            fontWeight = FontWeight.Medium,
                                             color = if (chosen) scheme.onPrimaryContainer else scheme.onSurface,
                                         )
-                                        if (chosen) {
-                                            AppIcon(AppIcons.Check, modifier = Modifier.size(20.dp), tint = scheme.primary)
+                                        Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                                            if (chosen) {
+                                                AppIcon(AppIcons.Check, modifier = Modifier.size(20.dp), tint = scheme.primary)
+                                            }
                                         }
                                     }
                                 }
@@ -292,8 +287,8 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                     icon = AppIcons.Global,
                     rows = listOf(
                         { SegmentInfo(tr("Протокол", "Protocol"), "HTTP / SOCKS5") },
-                        { SegmentInfo(tr("Адрес", "Address"), "${status.host}:${status.port}") },
-                        { SegmentInfo(tr("Логин", "Username"), status.username) },
+                        { SegmentInfo(tr("Адрес", "Address"), "${status.host}:${status.port}", monospace = true) },
+                        { SegmentInfo(tr("Логин", "Username"), status.username, monospace = true) },
                         {
                             Row(
                                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
@@ -307,7 +302,7 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                                 )
                                 Text(
                                     if (revealPassword) status.password else "••••••••",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 IconButton(onClick = { revealPassword = !revealPassword }) {
@@ -336,6 +331,7 @@ internal fun SharingScreen(state: VeilState, modifier: Modifier = Modifier) {
                 tr("Нужна настройка на устройствах", "Client setup required"),
                 tr("Через VPN идут только приложения с поддержкой прокси. Остальные могут подключаться напрямую.",
                     "Only proxy-aware apps use VPN. Other apps may connect directly."),
+                warning = false,
             )
         }
 
@@ -415,17 +411,22 @@ private fun SharingReadinessRow(icon: ImageVector, title: String, value: String,
 }
 
 @Composable
-private fun SharingNotice(title: String, text: String) {
+private fun SharingNotice(title: String, text: String, warning: Boolean = true) {
+    val scheme = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f),
+        color = if (warning) scheme.errorContainer.copy(alpha = 0.28f) else scheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
     ) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            AppIcon(AppIcons.Danger, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error)
+            AppIcon(
+                if (warning) AppIcons.Danger else AppIcons.Info,
+                modifier = Modifier.size(20.dp),
+                tint = if (warning) scheme.error else scheme.onSurfaceVariant,
+            )
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(text, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
         }
     }

@@ -62,7 +62,9 @@ internal class CoreToolsState(
         private set
     var resolveBusy by mutableStateOf(false)
         private set
-    var resolveResult by mutableStateOf<String?>(null)
+    var resolveIp by mutableStateOf<String?>(null)
+        private set
+    var resolveError by mutableStateOf<String?>(null)
         private set
 
     fun startSpeedtest(server: ProxyConfig) {
@@ -182,25 +184,35 @@ internal class CoreToolsState(
     }
 
     fun openResolveDialog() {
-        resolveResult = null
+        resolveIp = null
+        resolveError = null
         resolveDialogOpen = true
     }
 
     fun dismissResolveDialog() {
         resolveDialogOpen = false
         resolveBusy = false
-        resolveResult = null
+        resolveIp = null
+        resolveError = null
     }
 
     fun resolveHost(host: String) {
         val clean = host.trim()
         if (clean.isEmpty()) return
         resolveBusy = true
-        resolveResult = null
+        resolveIp = null
+        resolveError = null
         scope.launch {
             try {
                 val ip = container.vpn.resolveHost(clean)
-                resolveResult = ip ?: tr("Не удалось разрешить (проверьте, что туннель активен)", "Could not resolve (ensure tunnel is active)")
+                if (ip != null) {
+                    resolveIp = ip
+                } else {
+                    resolveError = tr(
+                        "Не удалось разрешить домен. Проверьте, что туннель активен.",
+                        "Could not resolve hostname. Check that the tunnel is active.",
+                    )
+                }
             } finally {
                 resolveBusy = false
             }

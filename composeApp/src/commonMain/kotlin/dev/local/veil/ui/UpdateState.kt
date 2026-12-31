@@ -36,7 +36,7 @@ internal class UpdateState(
                     if (release != null) {
                         update = release
                     } else if (!silent) {
-                        showBulletin(tr("Обновлений нет · версия $appVersion", "No updates · version $appVersion"), BulletinKind.SUCCESS)
+                        showBulletin(tr("У вас последняя версия ($appVersion)", "Up to date ($appVersion)"), BulletinKind.SUCCESS)
                     }
                 }
                 .onFailure {

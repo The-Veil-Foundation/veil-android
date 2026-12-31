@@ -49,25 +49,15 @@ fun RefreshableBox(
                             val alphaFrac = (state.distanceFraction * 2f).coerceIn(0f, 1f)
                             alpha = if (isRefreshing) 1f else alphaFrac
                         }
-                    if (isRefreshing) {
-                        if (reduced) {
-                            ExpressiveContainedLoader(modifier = indicatorModifier, diameter = 48.dp)
-                        } else {
-                            ContainedLoadingIndicator(
-                                modifier = indicatorModifier,
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                indicatorColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                        }
-                    } else if (!reduced) {
+                    if (isRefreshing || reduced) {
+                        ExpressiveContainedLoader(modifier = indicatorModifier, diameter = 48.dp)
+                    } else {
                         ContainedLoadingIndicator(
                             progress = { state.distanceFraction.coerceIn(0f, 1f) },
                             modifier = indicatorModifier,
                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
                             indicatorColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
-                    } else {
-                        ExpressiveContainedLoader(modifier = indicatorModifier, diameter = 48.dp)
                     }
                 }
             },

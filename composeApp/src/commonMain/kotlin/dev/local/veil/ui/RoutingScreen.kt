@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,7 +50,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -63,7 +64,6 @@ import dev.local.veil.core.RU_INSIDE_LIST
 import dev.local.veil.core.RoutingPreset
 import dev.local.veil.core.RoutingRule
 import dev.local.veil.core.RuleTarget
-import dev.local.veil.core.RuleTemplatesCatalog
 
 private enum class RoutingTab { RULES, GROUPS, DNS }
 
@@ -420,30 +420,23 @@ private fun ModeCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onBlockAdsChange(!settings.blockAds) }
-                .padding(vertical = 2.dp),
+                .clip(RoundedCornerShape(14.dp))
+                .toggleable(
+                    value = settings.blockAds,
+                    role = Role.Switch,
+                    onValueChange = onBlockAdsChange,
+                )
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    tr("Блокировать рекламу и трекеры", "Block ads & trackers"),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    tr(
-                        "Отбрасывает подключения к известным рекламным и трекинговым доменам до проверки ваших правил.",
-                        "Drops connections to known advertising and tracking domains before your own rules are consulted.",
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
-            Switch(
-                checked = settings.blockAds,
-                onCheckedChange = onBlockAdsChange,
+            Text(
+                tr("Блокировать рекламу и трекеры", "Block ads & trackers"),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
             )
+            Switch(checked = settings.blockAds, onCheckedChange = null)
         }
     }
 }
@@ -476,13 +469,12 @@ private fun CustomRulesCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            if (rules.isNotEmpty()) CountBadge(rules.size)
             Spacer(Modifier.weight(1f))
             TextButton(
                 onClick = onOpenTemplates,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             ) {
-                Text(tr("Шаблон", "Template"), style = MaterialTheme.typography.labelLarge)
+                Text(tr("Шаблоны", "Templates"), style = MaterialTheme.typography.labelLarge)
             }
             FilledTonalButton(
                 onClick = onAddRule,
@@ -494,45 +486,24 @@ private fun CustomRulesCard(
             ) {
                 AppIcon(AppIcons.Add, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(tr("Добавить", "Add rule"), style = MaterialTheme.typography.labelLarge)
+                Text(tr("Правило", "Add rule"), style = MaterialTheme.typography.labelLarge)
             }
         }
 
         HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
 
-        // Quick one-tap service presets (matching macOS quickRulePresetsBar)
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             QuickRulePreset.all.forEach { preset ->
                 val active = preset.isActive(rules)
-                Surface(
+                ExpressiveToggleChip(
+                    selected = active,
                     onClick = { onToggleQuickPreset(preset) },
-                    shape = CircleShape,
-                    color = if (active) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                    border = BorderStroke(
-                        0.75.dp,
-                        if (active) scheme.primary.copy(alpha = 0.45f) else scheme.outlineVariant.copy(alpha = 0.35f),
-                    ),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        AppIcon(
-                            if (active) AppIcons.Check else AppIcons.Add,
-                            tint = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            tr(preset.labelRu, preset.labelEn),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (active) scheme.onPrimaryContainer else scheme.onSurface,
-                        )
-                    }
-                }
+                    label = tr(preset.labelRu, preset.labelEn),
+                    leadingIcon = if (active) AppIcons.Check else AppIcons.Add,
+                )
             }
         }
 
@@ -541,14 +512,14 @@ private fun CustomRulesCard(
         if (rules.isEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    tr("Правил пока нет.", "No rules yet."),
+                    tr("Правил пока нет", "No rules yet"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
                 )
                 Text(
                     tr(
-                        "Добавьте правило, чтобы пустить приложение, домен или сеть через нужный узел.",
-                        "Add one to send an application, a domain or a network through a particular server.",
+                        "Направляйте приложения, домены или сети через нужный сервер.",
+                        "Route an app, domain, or network through a specific server.",
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
@@ -569,11 +540,13 @@ private fun CustomRulesCard(
                     )
                 }
             }
-            Text(
-                tr("Правила — сверху вниз, побеждает первое совпадение", "Rules — top to bottom, first match wins"),
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant,
-            )
+            if (rules.size > 1) {
+                Text(
+                    tr("Правила применяются сверху вниз до первого совпадения", "Rules run top to bottom until the first match"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -608,83 +581,71 @@ private fun CommunityListsCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            if (selected.isNotEmpty()) CountBadge(selected.size)
             Spacer(Modifier.weight(1f))
-        if (selected.isNotEmpty()) {
-            IconButton(
-                onClick = { state.community.refreshCommunity(selected) },
-                enabled = !busy,
-                modifier = Modifier.size(34.dp),
-            ) {
-                if (busy) {
-                    ExpressiveLoader(diameter = 18.dp)
-                } else {
-                    AppIcon(AppIcons.Refresh, tr("Обновить сейчас", "Update now"), modifier = Modifier.size(18.dp))
+            if (selected.isNotEmpty()) {
+                IconButton(
+                    onClick = { state.community.refreshCommunity(selected) },
+                    enabled = !busy,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    if (busy) {
+                        ExpressiveLoader(diameter = 18.dp)
+                    } else {
+                        AppIcon(AppIcons.Refresh, tr("Обновить сейчас", "Update now"), modifier = Modifier.size(18.dp))
+                    }
                 }
             }
+            FilledTonalButton(
+                onClick = onOpenPicker,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                AppIcon(AppIcons.Add, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(tr("Выбрать", "Add list"), style = MaterialTheme.typography.labelLarge)
+            }
         }
-        FilledTonalButton(
-            onClick = onOpenPicker,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-        ) {
-            AppIcon(AppIcons.Add, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
-            Text(tr("Список", "Add list"), style = MaterialTheme.typography.labelLarge)
-        }
-    }
 
-    // Featured ready-made list: "Россия внутри" — calm surface + subtle active border, no layout jump
-    if (ruInside != null) {
-        Surface(
-            onClick = { state.community.toggleCommunityList(ruInside.id) },
-            shape = RoundedCornerShape(18.dp),
-            color = scheme.surfaceContainerHigh,
-            border = if (ruInsideSelected) BorderStroke(1.dp, scheme.primary.copy(alpha = 0.4f)) else null,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+        if (ruInside != null) {
+            Surface(
+                onClick = { state.community.toggleCommunityList(ruInside.id) },
+                shape = RoundedCornerShape(18.dp),
+                color = if (ruInsideSelected) scheme.primaryContainer.copy(alpha = 0.55f) else scheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                AccentIcon(
-                    AppIcons.Layers,
-                    if (ruInsideSelected) Accent.PRIMARY else Accent.SECONDARY,
-                    size = 40.dp,
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        ruInside.title(language),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    AccentIcon(
+                        AppIcons.Layers,
+                        if (ruInsideSelected) Accent.PRIMARY else Accent.SECONDARY,
+                        size = 40.dp,
                     )
-                    Text(
-                        when {
-                            ruInsideBusy -> tr("Загружается список…", "Downloading list…")
-                            ruInsideSelected && ruInsideCache != null ->
-                                tr(
-                                    "Готовый список · ${ruInsideCache.entryCount} записей",
-                                    "Ready-made list · ${ruInsideCache.entryCount} entries",
-                                )
-                            else -> tr(
-                                "Домены РФ (allow-domains) — обновляется сам",
-                                "RU domains (allow-domains) — updates automatically",
-                            )
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            ruInside.title(language),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            when {
+                                ruInsideBusy -> tr("Загружается список…", "Downloading list…")
+                                ruInsideSelected && ruInsideCache != null ->
+                                    tr("${ruInsideCache.entryCount} доменов", "${ruInsideCache.entryCount} domains")
+                                else -> tr("Домены РФ", "Russian domains")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Switch(checked = ruInsideSelected, onCheckedChange = null)
                 }
-                Switch(
-                    checked = ruInsideSelected,
-                    onCheckedChange = { state.community.toggleCommunityList(ruInside.id) },
-                )
             }
         }
-    }
 
         val otherSelected = selected.filter { it != RU_INSIDE_LIST }
         if (otherSelected.isNotEmpty()) {
@@ -697,12 +658,12 @@ private fun CommunityListsCard(
                     val cached = state.community.communityCache[id]
                     val downloading = id in state.community.communityBusy
                     Surface(
+                        onClick = { state.community.removeCommunityList(id) },
                         shape = CircleShape,
                         color = scheme.surfaceContainerHigh,
-                        border = BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
@@ -710,7 +671,7 @@ private fun CommunityListsCard(
                                 downloading -> ExpressiveLoader(diameter = 14.dp)
                                 cached != null && !cached.isEmpty -> AppIcon(
                                     AppIcons.Check,
-                                    tint = Color(0xFF2E9E5B),
+                                    tint = scheme.secondary,
                                     modifier = Modifier.size(14.dp),
                                 )
                                 else -> AppIcon(
@@ -722,20 +683,15 @@ private fun CommunityListsCard(
                             Text(
                                 list?.title(language) ?: id,
                                 style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            if (cached != null && !cached.isEmpty) {
-                                Text(
-                                    cached.entryCount.toString(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onSurfaceVariant,
-                                )
-                            }
-                            IconButton(
-                                onClick = { state.community.removeCommunityList(id) },
-                                modifier = Modifier.size(22.dp),
-                            ) {
-                                AppIcon(AppIcons.Close, modifier = Modifier.size(14.dp), tint = scheme.onSurfaceVariant)
-                            }
+                            AppIcon(
+                                AppIcons.Close,
+                                contentDescription = tr("Убрать", "Remove"),
+                                modifier = Modifier.size(14.dp),
+                                tint = scheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -743,8 +699,8 @@ private fun CommunityListsCard(
         } else if (!ruInsideSelected) {
             Text(
                 tr(
-                    "Выберите список, чтобы направлять целый сервис — Telegram, YouTube, Discord — без ручного ввода доменов.",
-                    "Pick one to route a whole service — Telegram, YouTube, Discord — without writing its domains out by hand.",
+                    "Выберите готовые списки для Telegram, YouTube или Discord вместо ручного ввода доменов.",
+                    "Use ready-made lists for Telegram, YouTube, or Discord instead of entering domains manually.",
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
@@ -780,9 +736,9 @@ private fun CommunityListsCard(
                 }
 
                 val targetOptions = listOf(
-                    tr("Прокси", "Proxy") to RuleTarget.Proxy,
-                    tr("Напрямую", "Direct") to RuleTarget.Direct,
-                    tr("Блок", "Block") to RuleTarget.Block,
+                    ruleTargetTitle(RuleTarget.Proxy) to RuleTarget.Proxy,
+                    ruleTargetTitle(RuleTarget.Direct) to RuleTarget.Direct,
+                    ruleTargetTitle(RuleTarget.Block) to RuleTarget.Block,
                 )
                 val selectedIdx = targetOptions.indexOfFirst { it.second == settings.communityListTarget }
                 ConnectedChoices(
@@ -794,6 +750,7 @@ private fun CommunityListsCard(
                         targetOptions[index].first,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -827,21 +784,23 @@ private fun GeoDatabaseCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onToggleExpand),
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onToggleExpand)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             AppIcon(AppIcons.ServerAlt, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    tr("База правил (geosite / geoip)", "Rule database (geosite / geoip)"),
+                    tr("База правил", "Rule database"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
                     when {
                         state.geoBusy -> tr("Скачиваем…", "Downloading…")
-                        state.geoAvailable -> tr("Установлена · ${settings.geoSource.title}", "Installed · ${settings.geoSource.title}")
+                        state.geoAvailable -> tr("Установлена (${settings.geoSource.title})", "Installed (${settings.geoSource.title})")
                         else -> tr("Не загружена", "Not downloaded")
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -862,7 +821,7 @@ private fun GeoDatabaseCard(
                 HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
 
                 Text(
-                    tr("Источник базы правил", "Rule database"),
+                    tr("Источник", "Source"),
                     style = MaterialTheme.typography.labelLarge,
                     color = scheme.onSurfaceVariant,
                 )
@@ -890,7 +849,7 @@ private fun GeoDatabaseCard(
                         label = { Text("geoip.dat URL") },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
@@ -903,7 +862,7 @@ private fun GeoDatabaseCard(
                         label = { Text("geosite.dat URL") },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -911,7 +870,8 @@ private fun GeoDatabaseCard(
                 if (state.geoBusy) {
                     val progress = state.geoProgress
                     Text(
-                        progress?.let { "${it.file} · ${formatBytes(it.bytes)}" } ?: tr("Соединение…", "Connecting…"),
+                        progress?.let { tr("Загрузка: ${formatBytes(it.bytes)}", "Downloading: ${formatBytes(it.bytes)}") }
+                            ?: tr("Соединение…", "Connecting…"),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )
@@ -928,31 +888,18 @@ private fun GeoDatabaseCard(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.End,
                 ) {
-                    AppIcon(
-                        if (state.geoAvailable) AppIcons.Check else AppIcons.Danger,
-                        tint = if (state.geoAvailable) Color(0xFF2E9E5B) else scheme.tertiary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        if (state.geoAvailable) tr("Базы установлены", "Databases installed")
-                        else tr("Базы не загружены", "Not downloaded"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
                     FilledTonalButton(
                         onClick = state::downloadGeo,
                         enabled = !state.geoBusy,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         Text(
                             when {
                                 state.geoError != null -> tr("Повторить", "Retry")
-                                state.geoAvailable -> tr("Обновить", "Update")
-                                else -> tr("Скачать", "Download")
+                                state.geoAvailable -> tr("Обновить базу", "Update database")
+                                else -> tr("Скачать базу", "Download database")
                             },
                         )
                     }
@@ -961,12 +908,6 @@ private fun GeoDatabaseCard(
                 state.geoError?.let { err ->
                     Text(err, style = MaterialTheme.typography.bodySmall, color = scheme.error)
                 }
-
-                Text(
-                    tr("Эти файлы нужны для правил geosite:/geoip:.", "geosite:/geoip: rules need these files."),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
             }
         }
     }

@@ -47,6 +47,7 @@ class VeilState(
     private val scope: CoroutineScope,
 ) {
     val openNotificationSettings: (() -> Unit)? get() = container.openNotificationSettings
+    val supportsAppRules: Boolean get() = container.supportsAppRules
 
     var settings by mutableStateOf(container.settings.load().migrated())
         private set
@@ -241,7 +242,7 @@ class VeilState(
                 ?: servers.firstOrNull { it.id == id }
                 ?: return
             if (!server.isUsable) {
-                showBulletin(tr("Протокол ${server.proto.wire} недоступен", "Protocol ${server.proto.wire} is unavailable"), BulletinKind.ERROR)
+                showBulletin(tr("Протокол ${server.proto.displayName} недоступен", "Protocol ${server.proto.displayName} is unavailable"), BulletinKind.ERROR)
                 return
             }
             server
@@ -1037,11 +1038,11 @@ class VeilState(
             showBulletin(when {
                 added > 0 -> buildString {
                     append(body.format.label).append(": +").append(added)
-                    if (body.skipped.isNotEmpty()) append(" · ").append(body.skipped.first())
+                    if (body.skipped.isNotEmpty()) append(" (").append(body.skipped.first()).append(')')
                 }
                 source != null -> {
                     val count = next.count { it.source == source }
-                    tr("Подписка обновлена · $count нод", "Subscription refreshed · $count servers")
+                    tr("Подписка обновлена: ${formatServerCount(count)}", "Subscription refreshed: ${formatServerCount(count)}")
                 }
                 else -> tr("Новых серверов нет — эти уже добавлены", "No new servers — these are already added")
             }, if (source != null) BulletinKind.SUCCESS else BulletinKind.INFO, subscriptionRefresh = replaceSource)
@@ -1068,7 +1069,7 @@ class VeilState(
             return
         }
         if (!server.isUsable) {
-            showBulletin(tr("Протокол ${server.proto.wire} недоступен", "Protocol ${server.proto.wire} is unavailable"), BulletinKind.ERROR)
+            showBulletin(tr("Протокол ${server.proto.displayName} недоступен", "Protocol ${server.proto.displayName} is unavailable"), BulletinKind.ERROR)
             return
         }
         if (!coreAvailable) {
@@ -1126,11 +1127,11 @@ class VeilState(
                     if (mode.usesProxy && settings.pingMode == mode && settings.pingUrl == url && settings.pingWarm == warm) {
                         ping.record(server.id, real)
                     }
-                    val tcpPart = tcp?.let { tr(" · TCP $it мс", " · TCP $it ms") }.orEmpty()
+                    val tcpPart = tcp?.let { tr(" (TCP $it мс)", " (TCP $it ms)") }.orEmpty()
                     showBulletin(
                         tr(
-                            "«${server.name}» отвечает · Proxy ${request.method} $real мс$tcpPart",
-                            "“${server.name}” responds · Proxy ${request.method} $real ms$tcpPart",
+                            "«${server.name}» отвечает: Proxy ${request.method} $real мс$tcpPart",
+                            "“${server.name}” responds: Proxy ${request.method} $real ms$tcpPart",
                         ),
                         BulletinKind.SUCCESS,
                     )
@@ -1138,9 +1139,9 @@ class VeilState(
                 tcp != null -> {
                     if (settings.pingMode == PingMode.TCP) ping.record(server.id, tcp)
                     val note = if (container.vpn.coreAvailable) {
-                        tr("порт открыт ($tcp мс), но через узел трафик не идёт", "port is open ($tcp ms), but traffic does not pass through the server")
+                        tr("порт открыт ($tcp мс), но через сервер трафик не идёт", "port is open ($tcp ms), but traffic does not pass through the server")
                     } else {
-                        tr("порт открыт · TCP $tcp мс", "port open · TCP $tcp ms")
+                        tr("порт открыт (TCP $tcp мс)", "port open (TCP $tcp ms)")
                     }
                     showBulletin("«${server.name}»: $note", if (container.vpn.coreAvailable) BulletinKind.ERROR else BulletinKind.SUCCESS)
                 }

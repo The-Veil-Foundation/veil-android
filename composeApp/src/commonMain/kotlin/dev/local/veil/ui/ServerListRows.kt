@@ -8,7 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -64,7 +64,6 @@ internal data class ServerListGroup(
 @Composable
 internal fun GroupHeader(
     group: ServerListGroup,
-    narrow: Boolean,
     expanded: Boolean,
     pinging: Boolean,
     pingEnabled: Boolean,
@@ -90,7 +89,7 @@ internal fun GroupHeader(
     val scale = pressScale(interaction, 0.985f)
     val haptics = LocalHapticFeedback.current
     val bottom by animateDpAsState(
-        targetValue = if (expanded) Md3Shapes.xs else 28.dp,
+        targetValue = if (expanded) 8.dp else 28.dp,
         animationSpec = if (reduced) androidx.compose.animation.core.snap()
             else MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "card-bottom",
@@ -138,10 +137,11 @@ internal fun GroupHeader(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        tr("Серверов: ${group.servers.size}", "Servers: ${group.servers.size}") +
-                            (subscription?.lastFetched?.takeIf { !narrow && it > 0 }?.let { " · " + formatAgo(it, cardNow) } ?: ""),
+                        formatServerCount(group.servers.size),
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -182,21 +182,35 @@ internal fun GroupHeader(
 
             if (subscription != null) {
                 if (subscription.description.isNotBlank()) {
-                    val descInteraction = remember { MutableInteractionSource() }
-                    Text(
-                        subscription.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = if (showAll) Int.MAX_VALUE else 1,
-                        overflow = TextOverflow.Ellipsis,
+                    var canExpand by remember(subscription.description) { mutableStateOf(false) }
+                    Column(
                         modifier = Modifier
+                            .fillMaxWidth()
                             .padding(end = 12.dp, top = 2.dp, bottom = 8.dp)
-                            .combinedClickable(
-                                interactionSource = descInteraction,
-                                indication = null,
-                                onClick = { showAll = !showAll },
+                            .clip(RoundedCornerShape(8.dp))
+                            .then(
+                                if (canExpand || showAll) Modifier.clickable { showAll = !showAll } else Modifier,
                             ),
-                    )
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            subscription.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = if (showAll) Int.MAX_VALUE else 1,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { result ->
+                                if (!showAll) canExpand = result.hasVisualOverflow
+                            },
+                        )
+                        if (canExpand || showAll) {
+                            Text(
+                                text = if (showAll) tr("Свернуть", "Show less") else tr("Показать полностью", "Show more"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.primary,
+                            )
+                        }
+                    }
                 }
 
                 SubscriptionUsage(subscription, cardNow, Modifier.padding(end = 12.dp))
@@ -217,14 +231,19 @@ internal fun SubscriptionUsage(sub: dev.local.veil.core.Subscription, now: Long,
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (total > 0) tr("${formatBytes(used)} из ${formatBytes(total)}", "${formatBytes(used)} of ${formatBytes(total)}")
-                else formatBytes(used) + " · " + tr("Безлимит", "Unlimited"),
-                style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f),
+                else tr("${formatBytes(used)} (безлимит)", "${formatBytes(used)} (unlimited)"),
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.weight(1f),
                 color = if (fraction >= .9f) scheme.error else scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             if (sub.expireAt > 0) Text(
                 formatRemaining(sub.expireAt, now),
-                color = if (sub.expireAt - now/1000 < 3 * 86400) scheme.error else scheme.onSurfaceVariant,
+                color = if (sub.expireAt - now / 1000 < 3 * 86400) scheme.error else scheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (total > 0) androidx.compose.material3.LinearWavyProgressIndicator(
@@ -242,7 +261,6 @@ internal fun SubscriptionUsage(sub: dev.local.veil.core.Subscription, now: Long,
 internal fun ServerRow(
     thumbnail: ImageBitmap?,
     countryFlag: String = "",
-    narrow: Boolean,
     first: Boolean,
     last: Boolean,
     server: ProxyConfig,
@@ -382,25 +400,29 @@ internal fun ServerRow(
                 if (!server.isPlaceholder) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (highlighted) scheme.primary.copy(alpha = 0.16f) else scheme.surfaceContainerHigh,
-                            contentColor = if (highlighted) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                        ) {
-                            Text(
-                                text = if (server.balanced > 1) {
-                                    tr("${server.proto.wire.uppercase()} · авто (${server.balanced})", "${server.proto.wire.uppercase()} · auto (${server.balanced})")
-                                } else {
-                                    server.proto.wire.uppercase()
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
+                        Text(
+                            text = server.proto.displayName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (highlighted) scheme.onPrimaryContainer.copy(alpha = 0.8f) else scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (server.balanced > 1) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (highlighted) scheme.primary.copy(alpha = 0.16f) else scheme.surfaceContainerHigh,
+                                contentColor = if (highlighted) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                            ) {
+                                Text(
+                                    text = tr("авто (${server.balanced})", "auto (${server.balanced})"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
                         }
                     }
                 }

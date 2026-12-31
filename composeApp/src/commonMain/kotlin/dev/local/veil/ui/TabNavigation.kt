@@ -42,7 +42,6 @@ import kotlin.math.abs
 internal fun <T> TabNavigation(
     page: T,
     tabs: List<T>,
-    pageOrder: (T) -> Int,
     previous: T?,
     onSelect: (T) -> Unit,
     swipeEnabled: Boolean,

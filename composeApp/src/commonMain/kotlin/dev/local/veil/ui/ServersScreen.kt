@@ -30,10 +30,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.local.veil.core.ConnectionStyle
@@ -125,7 +124,6 @@ fun ServersScreen(
     val sortPings = if (byPing && !state.ping.pinging) state.ping.pings else null
     val reduceMotion = LocalReduceMotion.current
     val collapsed = state.settings.collapsedGroups
-    val seen = remember { mutableSetOf<Any>() }
     val grouping = state.settings.listGrouping
     val language = LocalLanguage.current
     val russian = language == dev.local.veil.core.AppLanguage.RU
@@ -330,7 +328,7 @@ fun ServersScreen(
             }
             ListGrouping.PROTOCOL -> {
                 ordered.groupBy { server ->
-                    if (server.isPlaceholder) "__info__" else server.proto.wire.uppercase()
+                    if (server.isPlaceholder) "__info__" else server.proto.displayName
                 }.entries
                     .sortedWith(compareBy({ it.key == "__info__" }, { it.key }))
                     .map { (proto, list) ->
@@ -449,7 +447,7 @@ fun ServersScreen(
         }
     }
 
-    val serverList: @Composable (Modifier, Boolean, Boolean, Boolean) -> Unit = { listModifier, withTopStatus, withBottomOverlay, narrow ->
+    val serverList: @Composable (Modifier, Boolean, Boolean) -> Unit = { listModifier, withTopStatus, withBottomOverlay ->
         Box(listModifier) {
             Column(Modifier.fillMaxSize()) {
                 if (sourceTabs.size > 2) {
@@ -520,13 +518,13 @@ fun ServersScreen(
                             ) {
                                 Text(if (allSelected) tr("Снять", "Clear") else tr("Все", "All"))
                             }
-                            Button(
+                            FilledTonalButton(
                                 onClick = { confirmDeleteSelected = true },
                                 enabled = selectedForDelete.isNotEmpty(),
                                 shapes = ButtonDefaults.shapes(),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError,
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
                                 ),
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
                                 modifier = Modifier.height(40.dp),
@@ -540,7 +538,7 @@ fun ServersScreen(
                 }
 
                 RefreshableBox(
-                    enabled = !state.isTv && !selectingManual,
+                    enabled = !state.isTv && !selectingManual && state.subscriptions.isNotEmpty(),
                     isRefreshing = state.busy,
                     onRefresh = { state.refreshAll() },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -585,7 +583,6 @@ fun ServersScreen(
                                         query = query,
                                         onQueryChange = onQueryChange,
                                         autoFocus = false,
-                                        resultCount = if (needle.isNotEmpty()) matchingServers.size else null,
                                         modifier = Modifier.weight(1f),
                                     )
                                     if (hasFavorites || favoritesOnly) {
@@ -632,39 +629,55 @@ fun ServersScreen(
                         if (groups.isEmpty()) {
                             item {
                                 Column(
-                                    modifier = Modifier
-                                        .staggerIn(seen, "empty", 0)
-                                        .padding(top = 36.dp, start = 16.dp, end = 16.dp),
+                                    modifier = Modifier.padding(top = 36.dp, start = 16.dp, end = 16.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
+                                    val pingMeasuring = aliveOnly && matchingServers.any { it.id in state.ping.pingingIds }
+                                    val aliveUnmeasured = aliveOnly && matchingServers.isNotEmpty() &&
+                                        matchingServers.none { it.id in state.ping.pings } && !pingMeasuring
                                     Text(
                                         text = when {
-                                            aliveOnly && matchingServers.any { it.id in state.ping.pingingIds } ->
-                                                tr("Измеряем задержку…", "Measuring latency…")
+                                            pingMeasuring -> tr("Измеряем задержку…", "Measuring latency…")
                                             aliveOnly && matchingServers.any { it.id in state.ping.pings } ->
                                                 tr("Нет ответивших серверов", "No servers responded")
-                                            aliveOnly && matchingServers.isNotEmpty() ->
-                                                tr("Запустите пинг, чтобы найти ответившие серверы", "Run ping to find responding servers")
+                                            aliveUnmeasured -> tr("Сначала проверьте пинг серверов", "Test server ping to find responding servers")
                                             favoritesOnly && tags.isEmpty() && countries.isEmpty() && query.isBlank() ->
-                                                tr("Удерживайте сервер и нажмите «В избранное»", "Long-press a server and tap Add to favorites")
+                                                tr("В избранном пока пусто", "No favorite servers yet")
                                             tags.isNotEmpty() || countries.isNotEmpty() || query.isNotBlank() ->
-                                                tr("Нет серверов по этим условиям", "No servers match")
+                                                tr("Нет серверов по этим условиям", "No matching servers")
                                             else -> tr("Нет видимых серверов", "No visible servers")
                                         },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    if (otherSourcesMatches > 0) {
-                                        TextButton(
-                                            onClick = { selectSource(SOURCE_FILTER_ALL) },
-                                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                                        ) {
-                                            Text(
-                                                tr(
-                                                    "Найдено в других подписках: $otherSourcesMatches",
-                                                    "Found in other subscriptions: $otherSourcesMatches",
-                                                ),
-                                            )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (aliveUnmeasured) {
+                                            FilledTonalButton(
+                                                onClick = { state.ping.pingTargets(matchingServers) },
+                                                enabled = !state.ping.pinging,
+                                            ) {
+                                                Text(tr("Проверить пинг", "Test ping"))
+                                            }
+                                        }
+                                        if (otherSourcesMatches > 0) {
+                                            FilledTonalButton(onClick = { selectSource(SOURCE_FILTER_ALL) }) {
+                                                Text(
+                                                    tr(
+                                                        "Показать во «Все» ($otherSourcesMatches)",
+                                                        "Show $otherSourcesMatches in All",
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                        if (favoritesOnly || aliveOnly || tags.isNotEmpty() || countries.isNotEmpty() || query.isNotBlank()) {
+                                            TextButton(
+                                                onClick = {
+                                                    state.clearHomeFilters()
+                                                    if (query.isNotBlank()) onQueryChange("")
+                                                },
+                                            ) {
+                                                Text(tr("Сбросить фильтры", "Clear filters"))
+                                            }
                                         }
                                     }
                                 }
@@ -702,7 +715,6 @@ fun ServersScreen(
                                         GroupHeader(
                                             modifier = if (state.isTv || reduceMotion) Modifier else Modifier.animateItem(),
                                             group = group,
-                                            narrow = narrow,
                                             expanded = expanded,
                                             pinging = groupPinging,
                                             pingEnabled = !state.ping.pinging,
@@ -728,7 +740,6 @@ fun ServersScreen(
                                             countryByServer[server.id]?.let(dev.local.veil.core.NodeFacets::flag).orEmpty()
                                         }
                                         ServerRow(
-                                            narrow = narrow,
                                             thumbnail = scene?.let { thumbnails.getOrPut(it) { renderScenery(it, false, 240, 120) } },
                                             countryFlag = flag,
                                             modifier = if (state.isTv || reduceMotion) Modifier else Modifier.animateItem(),
@@ -821,14 +832,13 @@ fun ServersScreen(
                         )
                     }
                 }
-                serverList(Modifier.weight(1f).fillMaxHeight(), false, false, false)
+                serverList(Modifier.weight(1f).fillMaxHeight(), false, false)
             }
         } else {
             serverList(
                 Modifier.fillMaxSize(),
                 hasTopCard,
                 hasBottomControl,
-                maxWidth < 390.dp * LocalDensity.current.fontScale,
             )
         }
     }
@@ -888,7 +898,6 @@ fun ServersScreen(
     sheetServer?.let { server ->
         ServerActionsSheet(
             state = state,
-            status = status,
             server = server,
             onDismiss = { sheetServer = null },
             onStartSelect = if (server.source == null) {
@@ -916,10 +925,6 @@ fun ServersScreen(
             title = group.title,
             source = group.source,
             servers = state.servers.filter { it.source == group.source },
-            collapsed = group.key in collapsed,
-            onToggleCollapse = {
-                state.setCollapsedGroups(if (group.key in collapsed) collapsed - group.key else collapsed + group.key)
-            },
             onDismiss = { sheetGroup = null },
             onOpenSettings = { onOpenSourceSettings(group.source ?: MANUAL_SOURCE_KEY) },
             onStartSelect = if (group.isManual) {

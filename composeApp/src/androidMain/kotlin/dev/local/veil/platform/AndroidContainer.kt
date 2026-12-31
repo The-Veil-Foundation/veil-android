@@ -666,6 +666,7 @@ class AndroidContainer(activity: ComponentActivity) : AppContainer {
     private val androidStats = AndroidStatsStore.get(appContext)
     override val stats: StatsStore = androidStats
     override val supportsAppIconSwitch: Boolean = true
+    override val supportsAppRules: Boolean get() = android.os.Build.VERSION.SDK_INT >= 29
     override fun applyAppIcon(style: dev.local.veil.core.AppIconStyle) {
         AndroidAppIconManager.apply(appContext, style)
     }

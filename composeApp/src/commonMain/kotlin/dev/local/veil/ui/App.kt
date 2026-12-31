@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,7 +39,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -179,7 +177,7 @@ fun App(container: AppContainer) {
     LaunchedEffect(status.isConnected, status.serverFailing, status.noNetwork) {
         if (status.isConnected && status.serverFailing && !status.noNetwork) {
             state.showBulletin(
-                tr("Сервер не отвечает — попробуйте переключить узел", "Server is failing — try switching nodes"),
+                tr("Сервер не отвечает — попробуйте выбрать другой", "Server unreachable — try another server"),
                 BulletinKind.ERROR,
             )
         }
@@ -445,26 +443,28 @@ fun App(container: AppContainer) {
                                     )
                                     Column {
                                         Text("Veil", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                        Text(
-                                            when {
-                                                status.reconnecting -> tr("Переподключение (${status.reconnectAttempt})…", "Reconnecting (${status.reconnectAttempt})…")
-                                                status.isConnected && status.noNetwork -> tr("Нет сети", "No network")
-                                                status.isConnected && status.serverFailing -> tr("Сервер не отвечает", "Server unreachable")
-                                                status.isConnected -> tr("Защищено", "Protected") + (status.proxyEndpoint?.let { " · $it" } ?: "")
-                                                status.isPaused -> tr("Пауза", "Paused")
-                                                status.phase == VpnPhase.CONNECTING -> tr("Подключаем…", "Connecting…")
-                                                status.phase == VpnPhase.ERROR -> tr("Ошибка подключения", "Connection error")
-                                                else -> tr("Не защищено", "Unprotected")
-                                            },
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = when {
-                                                status.phase == VpnPhase.ERROR || status.isDegraded -> MaterialTheme.colorScheme.error
-                                                status.isConnected -> MaterialTheme.colorScheme.primary
-                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            maxLines = 1,
-                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                        )
+                                        if (!hasTopConnectCard) {
+                                            Text(
+                                                when {
+                                                    status.reconnecting -> tr("Переподключение (${status.reconnectAttempt})…", "Reconnecting (${status.reconnectAttempt})…")
+                                                    status.isConnected && status.noNetwork -> tr("Нет сети", "No network")
+                                                    status.isConnected && status.serverFailing -> tr("Сервер не отвечает", "Server unreachable")
+                                                    status.isConnected -> tr("Защищено", "Protected")
+                                                    status.isPaused -> tr("Пауза", "Paused")
+                                                    status.phase == VpnPhase.CONNECTING -> tr("Подключаем…", "Connecting…")
+                                                    status.phase == VpnPhase.ERROR -> tr("Ошибка подключения", "Connection error")
+                                                    else -> tr("Не защищено", "Unprotected")
+                                                },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = when {
+                                                    status.phase == VpnPhase.ERROR || status.isDegraded -> MaterialTheme.colorScheme.error
+                                                    status.isConnected -> MaterialTheme.colorScheme.primary
+                                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -495,7 +495,7 @@ fun App(container: AppContainer) {
                                     shape = RoundedCornerShape(16.dp),
                                     pressedShape = RoundedCornerShape(10.dp),
                                 ),
-                                modifier = Modifier.padding(end = 8.dp).size(44.dp),
+                                modifier = Modifier.padding(end = 8.dp).size(42.dp),
                             ) {
                                 AppIcon(AppIcons.Settings, tr("Настройки", "Settings"))
                             }
@@ -539,7 +539,6 @@ fun App(container: AppContainer) {
                                     containerColor = scheme.surfaceContainerHigh,
                                     tonalElevation = 0.dp,
                                     shadowElevation = 10.dp,
-                                    border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.24f)),
                                 ) {
                                     val primaryItems = buildList {
                                         if (hasSources && Tab.SUBS !in tabs) {
@@ -547,8 +546,8 @@ fun App(container: AppContainer) {
                                                 ExpressiveMenuEntry(
                                                     label = tr("Источники", "Sources"),
                                                     icon = AppIcons.Layers,
-                                                    badgeBg = scheme.primaryContainer,
-                                                    badgeFg = scheme.onPrimaryContainer,
+                                                    badgeBg = scheme.surfaceContainer,
+                                                    badgeFg = scheme.onSurfaceVariant,
                                                 ) {
                                                     showTopMenu = false
                                                     openedSource = null
@@ -557,17 +556,19 @@ fun App(container: AppContainer) {
                                                 },
                                             )
                                         }
-                                        add(
-                                            ExpressiveMenuEntry(
-                                                label = tr("Обновить подписки", "Refresh"),
-                                                icon = AppIcons.Refresh,
-                                                badgeBg = scheme.secondaryContainer,
-                                                badgeFg = scheme.onSecondaryContainer,
-                                            ) {
-                                                showTopMenu = false
-                                                state.refreshAll()
-                                            },
-                                        )
+                                        if (state.subscriptions.isNotEmpty()) {
+                                            add(
+                                                ExpressiveMenuEntry(
+                                                    label = tr("Обновить подписки", "Refresh subscriptions"),
+                                                    icon = AppIcons.Refresh,
+                                                    badgeBg = scheme.surfaceContainer,
+                                                    badgeFg = scheme.onSurfaceVariant,
+                                                ) {
+                                                    showTopMenu = false
+                                                    state.refreshAll()
+                                                },
+                                            )
+                                        }
                                         if (state.ping.pinging) {
                                             add(
                                                 ExpressiveMenuEntry(
@@ -585,8 +586,8 @@ fun App(container: AppContainer) {
                                                 ExpressiveMenuEntry(
                                                     label = tr("Проверить пинг", "Test ping"),
                                                     icon = AppIcons.Stopwatch,
-                                                    badgeBg = scheme.tertiaryContainer,
-                                                    badgeFg = scheme.onTertiaryContainer,
+                                                    badgeBg = scheme.surfaceContainer,
+                                                    badgeFg = scheme.onSurfaceVariant,
                                                 ) {
                                                     showTopMenu = false
                                                     val activeKey = dev.local.veil.core.resolveHomeSourceKey(
@@ -645,13 +646,13 @@ fun App(container: AppContainer) {
                         } else if (bar == 103 || bar == 104) {
                             SourceDetailHeaderActions(state = state, subscription = activeSourceSub)
                         } else if (showAddButton && bar == Tab.SUBS.ordinal) {
-                            FilledIconButton(
+                            FilledTonalIconButton(
                                 onClick = { showAdd = true },
                                 shapes = IconButtonDefaults.shapes(
                                     shape = RoundedCornerShape(16.dp),
                                     pressedShape = RoundedCornerShape(10.dp),
                                 ),
-                                modifier = Modifier.padding(start = 6.dp, end = 8.dp).size(44.dp),
+                                modifier = Modifier.padding(start = 6.dp, end = 8.dp).size(42.dp),
                             ) { AppIcon(AppIcons.Add, tr("Добавить", "Add")) }
                         }
                     },
@@ -698,7 +699,6 @@ fun App(container: AppContainer) {
                 LogsScreen(
                     provider = container.logs,
                     modifier = modifier.fillMaxSize(),
-                    onBack = { showLogs = false },
                     onBulletin = { state.showBulletin(it) },
                 )
             } else if (overlay == 1) {
@@ -709,17 +709,14 @@ fun App(container: AppContainer) {
                 val key = homeSourceDetail ?: lastHomeSourceDetail
                 SourceDetail(
                     state = state,
-                    status = status,
                     subscription = key?.let { k -> state.subscriptions.firstOrNull { it.url == k } },
                     modifier = modifier.fillMaxSize(),
                     onBack = { homeSourceDetail = null },
-                    showHeader = false,
                 )
             } else {
                 TabNavigation(
                     page = tab,
                     tabs = navTabs,
-                    pageOrder = { it.ordinal },
                     previous = when {
                         showLogs || showSplit || showReceive || homeSourceDetail != null || serverQuery.isNotEmpty() -> null
                         tab == Tab.SUBS && openedSource != null -> null
@@ -761,13 +758,13 @@ fun App(container: AppContainer) {
                         )
                         Tab.SUBS -> SubscriptionsScreen(
                             state = state,
-                            status = status,
                             modifier = modifier.fillMaxSize(),
                             opened = openedSource,
                             onOpen = ::openSourceInTab,
                             onBackFromDetail = { openedSource = null },
                             onAdd = { showAdd = true },
                             onOpenReceive = { showReceive = true },
+                            onScanQr = if (qrSupported && !state.isTv) ({ showQr = true }) else null,
                         )
                         Tab.ROUTING -> RoutingScreen(
                             state = state,
@@ -840,7 +837,10 @@ fun App(container: AppContainer) {
                 onCancel = if (state.isTv) ({ showAdd = false }) else null,
 
                 onScan = if (qrSupported && !state.isTv) {
-                    { showQr = true }
+                    {
+                        showAdd = false
+                        showQr = true
+                    }
                 } else {
                     null
                 },

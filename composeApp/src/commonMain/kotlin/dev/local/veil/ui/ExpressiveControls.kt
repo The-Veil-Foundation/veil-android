@@ -1,11 +1,7 @@
 package dev.local.veil.ui
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -80,7 +76,7 @@ internal fun ExpressiveToggleChip(
     modifier: Modifier = Modifier,
     leadingIcon: ImageVector? = null,
     trailingIcon: ImageVector? = null,
-    showCheckmark: Boolean = leadingIcon == null && trailingIcon == null,
+    showCheckmark: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     TonalToggleButton(

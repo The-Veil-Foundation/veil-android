@@ -1,7 +1,7 @@
 package dev.local.veil.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -32,6 +34,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,9 +55,25 @@ private val SUPPORTED_DNS_KINDS = listOf(
     DnsServerKind.TCP,
 )
 
+private fun dnsDisplayName(entry: DnsServerEntry): String = when (entry.tag) {
+    "dns-remote" -> tr("Основной DNS", "Default DNS")
+    "dns-local" -> tr("Локальный DNS", "Local DNS")
+    "dns-fakeip" -> "FakeIP"
+    else -> entry.tag.ifBlank { tr("DNS-сервер", "DNS server") }
+}
+
+private fun dnsEndpointText(entry: DnsServerEntry): String = buildString {
+    if (entry.server.isBlank()) return@buildString
+    append(entry.server)
+    entry.port?.let { append(":$it") }
+    if (entry.kind.needsPath && entry.path.isNotBlank()) {
+        append(entry.path)
+    }
+}
+
 /**
  * DNS editor matching macOS `DNSEditor.swift`:
- * Handle DNS in tunnel (+ warning when off), IPv4 only, FakeIP, and resolver list
+ * Handle DNS in tunnel (+ warning when off), IPv4 only, FakeIP, and DNS server list
  * (DoH, DoH3, DoT, DoQ, UDP, TCP).
  */
 @Composable
@@ -66,10 +86,12 @@ internal fun DnsPane(
     val scheme = MaterialTheme.colorScheme
     var editing by remember { mutableStateOf<DnsServerEntry?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(false) }
 
     val visibleServers = remember(dns.servers) {
         dns.servers.filter { it.kind != DnsServerKind.LOCAL && it.tag != "dns-bootstrap" }
     }
+    val hasCustomChanges = dns != DnsSettings() || effectiveFakeIp != DnsSettings().fakeIpEnabled
 
     fun uniqueTag(): String {
         var idx = 1
@@ -84,7 +106,6 @@ internal fun DnsPane(
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 1. Resolver general section (matching macOS DNSEditor.generalSection)
         RoutingCard {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -92,7 +113,7 @@ internal fun DnsPane(
             ) {
                 AccentIcon(AppIcons.Global, Accent.PRIMARY, size = 40.dp)
                 Text(
-                    tr("Резолвер", "Resolver"),
+                    "DNS",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -101,7 +122,13 @@ internal fun DnsPane(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { state.saveDns(dns.copy(enabled = !dns.enabled, fakeIpEnabled = effectiveFakeIp)) },
+                    .clip(RoundedCornerShape(14.dp))
+                    .toggleable(
+                        value = dns.enabled,
+                        role = Role.Switch,
+                        onValueChange = { state.saveDns(dns.copy(enabled = it, fakeIpEnabled = effectiveFakeIp)) },
+                    )
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -111,13 +138,10 @@ internal fun DnsPane(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                Switch(
-                    checked = dns.enabled,
-                    onCheckedChange = { state.saveDns(dns.copy(enabled = it, fakeIpEnabled = effectiveFakeIp)) },
-                )
+                Switch(checked = dns.enabled, onCheckedChange = null)
             }
 
-            if (!dns.enabled) {
+            AnimatedVisibility(visible = !dns.enabled) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = scheme.tertiaryContainer.copy(alpha = 0.7f),
@@ -135,8 +159,8 @@ internal fun DnsPane(
                         )
                         Text(
                             tr(
-                                "Когда выключено, имена резолвит сеть провайдера — туннель ведёт соединение, но заблокированный или подменённый DNS-домен останется сломанным.",
-                                "With this off, names are resolved by your network's own resolver — the tunnel carries the connection, but a domain that resolver blocks or poisons stays broken.",
+                                "DNS-запросы пойдут через сеть провайдера — заблокированные там домены могут не открыться.",
+                                "DNS requests use your network directly, so domains blocked by your ISP may fail to open.",
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onTertiaryContainer,
@@ -145,168 +169,175 @@ internal fun DnsPane(
                 }
             }
 
-            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
+            AnimatedVisibility(visible = dns.enabled) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
 
-            val ipv4Only = dns.strategy == "ipv4_only"
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        state.saveDns(
-                            dns.copy(
-                                strategy = if (ipv4Only) "prefer_ipv4" else "ipv4_only",
-                                fakeIpEnabled = effectiveFakeIp,
-                            ),
-                        )
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    tr("Только IPv4", "IPv4 only"),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-                Switch(
-                    checked = ipv4Only,
-                    onCheckedChange = {
-                        state.saveDns(
-                            dns.copy(
-                                strategy = if (it) "ipv4_only" else "prefer_ipv4",
-                                fakeIpEnabled = effectiveFakeIp,
-                            ),
-                        )
-                    },
-                )
-            }
-
-            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { state.saveDns(dns.copy(fakeIpEnabled = !effectiveFakeIp)) },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        "FakeIP",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        tr(
-                            "Отвечает мгновенно из приватного диапазона и сохраняет домен для правил. Ломает программы, которые сами резолвят имена.",
-                            "Answers instantly from a private range and keeps the domain visible to rules. Breaks software that resolves names itself.",
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = effectiveFakeIp,
-                    onCheckedChange = { state.saveDns(dns.copy(fakeIpEnabled = it)) },
-                )
-            }
-        }
-
-        // 2. DNS Servers section (matching macOS DNSEditor.serversSection)
-        RoutingCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    tr("Резолверы", "Servers"),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                CountBadge(visibleServers.size)
-                Spacer(Modifier.weight(1f))
-                FilledTonalButton(
-                    onClick = { creating = true },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    AppIcon(AppIcons.Add, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(tr("Добавить", "Add resolver"), style = MaterialTheme.typography.labelLarge)
-                }
-            }
-
-            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
-
-            visibleServers.forEach { entry ->
-                val isBuiltin = entry.tag in BUILTIN_DNS_TAGS
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = scheme.surfaceContainerHigh.copy(alpha = 0.7f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { editing = entry },
-                ) {
+                    val ipv4Only = dns.strategy == "ipv4_only"
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        AppIcon(AppIcons.Global, tint = scheme.primary, modifier = Modifier.size(20.dp))
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                entry.tag.ifBlank { tr("Резолвер", "Resolver") },
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val detail = buildString {
-                                append(dnsKindTitle(entry.kind))
-                                if (entry.server.isNotBlank()) {
-                                    append(" · ")
-                                    append(entry.server)
-                                    entry.port?.let { append(":$it") }
-                                    if (entry.kind.needsPath && entry.path.isNotBlank()) {
-                                        append(entry.path)
-                                    }
-                                }
-                            }
-                            Text(
-                                detail,
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (!isBuiltin) {
-                            IconButton(
-                                onClick = {
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .toggleable(
+                                value = ipv4Only,
+                                role = Role.Switch,
+                                onValueChange = {
                                     state.saveDns(
                                         dns.copy(
-                                            servers = dns.servers.filterNot { it.id == entry.id },
+                                            strategy = if (it) "ipv4_only" else "prefer_ipv4",
                                             fakeIpEnabled = effectiveFakeIp,
                                         ),
                                     )
                                 },
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                AppIcon(AppIcons.Trash, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                            }
+                            )
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            tr("Только IPv4", "IPv4 only"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(checked = ipv4Only, onCheckedChange = null)
+                    }
+
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .toggleable(
+                                value = effectiveFakeIp,
+                                role = Role.Switch,
+                                onValueChange = { state.saveDns(dns.copy(fakeIpEnabled = it)) },
+                            )
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "FakeIP",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                tr(
+                                    "Виртуальные адреса для быстрых ответов и точных правил по доменам.",
+                                    "Virtual addresses for faster lookups and accurate domain rules.",
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
                         }
+                        Switch(checked = effectiveFakeIp, onCheckedChange = null)
                     }
                 }
             }
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextButton(
-                    onClick = { state.saveDns(DnsSettings()) },
+        AnimatedVisibility(visible = dns.enabled) {
+            RoutingCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(tr("Сбросить по умолчанию", "Restore defaults"))
+                    Text(
+                        tr("DNS-серверы", "DNS servers"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    FilledTonalButton(
+                        onClick = { creating = true },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        AppIcon(AppIcons.Add, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(tr("Добавить DNS", "Add DNS server"), style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.35f))
+
+                visibleServers.forEach { entry ->
+                    val isBuiltin = entry.tag in BUILTIN_DNS_TAGS
+                    val endpoint = dnsEndpointText(entry)
+                    Surface(
+                        onClick = { editing = entry },
+                        shape = RoundedCornerShape(18.dp),
+                        color = scheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            AppIcon(AppIcons.Global, tint = scheme.primary, modifier = Modifier.size(20.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    dnsDisplayName(entry),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        dnsKindTitle(entry.kind),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                    if (endpoint.isNotBlank()) {
+                                        Text(
+                                            endpoint,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                    }
+                                }
+                            }
+                            if (!isBuiltin) {
+                                IconButton(
+                                    onClick = {
+                                        state.saveDns(
+                                            dns.copy(
+                                                servers = dns.servers.filterNot { it.id == entry.id },
+                                                fakeIpEnabled = effectiveFakeIp,
+                                            ),
+                                        )
+                                    },
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    AppIcon(AppIcons.Trash, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            AppIcon(AppIcons.ChevronRight, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
+                if (hasCustomChanges) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(onClick = { confirmReset = true }) {
+                            Text(tr("Сбросить по умолчанию", "Restore defaults"))
+                        }
+                    }
                 }
             }
         }
@@ -314,9 +345,35 @@ internal fun DnsPane(
         Spacer(Modifier.height(16.dp))
     }
 
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text(tr("Сбросить настройки DNS?", "Restore default DNS?"), fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text(
+                    tr(
+                        "Пользовательские DNS-серверы будут удалены, а настройки вернутся к значениям по умолчанию.",
+                        "Custom DNS servers will be removed and settings restored to defaults.",
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    state.saveDns(DnsSettings())
+                }) {
+                    Text(tr("Сбросить", "Restore"), color = scheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReset = false }) { Text(tr("Отмена", "Cancel")) }
+            },
+        )
+    }
+
     if (creating || editing != null) {
         val entry = editing ?: DnsServerEntry(
-            tag = uniqueTag(),
+            tag = "",
             kind = DnsServerKind.HTTPS,
             server = "",
             path = "/dns-query",
@@ -325,6 +382,7 @@ internal fun DnsPane(
             initial = entry,
             isNew = creating,
             isBuiltin = !creating && entry.tag in BUILTIN_DNS_TAGS,
+            fallbackTag = uniqueTag(),
             onDismiss = { creating = false; editing = null },
             onSave = { saved ->
                 val servers = dns.servers.toMutableList()
@@ -353,11 +411,12 @@ private fun DnsServerDialog(
     initial: DnsServerEntry,
     isNew: Boolean,
     isBuiltin: Boolean,
+    fallbackTag: String,
     onDismiss: () -> Unit,
     onSave: (DnsServerEntry) -> Unit,
     onDelete: () -> Unit,
 ) {
-    var tag by remember { mutableStateOf(initial.tag) }
+    var tag by remember { mutableStateOf(if (isNew) "" else initial.tag) }
     var kind by remember {
         mutableStateOf(if (initial.kind in SUPPORTED_DNS_KINDS) initial.kind else DnsServerKind.HTTPS)
     }
@@ -366,14 +425,20 @@ private fun DnsServerDialog(
     var path by remember { mutableStateOf(initial.path) }
 
     EditorDialog(
-        title = if (isNew) tr("Добавить резолвер", "Add resolver") else tr("Резолвер", "Resolver"),
+        title = when {
+            isNew -> tr("Новый DNS-сервер", "Add DNS server")
+            isBuiltin -> dnsDisplayName(initial)
+            else -> tr("Редактировать DNS", "Edit DNS server")
+        },
         onDismiss = onDismiss,
         onDelete = if (isNew || isBuiltin) null else onDelete,
+        saveEnabled = server.isNotBlank(),
+        saveLabel = if (isNew) tr("Добавить DNS", "Add DNS server") else tr("Сохранить", "Save"),
         icon = AppIcons.Global,
         onSave = {
             onSave(
                 initial.copy(
-                    tag = if (isBuiltin) initial.tag else tag.trim().ifBlank { "dns" },
+                    tag = if (isBuiltin) initial.tag else tag.trim().ifBlank { fallbackTag },
                     kind = kind,
                     server = server.trim(),
                     port = port.toIntOrNull(),
@@ -382,16 +447,18 @@ private fun DnsServerDialog(
             )
         },
     ) {
-        OutlinedTextField(
-            colors = veilFieldColors(),
-            value = tag,
-            onValueChange = { tag = it },
-            label = { Text(tr("Название", "Name")) },
-            enabled = !isBuiltin,
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        if (!isBuiltin) {
+            OutlinedTextField(
+                colors = veilFieldColors(),
+                value = tag,
+                onValueChange = { tag = it },
+                label = { Text(tr("Название", "Name")) },
+                placeholder = { Text("Cloudflare") },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         ChipRow(
             title = tr("Протокол", "Protocol"),
             options = SUPPORTED_DNS_KINDS.map { dnsKindTitle(it) to (kind == it) },
@@ -405,7 +472,7 @@ private fun DnsServerDialog(
             placeholder = { Text("1.1.1.1") },
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth(),
         )
 
@@ -415,9 +482,10 @@ private fun DnsServerDialog(
                     colors = veilFieldColors(),
                     value = port,
                     onValueChange = { port = it.filter(Char::isDigit).take(5) },
-                    label = { Text(tr("Порт", "Port")) },
+                    label = { Text(tr("Порт (необяз.)", "Port (optional)")) },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1f),
                 )
                 OutlinedTextField(
@@ -428,7 +496,7 @@ private fun DnsServerDialog(
                     placeholder = { Text("/dns-query") },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1.4f),
                 )
             }
@@ -438,8 +506,9 @@ private fun DnsServerDialog(
                 value = port,
                 onValueChange = { port = it.filter(Char::isDigit).take(5) },
                 label = { Text(tr("Порт (необязательно)", "Port (optional)")) },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
         }

@@ -73,7 +73,7 @@ fun ReceiveScreen(state: VeilState, modifier: Modifier = Modifier) {
                         Text(
                             tr("Нет локальной сети", "No local network"),
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Black,
+                            fontWeight = FontWeight.Bold,
                         )
                         Text(
                             tr("Подключитесь к Wi-Fi или Ethernet и откройте экран снова.", "Connect to Wi-Fi or Ethernet and open this screen again."),
@@ -137,13 +137,6 @@ fun ReceiveScreen(state: VeilState, modifier: Modifier = Modifier) {
 
         val infoBlock: @Composable (Modifier) -> Unit = { blockModifier ->
             Column(blockModifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (wide) {
-                    Text(
-                        tr("Перенос с телефона", "Transfer from phone"),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Black,
-                    )
-                }
                 SettingsGroup(
                     title = tr("Как отправить", "How to send"),
                     icon = AppIcons.Qr,
@@ -185,7 +178,10 @@ fun ReceiveScreen(state: VeilState, modifier: Modifier = Modifier) {
                     ) {
                         AppIcon(AppIcons.Wifi, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            tr("Передача идёт только внутри вашей сети, адрес действует, пока открыт этот экран. Нет Veil на втором устройстве? Отсканируйте код камерой — откроется страница, куда можно вставить ссылку.", "Transfer stays inside your network; the address works while this screen is open. No Veil on the other device? Scan the code with the camera — a page opens where you can paste a link."),
+                            tr(
+                                "Передача работает только в локальной сети. Код также можно открыть обычной камерой.",
+                                "Local network only. You can also scan with any camera to paste a link.",
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

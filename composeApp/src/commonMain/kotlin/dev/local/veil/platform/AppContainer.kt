@@ -253,6 +253,8 @@ interface AppContainer {
 
     val supportsAppIconSwitch: Boolean get() = false
 
+    val supportsAppRules: Boolean get() = true
+
     fun applyAppIcon(style: AppIconStyle) {}
 
     suspend fun checkNodeConfig(node: ProxyConfig): Result<Unit>? = null

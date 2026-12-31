@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -23,15 +22,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -110,16 +110,19 @@ internal fun SegmentAction(
     onClick: () -> Unit,
     icon: ImageVector? = null,
     enabled: Boolean = true,
+    subtitleMonospace: Boolean = false,
 ) {
-    SegmentRow(onClick = if (enabled) onClick else null) {
+    SegmentRow(onClick = if (enabled) onClick else null, enabled = enabled) {
         icon?.let { SegmentIcon(it) }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            subtitle?.let { SegmentCaption(it) }
+            subtitle?.let { SegmentCaption(it, monospace = subtitleMonospace) }
         }
         AppIcon(
             AppIcons.ChevronRight,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier
+                .size(18.dp)
+                .graphicsLayer { alpha = if (enabled) 1f else 0f },
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -132,6 +135,7 @@ internal fun SegmentChoice(
     options: List<SegmentOption>,
     subtitle: String? = null,
     icon: ImageVector? = null,
+    segmented: Boolean = options.size in 2..3,
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(
@@ -144,29 +148,41 @@ internal fun SegmentChoice(
                 subtitle?.let { SegmentCaption(it) }
             }
         }
-        if (options.size in 2..4 && options.all { it.label.length <= 8 }) {
+        if (segmented && options.size in 2..4) {
             ConnectedChoices(
                 count = options.size,
                 selected = options.indexOfFirst { it.selected },
                 onSelect = { options[it].onClick() },
                 modifier = Modifier.padding(top = 12.dp),
             ) { index ->
-                Text(options[index].label, style = MaterialTheme.typography.labelLarge,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text(
+                    options[index].label,
+                    style = MaterialTheme.typography.labelLarge,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         } else {
             FlowRow(
-                Modifier.fillMaxWidth().padding(top = 6.dp),
+                Modifier.fillMaxWidth().padding(top = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                options.forEach { option -> ChipSmall(option.label, option.selected, option.onClick) }
+                options.forEach { option ->
+                    ExpressiveToggleChip(
+                        selected = option.selected,
+                        onClick = option.onClick,
+                        label = option.label,
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-internal fun SegmentInfo(label: String, value: String) {
+internal fun SegmentInfo(label: String, value: String, monospace: Boolean = false) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -180,7 +196,11 @@ internal fun SegmentInfo(label: String, value: String) {
         )
         Text(
             value,
-            style = MaterialTheme.typography.bodyMedium,
+            style = if (monospace) {
+                MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+            } else {
+                MaterialTheme.typography.bodyMedium
+            },
             fontWeight = FontWeight.SemiBold,
         )
     }
@@ -193,7 +213,11 @@ internal fun SegmentInput(
     label: String,
     icon: ImageVector? = null,
     textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    monospace: Boolean = false,
+    isError: Boolean = false,
+    errorText: String? = null,
 ) {
+    val resolvedStyle = if (monospace) textStyle.copy(fontFamily = FontFamily.Monospace) else textStyle
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -207,13 +231,19 @@ internal fun SegmentInput(
                 )
             }
         },
-        textStyle = textStyle,
+        textStyle = resolvedStyle,
+        isError = isError,
+        supportingText = if (isError && !errorText.isNullOrBlank()) {
+            { Text(errorText) }
+        } else {
+            null
+        },
         singleLine = true,
         shape = RoundedCornerShape(16.dp),
         colors = veilFieldColors(),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
 
@@ -227,6 +257,7 @@ internal class SegmentOption(
 private fun SegmentRow(
     onClick: (() -> Unit)?,
     checked: Boolean? = null,
+    enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -242,8 +273,12 @@ private fun SegmentRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 72.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = if (enabled) 1f else 0.38f
+            }
             .then(clickable)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -262,20 +297,15 @@ private fun SegmentIcon(icon: ImageVector) {
 }
 
 @Composable
-private fun SegmentCaption(text: String) {
+private fun SegmentCaption(text: String, monospace: Boolean = false) {
     Text(
         text,
-        style = MaterialTheme.typography.bodySmall,
+        style = if (monospace) {
+            MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+        } else {
+            MaterialTheme.typography.bodySmall
+        },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-@Composable
-fun ChipSmall(text: String, selected: Boolean, onClick: () -> Unit) {
-    ExpressiveToggleChip(
-        selected = selected,
-        onClick = onClick,
-        label = text,
     )
 }
 

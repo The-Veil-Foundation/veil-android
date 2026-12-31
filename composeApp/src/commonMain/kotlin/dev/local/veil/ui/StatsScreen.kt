@@ -1,13 +1,9 @@
 package dev.local.veil.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -114,50 +110,20 @@ internal fun StatsScreen(
                     Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                tr("Эта неделя", "This week"),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = scheme.primary,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                formatBytes(weekTotal),
-                                style = MaterialTheme.typography.displaySmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        val reduced = LocalReduceMotion.current || LocalTvMode.current
-                        val badgeOrbit = if (!reduced && status.isConnected) {
-                            val spin = rememberInfiniteTransition(label = "stats-orbit")
-                            val deg by spin.animateFloat(
-                                initialValue = 0f,
-                                targetValue = 360f,
-                                animationSpec = infiniteRepeatable(tween(24000, easing = LinearEasing)),
-                                label = "stats-orbit-deg",
-                            )
-                            deg
-                        } else 0f
-                        Box(
-                            modifier = Modifier.size(54.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer { rotationZ = badgeOrbit }
-                                    .clip(CachedMaterialShapes.Cookie9Sided)
-                                    .background(scheme.primaryContainer),
-                            )
-                            AppIcon(AppIcons.Stats, tint = scheme.onPrimaryContainer, modifier = Modifier.size(26.dp))
-                        }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            tr("Эта неделя", "This week"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = scheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            formatBytes(weekTotal),
+                            style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
 
                     WeeklyBarChart(
@@ -183,17 +149,33 @@ internal fun StatsScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 color = scheme.primary,
                                 modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                "↓ ${formatBytes(selectedDay.downBytes)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = scheme.onSurface,
-                            )
-                            Text(
-                                "↑ ${formatBytes(selectedDay.upBytes)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = scheme.onSurfaceVariant,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                AppIcon(AppIcons.Down, tint = scheme.onSurface, modifier = Modifier.size(14.dp))
+                                Text(
+                                    formatBytes(selectedDay.downBytes),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                AppIcon(AppIcons.Up, tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                                Text(
+                                    formatBytes(selectedDay.upBytes),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
@@ -203,22 +185,16 @@ internal fun StatsScreen(
                 TrafficStatTile(
                     title = tr("Скачано", "Download"),
                     weeklyValue = formatBytes(weekDown),
-                    sessionSubtitle = if (status.isConnected) {
-                        "${formatSpeed(status.downlinkSpeed)} · ${formatBytes(status.downlink)}"
-                    } else {
-                        tr("За 7 дней", "Last 7 days")
-                    },
+                    sessionSpeed = if (status.isConnected) formatSpeed(status.downlinkSpeed) else null,
+                    sessionTotal = if (status.isConnected) formatBytes(status.downlink) else null,
                     download = true,
                     modifier = Modifier.weight(1f),
                 )
                 TrafficStatTile(
                     title = tr("Отдано", "Upload"),
                     weeklyValue = formatBytes(weekUp),
-                    sessionSubtitle = if (status.isConnected) {
-                        "${formatSpeed(status.uplinkSpeed)} · ${formatBytes(status.uplink)}"
-                    } else {
-                        tr("За 7 дней", "Last 7 days")
-                    },
+                    sessionSpeed = if (status.isConnected) formatSpeed(status.uplinkSpeed) else null,
+                    sessionTotal = if (status.isConnected) formatBytes(status.uplink) else null,
                     download = false,
                     modifier = Modifier.weight(1f),
                 )
@@ -232,30 +208,14 @@ internal fun StatsScreen(
             live = live,
         )
 
-        // Core Logs quick entry card
-        SettingsGroup(
-            title = tr("Логи ядра", "Core logs"),
-            icon = AppIcons.Terminal,
+        // Logs quick entry
+        SegmentedGroup(
             rows = listOf {
                 SegmentAction(
-                    title = tr("Открыть логи приложения и ядра", "Open app and core logs"),
-                    subtitle = when (status.phase) {
-                        VpnPhase.CONNECTED -> when {
-                            status.noNetwork -> tr("Нет сети · ${status.serverName}", "No network · ${status.serverName}")
-                            status.serverFailing -> tr("Сервер не отвечает · ${status.serverName}", "Server unreachable · ${status.serverName}")
-                            else -> tr("Туннель активен · ${status.serverName}", "Tunnel active · ${status.serverName}")
-                        }
-                        VpnPhase.CONNECTING -> if (status.reconnecting) {
-                            tr("Переподключение (${status.reconnectAttempt})…", "Reconnecting (${status.reconnectAttempt})…")
-                        } else {
-                            tr("Подключение…", "Connecting…")
-                        }
-                        VpnPhase.PAUSED -> tr("Туннель на паузе", "Tunnel paused")
-                        VpnPhase.ERROR -> status.message ?: tr("Ошибка подключения", "Connection error")
-                        VpnPhase.DISCONNECTED -> tr("Просмотр, фильтр и экспорт журнала", "Inspect, filter and share logs")
-                    },
+                    title = tr("Логи", "Logs"),
+                    subtitle = status.message?.takeIf { status.phase == VpnPhase.ERROR && it.isNotBlank() },
                     onClick = onOpenLogs,
-                    icon = AppIcons.Note,
+                    icon = AppIcons.Terminal,
                 )
             },
         )
@@ -357,7 +317,7 @@ private fun WeeklyBarChart(
                 Text(
                     weekdayShort(WeeklyStats.dayOfWeekIndex(day.dayEpoch)),
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    fontWeight = FontWeight.Medium,
                     color = if (selected) scheme.primary else scheme.onSurfaceVariant,
                 )
             }
@@ -369,7 +329,8 @@ private fun WeeklyBarChart(
 private fun TrafficStatTile(
     title: String,
     weeklyValue: String,
-    sessionSubtitle: String,
+    sessionSpeed: String?,
+    sessionTotal: String?,
     download: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -389,17 +350,31 @@ private fun TrafficStatTile(
             }
             Text(
                 weeklyValue,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                sessionSubtitle,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (sessionSpeed != null && sessionTotal != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        sessionSpeed,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        sessionTotal,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = (if (download) scheme.onSecondaryContainer else scheme.onTertiaryContainer).copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }
@@ -413,7 +388,9 @@ private fun PacketLossCard(
 ) {
     val scheme = MaterialTheme.colorScheme
     val probe = state.packetLossResult
-    val lossPercent = probe?.lossPercent ?: live?.proxyLossPercent ?: 0f
+    val showLive = status.isConnected && live != null
+    val measured = probe != null || showLive
+    val lossPercent = probe?.lossPercent ?: if (showLive) live.proxyLossPercent else 0f
     val lossRounded = (lossPercent * 10f).roundToInt() / 10f
     val lossText = if (lossRounded == lossRounded.toInt().toFloat()) {
         "${lossRounded.toInt()}%"
@@ -423,7 +400,7 @@ private fun PacketLossCard(
     val (pillBgTarget, pillFgTarget) = when {
         lossPercent >= 10f -> scheme.errorContainer to scheme.onErrorContainer
         lossPercent >= 2f -> scheme.tertiaryContainer to scheme.onTertiaryContainer
-        else -> scheme.secondaryContainer to scheme.onSecondaryContainer
+        else -> Color.Transparent to scheme.secondary
     }
     val pillBg by animateColorAsState(pillBgTarget, MaterialTheme.motionScheme.fastEffectsSpec(), label = "loss-bg")
     val pillFg by animateColorAsState(pillFgTarget, MaterialTheme.motionScheme.fastEffectsSpec(), label = "loss-fg")
@@ -446,49 +423,61 @@ private fun PacketLossCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
-                    Text(
-                        when {
-                            probe != null -> tr(
-                                "Тест ${probe.serverName}: ${probe.received}/${probe.sent}" +
-                                    (probe.avgPingMs?.let { " · $it мс" } ?: ""),
-                                "Probe ${probe.serverName}: ${probe.received}/${probe.sent}" +
-                                    (probe.avgPingMs?.let { " · $it ms" } ?: ""),
+                    if (probe != null) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${probe.serverName}: ${probe.received}/${probe.sent}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
-                            status.isConnected -> tr("Счётчики ядра в реальном времени", "Real-time core counters")
-                            else -> tr("Подключитесь или запустите проверку", "Connect or run a quick loss probe")
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                            probe.avgPingMs?.let { avg ->
+                                Text(
+                                    tr("$avg мс", "$avg ms"),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
                 }
-                Surface(shape = CircleShape, color = pillBg, contentColor = pillFg) {
-                    Text(
-                        lossText,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+                if (measured) {
+                    Surface(shape = CircleShape, color = pillBg, contentColor = pillFg) {
+                        Text(
+                            lossText,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricChip(
-                    label = tr("TUN потери", "TUN drops"),
-                    value = (live?.tunDropped ?: 0L).toString(),
-                    modifier = Modifier.weight(1f),
-                )
-                MetricChip(
-                    label = tr("Ошибки", "Errors"),
-                    value = (live?.totalErrors ?: 0L).toString(),
-                    modifier = Modifier.weight(1f),
-                )
-                MetricChip(
-                    label = tr("Соединения", "Active"),
-                    value = ((live?.tcpActive ?: 0L) + (live?.udpActive ?: 0L)).toString(),
-                    modifier = Modifier.weight(1f),
-                )
+            AnimatedVisibility(visible = showLive) {
+                val stats = live ?: return@AnimatedVisibility
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MetricChip(
+                        label = tr("Потеряно", "Dropped"),
+                        value = stats.tunDropped.toString(),
+                        modifier = Modifier.weight(1f),
+                    )
+                    MetricChip(
+                        label = tr("Ошибки", "Errors"),
+                        value = stats.totalErrors.toString(),
+                        modifier = Modifier.weight(1f),
+                    )
+                    MetricChip(
+                        label = tr("Соединения", "Active"),
+                        value = (stats.tcpActive + stats.udpActive).toString(),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
             FilledTonalButton(
@@ -501,7 +490,7 @@ private fun PacketLossCard(
                 if (state.probingPacketLoss) {
                     ExpressiveLoader(diameter = 18.dp)
                     Spacer(Modifier.width(8.dp))
-                    Text(tr("Проверяем потери (5 пакетов)…", "Probing packet loss (5 packets)…"))
+                    Text(tr("Проверка…", "Testing…"))
                 } else {
                     AppIcon(AppIcons.Stopwatch, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))

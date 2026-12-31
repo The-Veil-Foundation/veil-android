@@ -3,9 +3,9 @@ package dev.local.veil.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -124,7 +124,7 @@ internal fun SourceTabsBar(
                 ) {
                     AppIcon(
                         AppIcons.ChevronDown,
-                        contentDescription = tr("Выбрать подписку", "Choose subscription"),
+                        contentDescription = tr("Выбрать источник", "Choose source"),
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -137,7 +137,6 @@ internal fun SourceTabsBar(
                     containerColor = scheme.surfaceContainerHigh,
                     tonalElevation = 0.dp,
                     shadowElevation = 8.dp,
-                    border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.24f)),
                 ) {
                     val orderedMenuItems = remember(tabs) {
                         val allItem = tabs.firstOrNull { it.key == SOURCE_FILTER_ALL }
@@ -189,8 +188,10 @@ internal fun SourceTabsBar(
                                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                         color = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                                     )
-                                    if (isSelected) {
-                                        AppIcon(AppIcons.Check, modifier = Modifier.size(16.dp))
+                                    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                                        if (isSelected) {
+                                            AppIcon(AppIcons.Check, modifier = Modifier.size(16.dp))
+                                        }
                                     }
                                 }
                             }
@@ -308,9 +309,11 @@ internal fun SingleSourceBar(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = tr("Серверов: ${group.servers.size}", "${group.servers.size} servers"),
+                text = formatServerCount(group.servers.size),
                 style = MaterialTheme.typography.labelLarge,
                 color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             if (pinging && pingProgress.second > 0) {
@@ -326,7 +329,7 @@ internal fun SingleSourceBar(
                     onClick = if (pinging) onCancelPing else onPing,
                     enabled = pinging || pingEnabled,
                     shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
                     if (pinging) {
                         ExpressiveLoader(diameter = 18.dp)
@@ -334,7 +337,7 @@ internal fun SingleSourceBar(
                         AppIcon(
                             AppIcons.Stopwatch,
                             contentDescription = tr("Пинг группы", "Ping group"),
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -343,12 +346,12 @@ internal fun SingleSourceBar(
                 IconButton(
                     onClick = onMore,
                     shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
                     AppIcon(
                         AppIcons.More,
                         contentDescription = tr("Действия", "Actions"),
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -365,26 +368,44 @@ internal fun SingleSourceBar(
                 .padding(bottom = 8.dp),
         ) {
             Column(
-                modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (sub.description.isNotBlank()) {
-                    Text(
-                        text = sub.description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = if (showAllDesc) Int.MAX_VALUE else 2,
-                        overflow = TextOverflow.Ellipsis,
+                    var canExpand by remember(sub.description) { mutableStateOf(false) }
+                    Column(
                         modifier = Modifier
-                            .padding(end = 6.dp)
-                            .combinedClickable(onClick = { showAllDesc = !showAllDesc }),
-                    )
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .then(
+                                if (canExpand || showAllDesc) Modifier.clickable { showAllDesc = !showAllDesc } else Modifier,
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = sub.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = if (showAllDesc) Int.MAX_VALUE else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { result ->
+                                if (!showAllDesc) canExpand = result.hasVisualOverflow
+                            },
+                        )
+                        if (canExpand || showAllDesc) {
+                            Text(
+                                text = if (showAllDesc) tr("Свернуть", "Show less") else tr("Показать полностью", "Show more"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.primary,
+                            )
+                        }
+                    }
                 }
-                SubscriptionUsage(sub, cardNow, Modifier.padding(end = 6.dp))
+                SubscriptionUsage(sub, cardNow)
                 actionsRow()
             }
         }
     } else {
-        actionsRow(modifier.padding(start = 6.dp, end = 2.dp, bottom = 2.dp))
+        actionsRow(modifier.padding(horizontal = 4.dp, vertical = 2.dp))
     }
 }

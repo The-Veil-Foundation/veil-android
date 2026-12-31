@@ -141,37 +141,30 @@ internal fun AddSheet(
             .padding(start = 20.dp, end = 20.dp, bottom = 20.dp, top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                tr("Добавить", "Add"),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                tr("Вставьте ссылку на подписку, ссылки серверов или конфиг", "Paste a subscription link, server links or a config"),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            tr("Добавить источник", "Add source"),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
 
         if (onScan != null || onReceive != null || pickQrImage != null || pickConfigFile != null) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (pickConfigFile != null) {
-                    SecondaryAction(AppIcons.Folder, Accent.PRIMARY, tr("Из файла", "From file"), pickConfigFile, Modifier.weight(1f), enabled = !working && !readingImage)
+                    ImportTile(AppIcons.Folder, tr("Из файла", "From file"), !working && !readingImage, pickConfigFile, Modifier.weight(1f))
                 }
                 if (onScan != null) {
-                    SecondaryAction(AppIcons.Scan, Accent.SECONDARY, tr("QR-код", "Scan QR"), onScan, Modifier.weight(1f), enabled = !working && !readingImage)
+                    ImportTile(AppIcons.Scan, tr("Сканер QR", "Scan QR"), !working && !readingImage, onScan, Modifier.weight(1f))
                 }
                 if (onReceive != null) {
-                    SecondaryAction(AppIcons.Transfer, Accent.TERTIARY, tr("С устройства", "Device"), onReceive, Modifier.weight(1f), enabled = !working && !readingImage)
+                    ImportTile(AppIcons.Transfer, tr("Устройство", "Device"), !working && !readingImage, onReceive, Modifier.weight(1f))
                 }
                 if (pickQrImage != null) {
-                    SecondaryAction(
-                        AppIcons.Qr, Accent.PRIMARY,
-                        if (readingImage) tr("Читаю…", "Reading…") else tr("QR фото", "QR photo"),
+                    ImportTile(
+                        AppIcons.Qr,
+                        if (readingImage) tr("Чтение…", "Reading…") else tr("QR фото", "QR photo"),
+                        !working && !readingImage,
                         onClick = { readingImage = true; error = null; pickQrImage() },
                         modifier = Modifier.weight(1f),
-                        enabled = !working && !readingImage,
                     )
                 }
             }
@@ -293,11 +286,18 @@ internal fun AddSheet(
             if (working) {
                 ExpressiveLoader(diameter = 24.dp)
                 Spacer(Modifier.size(10.dp))
-                Text(tr("Загружаю подписку…", "Loading subscription…"), fontWeight = FontWeight.Bold)
+                Text(
+                    when {
+                        pairing -> tr("Отправка…", "Sending…")
+                        kind is AddInput.Kind.Subscription -> tr("Загрузка подписки…", "Loading subscription…")
+                        else -> tr("Добавление…", "Adding…")
+                    },
+                    fontWeight = FontWeight.Bold,
+                )
             } else {
                 Text(
                     when {
-                        pairing -> tr("Отправить на приставку", "Send to the TV box")
+                        pairing -> tr("Отправить на устройство", "Send to device")
                         kind is AddInput.Kind.Subscription -> tr("Добавить подписку", "Add subscription")
                         kind is AddInput.Kind.Servers && kind.body.nodes.size > 1 ->
                             tr("Добавить серверы: ${kind.body.nodes.size}", "Add ${kind.body.nodes.size} servers")
@@ -349,10 +349,10 @@ internal fun SubscriptionHwidControls(
     ) {
         Column(Modifier.fillMaxWidth()) {
             HwidToggleRow(
-                title = tr("Отправлять HWID и данные устройства", "Send HWID with subscription requests"),
+                title = tr("Отправлять ID устройства (HWID)", "Send device ID (HWID)"),
                 subtitle = tr(
-                    "HWID, модель устройства и версия ОС для провайдера",
-                    "Identifies this device to providers that require it.",
+                    "Передаёт ID, модель устройства и версию ОС",
+                    "Sends device ID, model, and OS version",
                 ),
                 checked = sendHwid,
                 enabled = enabled,
@@ -428,21 +428,34 @@ private fun HwidToggleRow(
 }
 
 @Composable
-private fun SecondaryAction(icon: ImageVector, accent: Accent, label: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean = true) {
+internal fun ImportTile(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.heightIn(min = 108.dp),
+        modifier = modifier.heightIn(min = 96.dp),
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
+            modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         ) {
-            AccentIcon(icon, accent)
-            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            AccentIcon(icon, Accent.SECONDARY, size = 42.dp)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -451,10 +464,10 @@ private fun SecondaryAction(icon: ImageVector, accent: Accent, label: String, on
 @Composable
 private fun Detection(kind: AddInput.Kind, pairing: Boolean) {
     val scheme = MaterialTheme.colorScheme
-    data class Line(val icon: ImageVector?, val text: String, val color: Color)
+    data class Line(val icon: ImageVector, val text: String, val color: Color)
     val line = when {
-        pairing -> Line(AppIcons.Qr, tr("QR приставки: отправим ей ваши подписки", "TV box QR: your subscriptions will be sent to it"), scheme.primary)
-        kind is AddInput.Kind.Subscription -> Line(AppIcons.Cloud, tr("Подписка · ${kind.host}", "Subscription · ${kind.host}"), scheme.primary)
+        pairing -> Line(AppIcons.Qr, tr("QR устройства: передадим ваши подписки", "Device QR: transfer your subscriptions"), scheme.primary)
+        kind is AddInput.Kind.Subscription -> Line(AppIcons.Cloud, tr("Подписка: ${kind.host}", "Subscription: ${kind.host}"), scheme.primary)
         kind is AddInput.Kind.Servers -> {
             val nodes = kind.body.nodes
             val label = if (nodes.size == 1) {
@@ -462,23 +475,23 @@ private fun Detection(kind: AddInput.Kind, pairing: Boolean) {
             } else {
                 tr("Найдено серверов: ${nodes.size}", "Servers found: ${nodes.size}")
             }
-            Line(AppIcons.Check, "$label · ${kind.body.format.label}", scheme.primary)
+            Line(AppIcons.Check, label, scheme.primary)
         }
         kind is AddInput.Kind.Invalid -> Line(AppIcons.Danger, tr("Не похоже на ссылку или адрес подписки", "Not a link or subscription URL"), scheme.error)
-        else -> Line(null, "vless · vmess · trojan · ss · hy2 · tuic · anytls · wireguard · socks · http · https", scheme.onSurfaceVariant)
+        else -> null
     }
-    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-    AnimatedContent(
-        targetState = line,
-        transitionSpec = { fadeIn(effects) togetherWith fadeOut(effects) },
-        label = "detection",
-    ) { current ->
+    AnimatedVisibility(
+        visible = line != null,
+        enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+        exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+    ) {
+        val current = line ?: return@AnimatedVisibility
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         ) {
-            current.icon?.let { AppIcon(it, modifier = Modifier.size(18.dp), tint = current.color) }
+            AppIcon(current.icon, modifier = Modifier.size(18.dp), tint = current.color)
             Text(
                 current.text,
                 style = MaterialTheme.typography.labelLarge,

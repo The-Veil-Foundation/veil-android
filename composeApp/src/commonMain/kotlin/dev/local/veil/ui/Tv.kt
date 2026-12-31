@@ -38,7 +38,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 
 val LocalTvMode = staticCompositionLocalOf { false }
@@ -104,26 +103,18 @@ private class TvIndicationNode(
     }
 
     override fun ContentDrawScope.draw() {
-        val radius = CornerRadius(16.dp.toPx())
-        if (focused) drawRoundRect(color = accent.copy(alpha = 0.16f), cornerRadius = radius)
-        drawContent()
         if (focused) {
-            val inset = 4.dp.toPx()
-            drawRoundRect(
-                color = accent,
-                topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
-                size = androidx.compose.ui.geometry.Size((size.width - 2 * inset).coerceAtLeast(0f), (size.height - 2 * inset).coerceAtLeast(0f)),
-                cornerRadius = CornerRadius(32.dp.toPx()),
-                style = Stroke(width = 2.dp.toPx()),
-            )
+            val radius = CornerRadius(minOf(16.dp.toPx(), size.minDimension / 2f))
+            drawRoundRect(color = accent.copy(alpha = 0.22f), cornerRadius = radius)
         }
+        drawContent()
     }
 }
 
 fun Modifier.tvFocusRing(shape: Shape = RoundedCornerShape(16.dp)): Modifier = composed {
     if (!LocalTvMode.current) return@composed this
     var focused by remember { mutableStateOf(false) }
-    val ring = MaterialTheme.colorScheme.onSurface
+    val ring = MaterialTheme.colorScheme.primary
     val reduceMotion = LocalReduceMotion.current
     val scale by animateFloatAsState(
         if (focused && !reduceMotion) 1.03f else 1f,
@@ -133,7 +124,7 @@ fun Modifier.tvFocusRing(shape: Shape = RoundedCornerShape(16.dp)): Modifier = c
     this
         .graphicsLayer { scaleX = scale; scaleY = scale }
         .onFocusChanged { focused = it.hasFocus }
-        .border(if (focused) 3.dp else 0.dp, if (focused) ring else Color.Transparent, shape)
+        .border(if (focused) 2.dp else 0.dp, if (focused) ring else Color.Transparent, shape)
 }
 
 fun Modifier.tvKeyScroll(scroll: androidx.compose.foundation.ScrollState, shape: Shape = RoundedCornerShape(16.dp)): Modifier = composed {
@@ -141,7 +132,7 @@ fun Modifier.tvKeyScroll(scroll: androidx.compose.foundation.ScrollState, shape:
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val step = with(LocalDensity.current) { 160.dp.toPx() }
     var focused by remember { mutableStateOf(false) }
-    val ring = MaterialTheme.colorScheme.onSurface
+    val ring = MaterialTheme.colorScheme.primary
     this.onFocusChanged { focused = it.isFocused }
         .border(if (focused) 2.dp else 0.dp, if (focused) ring else Color.Transparent, shape)
         .onPreviewKeyEvent { event ->

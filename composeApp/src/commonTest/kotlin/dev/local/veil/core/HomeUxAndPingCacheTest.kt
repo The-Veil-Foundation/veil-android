@@ -192,12 +192,11 @@ class HomeUxAndPingCacheTest {
             "Bottom",
             "Floating",
             "Server sorting",
-            "Choose subscription",
+            "Choose source",
             "Stop ping",
             "Measure on warm connection",
-            "Sends two requests and measures the second without handshake. Off: a single request including connection setup.",
+            "Time the second request, skipping handshake",
             "Source settings",
-            "Auto-update, HWID, User-Agent, auto-group",
         )
         for (language in AppLanguage.entries.filter { it !in listOf(AppLanguage.SYSTEM, AppLanguage.RU, AppLanguage.EN) }) {
             for (key in keys) {

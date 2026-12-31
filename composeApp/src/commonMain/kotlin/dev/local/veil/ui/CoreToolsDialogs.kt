@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +37,7 @@ internal fun CoreToolsDialogs(state: VeilState) {
         val error = tools.speedtestError
         AlertDialog(
             onDismissRequest = { tools.dismissSpeedtest() },
-            title = { Text(tr("Тест скорости", "Speedtest"), fontWeight = FontWeight.Black) },
+            title = { Text(tr("Тест скорости", "Speedtest"), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(state.displayName(server), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -56,14 +57,14 @@ internal fun CoreToolsDialogs(state: VeilState) {
                         }
                         progress?.server?.takeIf { it.name.isNotBlank() }?.let { srv ->
                             Text(
-                                "${srv.sponsor} · ${srv.name}, ${srv.country}",
+                                "${srv.sponsor} (${srv.name}, ${srv.country})",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     } else if (report != null) {
                         Text(
-                            "${report.server.sponsor} · ${report.server.name}, ${report.server.country}",
+                            "${report.server.sponsor} (${report.server.name}, ${report.server.country})",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -93,7 +94,9 @@ internal fun CoreToolsDialogs(state: VeilState) {
                 if (tools.speedtestRunning) {
                     TextButton(onClick = { tools.cancelSpeedtest() }) { Text(tr("Остановить", "Stop")) }
                 } else {
-                    TextButton(onClick = { tools.startSpeedtest(server) }) { Text(tr("Повторить", "Retry")) }
+                    TextButton(onClick = { tools.startSpeedtest(server) }) {
+                        Text(if (report != null) tr("Запустить снова", "Run again") else tr("Повторить", "Retry"))
+                    }
                 }
             },
             dismissButton = {
@@ -105,7 +108,7 @@ internal fun CoreToolsDialogs(state: VeilState) {
     tools.servicesServer?.let { server ->
         AlertDialog(
             onDismissRequest = { tools.dismissServices() },
-            title = { Text(tr("Доступность сервисов", "Service availability"), fontWeight = FontWeight.Black) },
+            title = { Text(tr("Доступность сервисов", "Service availability"), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(state.displayName(server), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -115,7 +118,7 @@ internal fun CoreToolsDialogs(state: VeilState) {
                     } else {
                         val map = tools.servicesResult.orEmpty()
                         if (map.isEmpty()) {
-                            Text(tr("Не удалось получить ответ от узла", "Could not get a response from the server"), style = MaterialTheme.typography.bodyMedium)
+                            Text(tr("Не удалось получить ответ от сервера", "Could not get a response from the server"), style = MaterialTheme.typography.bodyMedium)
                         } else {
                             map.entries.forEach { (service, access) ->
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -134,7 +137,9 @@ internal fun CoreToolsDialogs(state: VeilState) {
             },
             confirmButton = {
                 if (!tools.servicesLoading) {
-                    TextButton(onClick = { tools.checkServices(server) }) { Text(tr("Повторить", "Retry")) }
+                    TextButton(onClick = { tools.checkServices(server) }) {
+                        Text(if (tools.servicesResult.orEmpty().isNotEmpty()) tr("Проверить снова", "Check again") else tr("Повторить", "Retry"))
+                    }
                 }
             },
             dismissButton = {
@@ -152,7 +157,7 @@ internal fun CoreToolsDialogs(state: VeilState) {
         }
         AlertDialog(
             onDismissRequest = { tools.dismissRoutingInspection() },
-            title = { Text(tr("Маршрутизация ядра", "Core routing"), fontWeight = FontWeight.Black) },
+            title = { Text(tr("Маршрутизация ядра", "Core routing"), fontWeight = FontWeight.Bold) },
             text = {
                 Column(
                     Modifier
@@ -172,7 +177,7 @@ internal fun CoreToolsDialogs(state: VeilState) {
         var host by remember { mutableStateOf("cloudflare.com") }
         AlertDialog(
             onDismissRequest = { tools.dismissResolveDialog() },
-            title = { Text(tr("DNS через туннель", "Tunnel DNS lookup"), fontWeight = FontWeight.Black) },
+            title = { Text(tr("DNS через туннель", "Tunnel DNS lookup"), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -180,13 +185,19 @@ internal fun CoreToolsDialogs(state: VeilState) {
                         onValueChange = { host = it },
                         label = { Text(tr("Домен", "Hostname")) },
                         singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = veilFieldColors(),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (tools.resolveBusy) {
                         ExpressiveWavyProgress(modifier = Modifier.fillMaxWidth())
                     }
-                    tools.resolveResult?.let { res ->
-                        Text(res, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+                    tools.resolveIp?.let { ip ->
+                        Text(ip, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
+                    }
+                    tools.resolveError?.let { err ->
+                        Text(err, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                     }
                 }
             },
@@ -204,12 +215,13 @@ internal fun CoreToolsDialogs(state: VeilState) {
 
 private fun formatMbps(bps: Double): String {
     val mbps = (bps * 8.0) / 1_000_000.0
-    return "${formatOneDecimal(mbps)} Mbps"
+    return "${formatOneDecimal(mbps)} " + tr("Мбит/с", "Mbit/s")
 }
 
 private fun formatOneDecimal(value: Double): String {
     val scaled = kotlin.math.round(value * 10.0).toLong()
     val whole = scaled / 10L
     val frac = kotlin.math.abs(scaled % 10L)
-    return "$whole.$frac"
+    val separator = if (AppLocale.language == dev.local.veil.core.AppLanguage.EN) "." else ","
+    return "$whole$separator$frac"
 }

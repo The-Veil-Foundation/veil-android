@@ -1,15 +1,11 @@
 package dev.local.veil.ui
 
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import dev.local.veil.core.DEFAULT_PING_URL
 import dev.local.veil.core.PingMode
 import dev.local.veil.core.ServerSortOrder
@@ -48,8 +44,8 @@ internal fun PingSettings(state: VeilState) {
                 SegmentSwitch(
                     title = tr("Мерить по прогретому соединению", "Measure on warm connection"),
                     subtitle = tr(
-                        "Запрос уходит дважды, в счёт идёт второй, уже без рукопожатия. Выключено: один запрос со всем прогревом, как при первом открытии сайта.",
-                        "Sends two requests and measures the second without handshake. Off: a single request including connection setup.",
+                        "Считать второй запрос без рукопожатия",
+                        "Time the second request, skipping handshake",
                     ),
                     checked = state.settings.pingWarm,
                     onCheckedChange = state.ping::setPingWarm,
@@ -85,13 +81,8 @@ private fun PingUrlInput(stored: String, onCommit: (String) -> Unit) {
         label = tr("URL для проверки", "Test URL"),
         icon = AppIcons.Link,
         textStyle = MaterialTheme.typography.bodyMedium,
+        monospace = true,
+        isError = invalid,
+        errorText = tr("Введите корректный HTTPS-адрес", "Enter a valid HTTPS URL"),
     )
-    if (invalid) {
-        Text(
-            tr("Введите корректный HTTPS-адрес", "Enter a valid HTTPS URL"),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(start = 28.dp, end = 28.dp, bottom = 12.dp),
-        )
-    }
 }

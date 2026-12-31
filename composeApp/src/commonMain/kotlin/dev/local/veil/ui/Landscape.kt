@@ -10,9 +10,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 /** The sky and ridges use the same tonal roles as the controls. Cache the
  * silhouettes so ticking the connection timer never rebuilds the illustration. */
@@ -104,18 +101,4 @@ internal fun Modifier.valley(sky: Color, ink: Color): Modifier {
             drawPath(forest,ink)
         }
     }
-}
-
-internal fun Modifier.bloom(color: Color) = drawWithCache {
-    val flower = Path()
-    val radius = size.minDimension / 2f
-    for (i in 0 until 192) {
-        val angle = 2 * PI * i / 192
-        val r = radius * (.963 + .037 * cos(12 * angle))
-        val x = size.width / 2f + (r * cos(angle)).toFloat()
-        val y = size.height / 2f + (r * sin(angle)).toFloat()
-        if (i == 0) flower.moveTo(x, y) else flower.lineTo(x, y)
-    }
-    flower.close()
-    onDrawBehind { drawPath(flower, color) }
 }

@@ -1,15 +1,11 @@
 package dev.local.veil.ui
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -20,42 +16,33 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.local.veil.core.NodeFacets
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.SplitMode
-import kotlinx.coroutines.launch
 
 /**
  * Compact multi-hop route card shown on the Servers screen below StatusCard
- * whenever a chain entry server is configured (parity with macOS/iOS RouteChainCard).
+ * whenever a chain entry server is configured.
  */
 @Composable
 internal fun RouteChainCard(
@@ -72,7 +59,6 @@ internal fun RouteChainCard(
         onClick = onEdit,
         shape = RoundedCornerShape(22.dp),
         color = scheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.22f)),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
@@ -86,29 +72,24 @@ internal fun RouteChainCard(
             ) {
                 AppIcon(AppIcons.Routing, tint = scheme.primary, modifier = Modifier.size(16.dp))
                 Text(
-                    tr("Цепочка маршрута", "Route chain"),
+                    tr("Цепочка серверов", "Server chain"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
-                    onClick = onEdit,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                ) {
-                    Text(tr("Изменить", "Change"), style = MaterialTheme.typography.labelMedium)
-                }
                 IconButton(
                     onClick = { state.saveSettings(state.settings.copy(chainServerId = null)) },
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(38.dp),
                 ) {
                     AppIcon(
                         AppIcons.Close,
                         contentDescription = tr("Отключить цепочку", "Disable chain"),
                         tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
+                AppIcon(AppIcons.ChevronRight, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
 
             RouteChainVisual(
@@ -122,7 +103,7 @@ internal fun RouteChainCard(
 }
 
 /**
- * Full, self-explanatory Multi-hop (Server Chain) card on the Routing screen.
+ * Server chain card on the Routing screen.
  */
 @Composable
 internal fun ChainRoutingCard(
@@ -155,14 +136,14 @@ internal fun ChainRoutingCard(
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        tr("Цепочка серверов (Multi-hop)", "Server chain (Multi-hop)"),
+                        tr("Цепочка серверов", "Server chain"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         tr(
-                            "Сначала трафик идёт на входной сервер (например, для обхода белых списков), а через него — на выбранный выходной сервер.",
-                            "Traffic goes through the entry server first, then hops to your selected exit server.",
+                            "Трафик идёт через входной сервер к выбранному выходному.",
+                            "Traffic routes through an entry server to your selected exit.",
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
@@ -170,12 +151,14 @@ internal fun ChainRoutingCard(
                 }
             }
 
-            RouteChainVisual(
-                state = state,
-                entry = entry,
-                entryConfigured = chainId != null,
-                exit = exit,
-            )
+            if (chainId != null) {
+                RouteChainVisual(
+                    state = state,
+                    entry = entry,
+                    entryConfigured = true,
+                    exit = exit,
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -219,7 +202,7 @@ internal fun SplitTunnelRoutingCard(
     val scheme = MaterialTheme.colorScheme
     val active = settings.splitMode != SplitMode.OFF
     val subtitle = when (settings.splitMode) {
-        SplitMode.OFF -> tr("Выключен — весь трафик приложений идёт в VPN", "Off — all app traffic goes through VPN")
+        SplitMode.OFF -> tr("Выключен", "Off")
         SplitMode.EXCLUDE -> tr("Все приложения, кроме ${settings.splitPackages.size}", "All apps except ${settings.splitPackages.size}")
         SplitMode.INCLUDE -> tr("Только выбранные приложения (${settings.splitPackages.size})", "Only selected apps (${settings.splitPackages.size})")
     }
@@ -265,6 +248,7 @@ internal fun RouteChainVisual(
     exit: ProxyConfig?,
     modifier: Modifier = Modifier,
 ) {
+    if (!entryConfigured) return
     val scheme = MaterialTheme.colorScheme
     val sameAsExit = entry != null && exit != null && entry.id == exit.id
     val exitLabel = state.activeGroup?.name?.takeIf { it.isNotBlank() }
@@ -272,41 +256,28 @@ internal fun RouteChainVisual(
         ?: tr("Не выбран", "Not selected")
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            HopPill(
-                badge = tr("Устройство", "Device"),
-                title = tr("Вы", "You"),
-                containerColor = scheme.surfaceContainerHighest,
-                contentColor = scheme.onSurfaceVariant,
-            )
-            HopArrow()
-            if (entry != null && !sameAsExit) {
+        if (entry != null && !sameAsExit) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 HopPill(
-                    badge = "${tr("Вход", "Entry")} · ${entry.proto.wire.uppercase()}",
+                    role = tr("Вход", "Entry"),
+                    protocol = entry.proto.displayName,
                     title = state.displayName(entry),
                     containerColor = scheme.primaryContainer,
                     contentColor = scheme.onPrimaryContainer,
                 )
                 HopArrow()
-            } else if (!entryConfigured) {
                 HopPill(
-                    badge = tr("Вход", "Entry"),
-                    title = tr("Напрямую", "Direct"),
-                    containerColor = scheme.surfaceContainerHigh,
-                    contentColor = scheme.onSurfaceVariant,
+                    role = tr("Выход", "Exit"),
+                    protocol = exit?.proto?.displayName,
+                    title = exitLabel,
+                    containerColor = scheme.secondaryContainer,
+                    contentColor = scheme.onSecondaryContainer,
                 )
-                HopArrow()
             }
-            HopPill(
-                badge = exit?.let { "${tr("Выход", "Exit")} · ${it.proto.wire.uppercase()}" } ?: tr("Выход", "Exit"),
-                title = exitLabel,
-                containerColor = scheme.secondaryContainer,
-                contentColor = scheme.onSecondaryContainer,
-            )
         }
 
         if (sameAsExit) {
@@ -317,14 +288,14 @@ internal fun RouteChainVisual(
                 AppIcon(AppIcons.Danger, tint = scheme.error, modifier = Modifier.size(14.dp))
                 Text(
                     tr(
-                        "Вход и выход совпадают — цепочка не используется. Выберите другой входной сервер.",
-                        "Entry and exit are the same server — chain is bypassed. Pick a different entry.",
+                        "Вход и выход совпадают — выберите другой входной сервер.",
+                        "Entry and exit are the same server — choose a different entry.",
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.error,
                 )
             }
-        } else if (entryConfigured && entry == null) {
+        } else if (entry == null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -332,8 +303,8 @@ internal fun RouteChainVisual(
                 AppIcon(AppIcons.Danger, tint = scheme.error, modifier = Modifier.size(14.dp))
                 Text(
                     tr(
-                        "Ранее выбранный входной сервер удалён — выберите новый или отключите цепочку.",
-                        "Previously selected entry server was removed — pick another or turn off.",
+                        "Входной сервер удалён — выберите новый или отключите цепочку.",
+                        "Entry server was removed — pick another or turn off.",
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.error,
@@ -345,7 +316,8 @@ internal fun RouteChainVisual(
 
 @Composable
 private fun HopPill(
-    badge: String,
+    role: String,
+    protocol: String?,
     title: String,
     containerColor: Color,
     contentColor: Color,
@@ -357,15 +329,27 @@ private fun HopPill(
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp).widthIn(max = 180.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
-                badge.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = contentColor.copy(alpha = 0.72f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    role,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor.copy(alpha = 0.75f),
+                    maxLines = 1,
+                )
+                if (!protocol.isNullOrBlank()) {
+                    Text(
+                        protocol,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = contentColor.copy(alpha = 0.65f),
+                        maxLines = 1,
+                    )
+                }
+            }
             Text(
                 title,
                 style = MaterialTheme.typography.labelLarge,
@@ -387,36 +371,17 @@ private fun HopArrow() {
 }
 
 /**
- * Full Material 3 Expressive bottom sheet for choosing or clearing the
- * first-hop (chain entry) server — grouped by subscription, searchable,
- * with live route preview and clear exit-server markers.
+ * Bottom sheet for choosing or clearing the entry server in a server chain.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ChainEntrySheet(
     state: VeilState,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
     val russian = LocalLanguage.current == dev.local.veil.core.AppLanguage.RU
 
     var query by remember { mutableStateOf("") }
-    var closing by remember { mutableStateOf(false) }
-
-    fun dismissSmooth(after: () -> Unit = {}) {
-        if (closing) return
-        closing = true
-        scope.launch {
-            try {
-                sheetState.hide()
-            } finally {
-                onDismiss()
-                after()
-            }
-        }
-    }
 
     val currentChainId = state.settings.chainServerId
     val currentEntry = currentChainId?.let { id -> state.servers.firstOrNull { it.id == id } }
@@ -435,13 +400,12 @@ internal fun ChainEntrySheet(
                 val country = NodeFacets.country(name, srv.proto)?.let { NodeFacets.countryName(it, russian).lowercase() }.orEmpty()
                 name.contains(needle) ||
                     srv.endpoint.lowercase().contains(needle) ||
-                    srv.proto.wire.lowercase().contains(needle) ||
+                    srv.proto.displayName.lowercase().contains(needle) ||
                     country.contains(needle)
             }
         }
     }
 
-    // Group candidates by subscription order + Manual
     data class ChainGroup(val title: String, val servers: List<ProxyConfig>)
     val groups = remember(filtered, state.orderedSubscriptions) {
         val bySource = filtered.groupBy { it.source }
@@ -461,229 +425,171 @@ internal fun ChainEntrySheet(
         }
     }
 
-    val blockUpwardPull = rememberNoUpwardPullNestedScroll()
-    CompositionLocalProvider(LocalOverscrollFactory provides null) {
-        ModalBottomSheet(
-            onDismissRequest = { if (!closing) onDismiss() },
-            sheetState = sheetState,
-            shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
+    VeilBottomSheet(onDismiss = onDismiss) { dismissSmooth ->
+        SheetHeader(
+            title = tr("Цепочка серверов", "Server chain"),
+            icon = AppIcons.Routing,
+            onClose = { dismissSmooth {} },
+        )
+
+        if (currentChainId != null) {
+            RouteChainVisual(
+                state = state,
+                entry = currentEntry,
+                entryConfigured = true,
+                exit = exitServer,
+            )
+        }
+
+        if (allCandidates.size >= 6) {
+            SearchPill(
+                query = query,
+                onQueryChange = { query = it },
+                placeholder = tr("Поиск серверов…", "Search servers…"),
+            )
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            CompositionLocalProvider(LocalOverscrollFactory provides null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .nestedScroll(blockUpwardPull)
-                        .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+            item(key = "direct") {
+                val selected = currentChainId == null
+                Surface(
+                    onClick = {
+                        dismissSmooth {
+                            state.saveSettings(state.settings.copy(chainServerId = null))
+                        }
+                    },
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (selected) scheme.primaryContainer else scheme.surfaceContainerLow,
+                    contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        AccentIcon(AppIcons.Routing, Accent.PRIMARY, 42.dp)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                tr("Входной сервер цепочки", "Chain entry server"),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                tr(
-                                    "Первый хоп, через который пойдёт подключение к выходному серверу",
-                                    "First hop used to reach your selected exit server",
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) scheme.primary else scheme.surfaceContainerHigh),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AppIcon(
+                                if (selected) AppIcons.Check else AppIcons.ChevronRight,
+                                tint = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
-                        IconButton(onClick = { dismissSmooth() }, shapes = IconButtonDefaults.shapes()) {
-                            AppIcon(AppIcons.Close, contentDescription = tr("Закрыть", "Close"), modifier = Modifier.size(20.dp))
-                        }
-                    }
-
-                    RouteChainVisual(
-                        state = state,
-                        entry = currentEntry,
-                        entryConfigured = currentChainId != null,
-                        exit = exitServer,
-                    )
-
-                    if (allCandidates.size >= 6) {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            placeholder = { Text(tr("Поиск по имени, стране или адресу…", "Search by name, country or host…")) },
-                            singleLine = true,
-                            leadingIcon = { AppIcon(AppIcons.Search, modifier = Modifier.size(18.dp)) },
-                            trailingIcon = if (query.isNotEmpty()) {
-                                {
-                                    IconButton(onClick = { query = "" }) {
-                                        AppIcon(AppIcons.Close, modifier = Modifier.size(16.dp))
-                                    }
-                                }
-                            } else null,
-                            colors = veilFieldColors(),
-                            shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                        Text(
+                            tr("Напрямую (без цепочки)", "Direct (no chain)"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
                         )
                     }
+                }
+            }
 
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+            if (groups.isEmpty()) {
+                item(key = "empty") {
+                    Text(
+                        if (needle.isNotEmpty()) tr("Ничего не найдено", "No matching servers")
+                        else tr("Нет доступных серверов", "No available servers"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp),
+                    )
+                }
+            }
+
+            groups.forEach { group ->
+                item(key = "header:${group.title}") {
+                    SheetSectionLabel(group.title)
+                }
+                itemsIndexed(group.servers, key = { _, srv -> srv.id }) { index, srv ->
+                    val selected = currentChainId == srv.id
+                    val isExit = exitServer?.id == srv.id
+                    val displayName = state.displayName(srv)
+                    val flag = NodeFacets.country(displayName, srv.proto)?.let(NodeFacets::flag)
+                    val pingMs = state.ping.pings[srv.id]
+                    val top = if (index == 0) 20.dp else 6.dp
+                    val bottom = if (index == group.servers.lastIndex) 20.dp else 6.dp
+
+                    Surface(
+                        onClick = {
+                            dismissSmooth {
+                                state.saveSettings(state.settings.copy(chainServerId = srv.id))
+                            }
+                        },
+                        enabled = !isExit || selected,
+                        shape = RoundedCornerShape(
+                            topStart = top,
+                            topEnd = top,
+                            bottomStart = bottom,
+                            bottomEnd = bottom,
+                        ),
+                        color = if (selected) scheme.primaryContainer else scheme.surfaceContainerLow,
+                        contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+                        modifier = Modifier.fillMaxWidth().alpha(if (isExit && !selected) 0.55f else 1f),
                     ) {
-                        item(key = "direct") {
-                            val selected = currentChainId == null
-                            Surface(
-                                onClick = {
-                                    dismissSmooth {
-                                        state.saveSettings(state.settings.copy(chainServerId = null))
-                                    }
-                                },
-                                shape = RoundedCornerShape(22.dp),
-                                color = if (selected) scheme.primaryContainer else scheme.surfaceContainerLow,
-                                contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .background(if (selected) scheme.primary else scheme.surfaceContainerHigh),
-                                        contentAlignment = Alignment.Center,
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    if (flag != null && !displayName.contains(flag)) "$flag $displayName" else displayName,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (isExit) {
+                                    Text(
+                                        tr("Выходной сервер", "Exit server"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (selected) scheme.onPrimaryContainer.copy(alpha = 0.8f) else scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                } else {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        AppIcon(
-                                            if (selected) AppIcons.Check else AppIcons.ChevronRight,
-                                            tint = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                         Text(
-                                            tr("Напрямую (без цепочки)", "Direct (no chain)"),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Text(
-                                            tr("Обычное подключение сразу к выбранному серверу", "Connect straight to your selected server"),
-                                            style = MaterialTheme.typography.bodySmall,
+                                            srv.proto.displayName,
+                                            style = MaterialTheme.typography.labelSmall,
                                             color = if (selected) scheme.onPrimaryContainer.copy(alpha = 0.8f) else scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                        Text(
+                                            srv.endpoint,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                            color = if (selected) scheme.onPrimaryContainer.copy(alpha = 0.8f) else scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
                                         )
                                     }
                                 }
                             }
-                        }
-
-                        if (groups.isEmpty()) {
-                            item(key = "empty") {
+                            if (pingMs != null && pingMs > 0) {
                                 Text(
-                                    if (needle.isNotEmpty()) tr("Ничего не найдено", "No matching servers")
-                                    else tr("Нет доступных серверов", "No available servers"),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = scheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp),
+                                    tr("$pingMs мс", "$pingMs ms"),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                    maxLines = 1,
                                 )
                             }
-                        }
-
-                        groups.forEach { group ->
-                            item(key = "header:${group.title}") {
-                                Text(
-                                    group.title,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = scheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 4.dp),
-                                )
-                            }
-                            itemsIndexed(group.servers, key = { _, srv -> srv.id }) { index, srv ->
-                                val selected = currentChainId == srv.id
-                                val isExit = exitServer?.id == srv.id
-                                val displayName = state.displayName(srv)
-                                val flag = NodeFacets.country(displayName, srv.proto)?.let(NodeFacets::flag)
-                                val pingMs = state.ping.pings[srv.id]
-                                val top = if (index == 0) 20.dp else 6.dp
-                                val bottom = if (index == group.servers.lastIndex) 20.dp else 6.dp
-
-                                Surface(
-                                    onClick = {
-                                        dismissSmooth {
-                                            state.saveSettings(state.settings.copy(chainServerId = srv.id))
-                                        }
-                                    },
-                                    enabled = !isExit || selected,
-                                    shape = RoundedCornerShape(
-                                        topStart = top,
-                                        topEnd = top,
-                                        bottomStart = bottom,
-                                        bottomEnd = bottom,
-                                    ),
-                                    color = if (selected) scheme.primaryContainer else scheme.surfaceContainerLow,
-                                    contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
-                                    modifier = Modifier.fillMaxWidth().alpha(if (isExit && !selected) 0.55f else 1f),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = if (selected) scheme.primary else scheme.surfaceContainerHighest,
-                                        ) {
-                                            Text(
-                                                srv.proto.wire.uppercase(),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                            )
-                                        }
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                            Text(
-                                                if (flag != null && !displayName.contains(flag)) "$flag $displayName" else displayName,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Text(
-                                                if (isExit) tr("Текущий выходной сервер", "Current exit server") else srv.endpoint,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = if (selected) scheme.onPrimaryContainer.copy(alpha = 0.8f) else scheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        if (pingMs != null && pingMs > 0) {
-                                            Text(
-                                                tr("$pingMs мс", "$pingMs ms"),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                                            )
-                                        }
-                                        if (selected) {
-                                            AppIcon(AppIcons.Check, tint = scheme.primary, modifier = Modifier.size(20.dp))
-                                        } else if (isExit) {
-                                            Surface(
-                                                shape = RoundedCornerShape(8.dp),
-                                                color = scheme.secondaryContainer,
-                                            ) {
-                                                Text(
-                                                    tr("Выход", "Exit"),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = scheme.onSecondaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                                )
-                                            }
-                                        }
-                                    }
+                            Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                                if (selected) {
+                                    AppIcon(AppIcons.Check, tint = scheme.primary, modifier = Modifier.size(20.dp))
                                 }
                             }
                         }

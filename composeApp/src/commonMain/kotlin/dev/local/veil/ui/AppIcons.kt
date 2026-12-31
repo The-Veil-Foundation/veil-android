@@ -1,6 +1,5 @@
 package dev.local.veil.ui
 import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.FileUpload
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -80,7 +79,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 
 object AppIcons {
     val Download = androidx.compose.material.icons.Icons.Rounded.FileDownload
-    val Upload = androidx.compose.material.icons.Icons.Rounded.FileUpload
     val Server = Icons.Rounded.Dns
     val ServerAlt = Icons.Rounded.Storage
     val Cloud = Icons.Rounded.CloudSync
