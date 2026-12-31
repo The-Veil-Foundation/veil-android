@@ -298,4 +298,7 @@ internal fun translationsZH(): Map<String, String> = mapOf(
     "Virtual DNS to prevent leaks" to "虚拟 DNS，防止泄漏",
     "Virtual addresses for faster lookups and accurate domain rules." to "使用虚拟地址以加速解析并精确匹配域名规则。",
     "Your own ordered rule list" to "自定义顺序规则列表",
+    "Waiting for other VPN" to "等待其他 VPN 断开",
+    "Will reconnect when it disconnects" to "断开后将自动重连",
+    "VPN permission required — open Veil to connect" to "需要 VPN 权限 — 请打开 Veil 连接",
 )

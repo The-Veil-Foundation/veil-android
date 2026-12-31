@@ -298,4 +298,7 @@ internal fun translationsTR(): Map<String, String> = mapOf(
     "Virtual DNS to prevent leaks" to "Sızıntıları önlemek için sanal DNS",
     "Virtual addresses for faster lookups and accurate domain rules." to "Daha hızlı çözümleme ve doğru alan adı kuralları için sanal adresler.",
     "Your own ordered rule list" to "Kendi sıralı kural listeniz",
+    "Waiting for other VPN" to "Diğer VPN bekleniyor",
+    "Will reconnect when it disconnects" to "Bağlantı kesildiğinde yeniden bağlanacak",
+    "VPN permission required — open Veil to connect" to "VPN izni gerekli — bağlanmak için Veil'i açın",
 )
