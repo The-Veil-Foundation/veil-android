@@ -5,6 +5,24 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.5.8] — 2026-12-31
+
+### Added
+
+- **Persistent server sorting & ping cache**: added permanent **Server sorting** (`Source` / `By ping`) in View & filters and Ping settings, and persisted ping results (including timeouts) across app restarts in `pings.json`.
+- **Warm keep-alive proxy ping**: added **Measure on warm connection** (`ProxyWarm` / keep-alive double-request probe) in Ping settings and View & filters.
+- **Home source tabs & connection styles**: added a top horizontal subscription tabs bar with a quick-jump dropdown menu when 3+ sources exist, plus 4 connection control styles (**Card**, **Compact**, **Bottom**, **Floating**) in Appearance and View & filters.
+- **Drag-to-reorder subscriptions**: added long-press drag reordering and compact up/down controls directly in the Sources list (preserving pinned vs unpinned buckets), enabled the **Sources** dock tab by default, and added per-source ping and **Source settings** shortcuts from the Home `⋮` menu.
+
+### Changed
+
+- **Full-app UI cleanup (`deslop-ui`)**: removed nested modals across Routing, DNS, Groups, Add, Rename, and Server details; standardized bottom sheets with `imePadding`; streamlined Logs (2-row header with source chips and level menu), Split tunneling, Stats, Settings, QR scanner, and Sharing screens; replaced perpetual idle spins, middot joins, and layout-shifting selection styles; pruned 365 unused legacy keys across all 10 translation tables and updated active strings.
+
+### Fixed
+
+- **Auto-reconnect after another VPN**: `VeilVpnService.onRevoke()` now honors `autoReconnect`, watches for the other VPN to disconnect (with debounce and manual-disconnect detection), calls `VpnService.prepare()` before reopening TUN, and refreshes core network pools on offline recovery.
+- **Collapsed groups & Home filters**: persisted `collapsedGroups` in settings and lifted Home filters to `VeilState` so collapsed subscriptions no longer expand when switching tabs or restarting.
+
 ## [0.5.7] — 2026-12-30
 
 ### Changed
