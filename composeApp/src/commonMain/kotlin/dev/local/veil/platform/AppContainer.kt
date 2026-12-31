@@ -5,6 +5,7 @@ import dev.local.veil.core.AppSettings
 import dev.local.veil.core.CoreLiveStats
 import dev.local.veil.core.GeoAssetSource
 import dev.local.veil.core.ImportedCoreRules
+import dev.local.veil.core.PingCache
 import dev.local.veil.core.PingMode
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.ProxyPingRequest
@@ -116,6 +117,8 @@ interface ServerStore {
     fun saveSelectedId(id: String?)
     fun loadSubscriptions(): List<Subscription>
     fun saveSubscriptions(subscriptions: List<Subscription>)
+    fun loadPingCache(): PingCache? = null
+    fun savePingCache(cache: PingCache) {}
 }
 
 interface SettingsStore {

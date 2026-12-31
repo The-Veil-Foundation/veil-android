@@ -21,12 +21,22 @@ class PingSettingsTest {
 
         assertEquals(ProxyPingRequest(ProxyPingMethod.HEAD, url), ProxyPingRequest.from(restored.pingMode, restored.pingUrl))
         assertEquals(ProxyPingRequest(ProxyPingMethod.GET, url), ProxyPingRequest.from(PingMode.PROXY_GET, url))
+        assertEquals(
+            ProxyPingRequest(ProxyPingMethod.GET, url, warm = true),
+            ProxyPingRequest.from(PingMode.PROXY_GET, url, warm = true),
+        )
+        assertEquals(
+            ProxyPingRequest(ProxyPingMethod.HEAD, url, warm = true),
+            ProxyPingRequest.from(PingMode.PROXY_HEAD, url, warm = true),
+        )
     }
 
     @Test
     fun onlyProxyModesCreateARequest() {
         assertNull(ProxyPingRequest.from(PingMode.TCP, DEFAULT_PING_URL))
         assertNull(ProxyPingRequest.from(PingMode.ICMP, DEFAULT_PING_URL))
+        assertNull(ProxyPingRequest.from(PingMode.TCP, DEFAULT_PING_URL, warm = true))
+        assertNull(ProxyPingRequest.from(PingMode.ICMP, DEFAULT_PING_URL, warm = true))
     }
 
     @Test

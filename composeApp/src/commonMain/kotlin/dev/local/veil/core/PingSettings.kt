@@ -17,13 +17,17 @@ enum class ProxyPingMethod { HEAD, GET }
 
 const val DEFAULT_PING_URL = "https://www.gstatic.com/generate_204"
 
-data class ProxyPingRequest(val method: ProxyPingMethod, val url: String) {
+data class ProxyPingRequest(
+    val method: ProxyPingMethod,
+    val url: String,
+    val warm: Boolean = false,
+) {
     companion object {
         val DEFAULT = ProxyPingRequest(ProxyPingMethod.GET, DEFAULT_PING_URL)
 
-        fun from(mode: PingMode, url: String): ProxyPingRequest? = mode.proxyMethod?.let { method ->
+        fun from(mode: PingMode, url: String, warm: Boolean = false): ProxyPingRequest? = mode.proxyMethod?.let { method ->
             val normalized = normalizePingUrl(url).orEmpty()
-            ProxyPingRequest(method, normalized.ifBlank { DEFAULT_PING_URL })
+            ProxyPingRequest(method, normalized.ifBlank { DEFAULT_PING_URL }, warm)
         }
     }
 }

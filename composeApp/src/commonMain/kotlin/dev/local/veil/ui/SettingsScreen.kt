@@ -56,6 +56,7 @@ import androidx.compose.ui.text.AnnotatedString
 import dev.local.veil.core.AppIconStyle
 import dev.local.veil.core.Appearance
 import dev.local.veil.core.ColorTheme
+import dev.local.veil.core.ConnectionStyle
 import dev.local.veil.core.ServerDnsMode
 import dev.local.veil.core.SplitMode
 import dev.local.veil.core.SpoofPreset
@@ -341,6 +342,12 @@ internal fun SettingsScreen(
                         AppIconPicker(
                             selected = settings.appIcon,
                             onSelect = { state.selectAppIcon(it) },
+                        )
+                    }
+                    if (!state.isTv) {
+                        ConnectionStylePicker(
+                            selected = settings.connectionStyle,
+                            onSelect = { state.saveSettings(state.settings.copy(connectionStyle = it)) },
                         )
                     }
                     SettingsGroup(
@@ -878,6 +885,7 @@ internal fun SettingsScreen(
                         title = tr("Сведения", "Details"),
                         icon = AppIcons.Info,
                         rows = listOf(
+                            { SegmentInfo(tr("Разработчик", "Developer"), "The Veil Foundation") },
                             { SegmentInfo(tr("Приложение", "App version"), state.updates.appVersion) },
                             { SegmentInfo(tr("Ядро", "Core"), coreLabel) },
                             { SegmentInfo(tr("Узлов / подписок", "Servers / subscriptions"), "${state.servers.size} / ${state.subscriptions.size}") },
@@ -923,8 +931,8 @@ internal fun SettingsScreen(
                 ) {
                     Text(
                         tr(
-                            "Veil для Android — свободное ПО под лицензией GNU GPL-3.0-or-later. Поставляется «как есть», без каких-либо гарантий.\nCopyright © 2026 Daniil Shashimov · The Veil Foundation.",
-                            "Veil for Android is free software licensed under GNU GPL-3.0-or-later, provided AS IS without any warranty.\nCopyright © 2026 Daniil Shashimov · The Veil Foundation.",
+                            "Veil для Android — свободное ПО под лицензией GNU GPL-3.0-or-later. Поставляется «как есть», без каких-либо гарантий.\nCopyright © 2026 The Veil Foundation.",
+                            "Veil for Android is free software licensed under GNU GPL-3.0-or-later, provided AS IS without any warranty.\nCopyright © 2026 The Veil Foundation.",
                         ),
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -1172,6 +1180,186 @@ private fun ColorThemePicker(
             }
         },
     )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ConnectionStylePicker(
+    selected: ConnectionStyle,
+    onSelect: (ConnectionStyle) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    SettingsGroup(
+        title = tr("Кнопка подключения", "Connection button"),
+        icon = AppIcons.Power,
+        rows = listOf {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ConnectionStyle.entries.forEach { style ->
+                    val isSelected = selected == style
+                    val interaction = remember { MutableInteractionSource() }
+                    val scale = pressScale(interaction, 0.94f)
+                    val cardBg by animateColorAsState(
+                        if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                        MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "conn-style-bg",
+                    )
+                    val cardFg by animateColorAsState(
+                        if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
+                        MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "conn-style-fg",
+                    )
+                    val accent = if (isSelected) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    val muted = if (isSelected) scheme.onPrimaryContainer.copy(alpha = 0.2f) else scheme.onSurfaceVariant.copy(alpha = 0.16f)
+
+                    Surface(
+                        onClick = { onSelect(style) },
+                        interactionSource = interaction,
+                        shape = RoundedCornerShape(20.dp),
+                        color = cardBg,
+                        contentColor = cardFg,
+                        modifier = Modifier
+                            .weight(1f)
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            },
+                    ) {
+                        Column(
+                            Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ConnectionStyleThumbnail(
+                                style = style,
+                                frameColor = scheme.surfaceContainerLowest.copy(alpha = if (isSelected) 0.85f else 0.65f),
+                                accentColor = accent,
+                                mutedColor = muted,
+                            )
+                            Text(
+                                connectionStyleLabel(style),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun ConnectionStyleThumbnail(
+    style: ConnectionStyle,
+    frameColor: Color,
+    accentColor: Color,
+    mutedColor: Color,
+) {
+    Box(
+        modifier = Modifier
+            .size(width = 44.dp, height = 56.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(frameColor)
+            .padding(5.dp),
+    ) {
+        when (style) {
+            ConnectionStyle.CARD -> Column(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(20.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(accentColor),
+                )
+                repeat(2) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(mutedColor),
+                    )
+                }
+            }
+            ConnectionStyle.COMPACT -> Column(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(accentColor),
+                )
+                repeat(3) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(mutedColor),
+                    )
+                }
+            }
+            ConnectionStyle.BOTTOM_BAR -> Column(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                repeat(3) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(mutedColor),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(11.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(accentColor),
+                )
+            }
+            ConnectionStyle.FLOATING -> Box(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    repeat(4) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(7.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(mutedColor),
+                        )
+                    }
+                }
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(14.dp)
+                        .clip(CircleShape)
+                        .background(accentColor),
+                )
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

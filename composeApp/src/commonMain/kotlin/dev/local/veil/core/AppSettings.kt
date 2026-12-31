@@ -121,11 +121,29 @@ enum class ListGrouping {
 }
 
 @Serializable
+enum class ServerSortOrder {
+    SOURCE,
+    PING,
+}
+
+@Serializable
+enum class ConnectionStyle {
+    CARD,
+    COMPACT,
+    BOTTOM_BAR,
+    FLOATING,
+}
+
+const val SOURCE_FILTER_ALL = "__all__"
+const val SOURCE_FILTER_MANUAL = "__manual__"
+
+@Serializable
 data class AppSettings(
 
     val settingsVersion: Int = 1,
     val pingMode: PingMode = PingMode.PROXY_GET,
     val pingUrl: String = "",
+    val pingWarm: Boolean = false,
     val mtu: Int = 1500,
     val ipv6: Boolean = true,
     val dns: List<String> = listOf("1.1.1.1", "1.0.0.1"),
@@ -138,7 +156,7 @@ data class AppSettings(
     val splitPackages: Set<String> = emptySet(),
     val liveNotification: Boolean = false,
 
-    val showSourcesTab: Boolean = false,
+    val showSourcesTab: Boolean = true,
     val showSharingTab: Boolean = false,
 
     val autoRefreshHours: Int = 6,
@@ -174,6 +192,10 @@ data class AppSettings(
     val swipeTabs: Boolean = false,
     val animateTabTransitions: Boolean = true,
     val listGrouping: ListGrouping = ListGrouping.SUBSCRIPTION,
+    val serverSortOrder: ServerSortOrder = ServerSortOrder.SOURCE,
+    val homeSourceKey: String? = null,
+    val collapsedGroups: Set<String> = emptySet(),
+    val connectionStyle: ConnectionStyle = ConnectionStyle.CARD,
 
     val pitchBlack: Boolean = false,
 

@@ -116,15 +116,35 @@ fun App(container: AppContainer) {
     }
 
     val serverListState = androidx.compose.foundation.lazy.rememberLazyListState()
-    val compactStatus by remember { androidx.compose.runtime.derivedStateOf { serverListState.firstVisibleItemIndex > 0 } }
+    val hasTopConnectCard = state.isTv ||
+        state.settings.connectionStyle == dev.local.veil.core.ConnectionStyle.CARD ||
+        state.settings.connectionStyle == dev.local.veil.core.ConnectionStyle.COMPACT
+    val compactStatus by remember(hasTopConnectCard) {
+        androidx.compose.runtime.derivedStateOf { hasTopConnectCard && serverListState.firstVisibleItemIndex > 0 }
+    }
     var tab by remember { mutableStateOf(Tab.SERVERS) }
 
     var settingsPage by remember { mutableStateOf(SettingsPage.HOME) }
+    var openedSource by remember { mutableStateOf<String?>(null) }
+    var lastOpenedSource by remember { mutableStateOf<String?>(null) }
+    var homeSourceDetail by remember { mutableStateOf<String?>(null) }
+    var lastHomeSourceDetail by remember { mutableStateOf<String?>(null) }
     val settingsScroll = rememberScrollState()
     val routingScroll = rememberScrollState()
 
+    fun openSourceInTab(key: String?) {
+        if (key != null) lastOpenedSource = key
+        openedSource = key
+    }
+
+    fun openHomeSourceDetail(key: String) {
+        lastHomeSourceDetail = key
+        homeSourceDetail = key
+    }
+
     fun selectTab(next: Tab) {
         if (next == Tab.SETTINGS && tab == Tab.SETTINGS) settingsPage = SettingsPage.HOME
+        if (next == Tab.SUBS && tab == Tab.SUBS) openedSource = null
         tab = next
     }
 
@@ -206,13 +226,14 @@ fun App(container: AppContainer) {
         LaunchedEffect(tab, state.servers.isEmpty()) {
             if (tab != Tab.SERVERS || state.servers.isEmpty()) serverQuery = ""
         }
-        PlatformBackHandler(enabled = showQr || showAdd || showLogs || showSplit || showReceive || serverQuery.isNotEmpty() || (isFirstSetup && tab == Tab.SETTINGS)) {
+        PlatformBackHandler(enabled = showQr || showAdd || showLogs || showSplit || showReceive || homeSourceDetail != null || serverQuery.isNotEmpty() || (isFirstSetup && tab == Tab.SETTINGS)) {
             when {
                 showQr -> showQr = false
                 showAdd -> showAdd = false
                 showLogs -> showLogs = false
                 showSplit -> showSplit = false
                 showReceive -> showReceive = false
+                homeSourceDetail != null -> homeSourceDetail = null
                 serverQuery.isNotEmpty() && tab == Tab.SERVERS -> serverQuery = ""
                 isFirstSetup && tab == Tab.SETTINGS && settingsPage != SettingsPage.HOME -> settingsPage = SettingsPage.HOME
                 else -> tab = Tab.SERVERS
@@ -296,9 +317,9 @@ fun App(container: AppContainer) {
                 else -> 0.dp
             }
             val splitServers = maxWidth - railWidth >= ServerSplitWidth
-            val showAddButton = !showSplit && !showLogs && !showReceive && when (tab) {
+            val showAddButton = !showSplit && !showLogs && !showReceive && homeSourceDetail == null && when (tab) {
                 Tab.SERVERS -> state.servers.isNotEmpty()
-                Tab.SUBS -> state.servers.isNotEmpty() || state.subscriptions.isNotEmpty()
+                Tab.SUBS -> openedSource == null && (state.servers.isNotEmpty() || state.subscriptions.isNotEmpty())
                 else -> false
             }
 
@@ -315,9 +336,16 @@ fun App(container: AppContainer) {
                 ),
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = {
+                val bottomConnectOverlay = tab == Tab.SERVERS &&
+                    !state.isTv &&
+                    state.servers.isNotEmpty() &&
+                    !showSplit && !showLogs && !showReceive && homeSourceDetail == null &&
+                    (state.settings.connectionStyle == dev.local.veil.core.ConnectionStyle.BOTTOM_BAR ||
+                        state.settings.connectionStyle == dev.local.veil.core.ConnectionStyle.FLOATING)
                 BulletinHost(
                     bulletin = state.bulletin,
                     onDismiss = state::dismissBulletin,
+                    modifier = if (bottomConnectOverlay) Modifier.padding(bottom = 86.dp) else Modifier,
                 )
             },
             topBar = {
@@ -325,7 +353,14 @@ fun App(container: AppContainer) {
               val barEnter = remember { tween<Float>(durationMillis = 190, delayMillis = 45, easing = VeilMotion.emphasizedDecelerate) }
               val barExit = remember { tween<Float>(durationMillis = 75, easing = VeilMotion.emphasizedAccelerate) }
               AnimatedContent(
-                targetState = if (showLogs) 100 else if (showSplit) 101 else if (showReceive) 102 else tab.ordinal,
+                targetState = when {
+                    showLogs -> 100
+                    showSplit -> 101
+                    showReceive -> 102
+                    homeSourceDetail != null -> 103
+                    tab == Tab.SUBS && openedSource != null -> 104
+                    else -> tab.ordinal
+                },
                 transitionSpec = {
                     if (state.isTv || reduceMotion || !state.settings.animateTabTransitions) {
                         EnterTransition.None togetherWith ExitTransition.None
@@ -340,6 +375,12 @@ fun App(container: AppContainer) {
                 val nestedSettings = bar == Tab.SETTINGS.ordinal && settingsPage != SettingsPage.HOME
                 val onboardingSettings = isFirstSetup && bar == Tab.SETTINGS.ordinal
                 val hiddenSources = bar == Tab.SUBS.ordinal && Tab.SUBS !in tabs
+                val activeSourceKey = when (bar) {
+                    103 -> homeSourceDetail ?: lastHomeSourceDetail
+                    104 -> openedSource ?: lastOpenedSource
+                    else -> null
+                }
+                val activeSourceSub = activeSourceKey?.let { key -> state.subscriptions.firstOrNull { it.url == key } }
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
@@ -354,6 +395,8 @@ fun App(container: AppContainer) {
                                         100 -> showLogs = false
                                         101 -> showSplit = false
                                         102 -> showReceive = false
+                                        103 -> homeSourceDetail = null
+                                        104 -> openedSource = null
                                         else -> tab = sourcesReturnTab
                                     }
                                 },
@@ -430,6 +473,7 @@ fun App(container: AppContainer) {
                                     100 -> tr("Логи приложения и ядра", "App and core logs")
                                     101 -> tr("Раздельный туннель", "Split tunneling")
                                     102 -> tr("Принять с другого устройства", "Receive from another device")
+                                    103, 104 -> activeSourceSub?.displayName ?: tr("Вручную", "Manual")
                                     Tab.STATS.ordinal -> tr("Статистика", "Stats")
                                     Tab.SETTINGS.ordinal -> settingsPage.title()
                                     Tab.ROUTING.ordinal -> tr("Маршрутизация", "Routing")
@@ -498,7 +542,7 @@ fun App(container: AppContainer) {
                                     border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.24f)),
                                 ) {
                                     val primaryItems = buildList {
-                                        if (hasSources) {
+                                        if (hasSources && Tab.SUBS !in tabs) {
                                             add(
                                                 ExpressiveMenuEntry(
                                                     label = tr("Источники", "Sources"),
@@ -507,6 +551,7 @@ fun App(container: AppContainer) {
                                                     badgeFg = scheme.onPrimaryContainer,
                                                 ) {
                                                     showTopMenu = false
+                                                    openedSource = null
                                                     sourcesReturnTab = Tab.SERVERS
                                                     tab = Tab.SUBS
                                                 },
@@ -523,17 +568,43 @@ fun App(container: AppContainer) {
                                                 state.refreshAll()
                                             },
                                         )
-                                        add(
-                                            ExpressiveMenuEntry(
-                                                label = tr("Проверить пинг", "Test ping"),
-                                                icon = AppIcons.Stopwatch,
-                                                badgeBg = scheme.tertiaryContainer,
-                                                badgeFg = scheme.onTertiaryContainer,
-                                            ) {
-                                                showTopMenu = false
-                                                state.ping.pingTargets(state.servers)
-                                            },
-                                        )
+                                        if (state.ping.pinging) {
+                                            add(
+                                                ExpressiveMenuEntry(
+                                                    label = tr("Остановить пинг", "Stop ping"),
+                                                    icon = AppIcons.Close,
+                                                    badgeBg = scheme.errorContainer,
+                                                    badgeFg = scheme.onErrorContainer,
+                                                ) {
+                                                    showTopMenu = false
+                                                    state.ping.cancelPing()
+                                                },
+                                            )
+                                        } else {
+                                            add(
+                                                ExpressiveMenuEntry(
+                                                    label = tr("Проверить пинг", "Test ping"),
+                                                    icon = AppIcons.Stopwatch,
+                                                    badgeBg = scheme.tertiaryContainer,
+                                                    badgeFg = scheme.onTertiaryContainer,
+                                                ) {
+                                                    showTopMenu = false
+                                                    val activeKey = dev.local.veil.core.resolveHomeSourceKey(
+                                                        storedKey = state.settings.homeSourceKey,
+                                                        subscriptionUrls = state.orderedSubscriptions.map { it.url },
+                                                        hasManualServers = hasManualServers,
+                                                        selectedServerSource = state.selected?.source,
+                                                        hasSelectedServer = state.selected != null,
+                                                    )
+                                                    val targets = when (activeKey) {
+                                                        dev.local.veil.core.SOURCE_FILTER_ALL -> state.visibleServers
+                                                        dev.local.veil.core.SOURCE_FILTER_MANUAL -> state.visibleServers.filter { it.source == null }
+                                                        else -> state.visibleServers.filter { it.source == activeKey }
+                                                    }
+                                                    state.ping.pingTargets(targets.ifEmpty { state.servers })
+                                                },
+                                            )
+                                        }
                                         if (hasManualServers) {
                                             add(
                                                 ExpressiveMenuEntry(
@@ -571,6 +642,8 @@ fun App(container: AppContainer) {
                                     }
                                 }
                             }
+                        } else if (bar == 103 || bar == 104) {
+                            SourceDetailHeaderActions(state = state, subscription = activeSourceSub)
                         } else if (showAddButton && bar == Tab.SUBS.ordinal) {
                             FilledIconButton(
                                 onClick = { showAdd = true },
@@ -589,7 +662,7 @@ fun App(container: AppContainer) {
             bottomBar = {
                 if (!state.isTv && !landscape) {
                 AnimatedVisibility(
-                    visible = !isFirstSetup && !showSplit && !showLogs && !showReceive,
+                    visible = !isFirstSetup && !showSplit && !showLogs && !showReceive && homeSourceDetail == null,
                     enter = slideInVertically(tween(220)) { it } + fadeIn(tween(180)),
                     exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
                 ) {
@@ -606,9 +679,20 @@ fun App(container: AppContainer) {
             val modifier = Modifier.padding(insets)
 
             PredictiveNavigation(
-                page = if (showLogs) 2 else if (showSplit) 1 else if (showReceive) 3 else 0,
-                previous = if (showLogs || showSplit || showReceive) 0 else null,
-                onBack = { showLogs = false; showSplit = false; showReceive = false },
+                page = when {
+                    showLogs -> 2
+                    showSplit -> 1
+                    showReceive -> 3
+                    homeSourceDetail != null -> 4
+                    else -> 0
+                },
+                previous = if (showLogs || showSplit || showReceive || homeSourceDetail != null) 0 else null,
+                onBack = {
+                    showLogs = false
+                    showSplit = false
+                    showReceive = false
+                    homeSourceDetail = null
+                },
             ) { overlay ->
             if (overlay == 2) {
                 LogsScreen(
@@ -621,13 +705,24 @@ fun App(container: AppContainer) {
                 SplitTunnelScreen(state = state, modifier = modifier.fillMaxSize())
             } else if (overlay == 3) {
                 ReceiveScreen(state = state, modifier = modifier.fillMaxSize())
+            } else if (overlay == 4) {
+                val key = homeSourceDetail ?: lastHomeSourceDetail
+                SourceDetail(
+                    state = state,
+                    status = status,
+                    subscription = key?.let { k -> state.subscriptions.firstOrNull { it.url == k } },
+                    modifier = modifier.fillMaxSize(),
+                    onBack = { homeSourceDetail = null },
+                    showHeader = false,
+                )
             } else {
                 TabNavigation(
                     page = tab,
                     tabs = navTabs,
                     pageOrder = { it.ordinal },
                     previous = when {
-                        showLogs || showSplit || showReceive || serverQuery.isNotEmpty() -> null
+                        showLogs || showSplit || showReceive || homeSourceDetail != null || serverQuery.isNotEmpty() -> null
+                        tab == Tab.SUBS && openedSource != null -> null
                         tab == Tab.SUBS && Tab.SUBS !in tabs -> sourcesReturnTab
                         tab == Tab.SETTINGS && settingsPage != SettingsPage.HOME -> null
                         tab != Tab.SERVERS -> Tab.SERVERS
@@ -649,6 +744,7 @@ fun App(container: AppContainer) {
                                 settingsPage = SettingsPage.SPOOFER
                                 tab = Tab.SETTINGS
                             },
+                            onOpenSourceSettings = ::openHomeSourceDetail,
                             onAdd = { showAdd = true },
                             onScanQr = if (qrSupported && !state.isTv) ({ showQr = true }) else null,
                             query = serverQuery,
@@ -667,6 +763,9 @@ fun App(container: AppContainer) {
                             state = state,
                             status = status,
                             modifier = modifier.fillMaxSize(),
+                            opened = openedSource,
+                            onOpen = ::openSourceInTab,
+                            onBackFromDetail = { openedSource = null },
                             onAdd = { showAdd = true },
                             onOpenReceive = { showReceive = true },
                         )
@@ -682,6 +781,7 @@ fun App(container: AppContainer) {
                             status = status,
                             onOpenSplit = { showSplit = true },
                             onOpenSubscriptions = {
+                                openedSource = null
                                 sourcesReturnTab = Tab.SETTINGS
                                 tab = Tab.SUBS
                             },

@@ -116,7 +116,7 @@ private fun rightShieldPath(): androidx.compose.ui.graphics.Path =
     }
 
 @Composable
-private fun rememberConnectedSeconds(
+internal fun rememberConnectedSeconds(
     connected: Boolean,
     connectedSince: Long,
     nowOverride: Long,
@@ -152,7 +152,7 @@ internal fun phaseLabel(status: VpnStatus, checking: Boolean): String = when {
     else -> tr("Не защищено", "Unprotected")
 }
 
-private fun toggleLabel(status: VpnStatus) = when {
+internal fun toggleLabel(status: VpnStatus) = when {
     status.reconnecting -> tr("Отменить", "Cancel")
     status.isPaused -> tr("Возобновить", "Resume")
     status.isConnected -> tr("Отключить", "Disconnect")

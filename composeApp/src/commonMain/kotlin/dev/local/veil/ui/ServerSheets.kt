@@ -117,6 +117,17 @@ internal class SheetController(
             dismiss()
         }
     }
+
+    fun closeThen(after: () -> Unit) {
+        scope.launch {
+            try {
+                sheetState.hide()
+            } finally {
+                dismiss()
+                after()
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -740,8 +751,21 @@ fun ServerActionsSheet(
                     )
                 }
                 if (!server.isPlaceholder) {
+                    val serverPinging = server.id in state.ping.pingingIds
+                    add(
+                        SheetAction(
+                            icon = if (serverPinging) AppIcons.Close else AppIcons.Stopwatch,
+                            title = if (serverPinging) tr("Остановить пинг", "Stop ping") else tr("Проверить пинг", "Test ping"),
+                            enabled = serverPinging || !state.ping.pinging,
+                            group = 1,
+                        ) {
+                            sheet.close {
+                                if (serverPinging) state.ping.cancelPing() else state.ping.pingOne(server)
+                            }
+                        },
+                    )
                     if (state.coreAvailable) {
-                        add(SheetAction(AppIcons.Stopwatch, tr("Тест скорости", "Speedtest"), group = 1) {
+                        add(SheetAction(AppIcons.Bolt, tr("Тест скорости", "Speedtest"), group = 1) {
                             sheet.close { state.tools.startSpeedtest(server) }
                         })
                         add(SheetAction(AppIcons.Global, tr("Проверить сервисы", "Check services"), "ChatGPT · Claude · Gemini", group = 1) {
@@ -923,9 +947,12 @@ fun SubscriptionActionsSheet(
     collapsed: Boolean,
     onToggleCollapse: () -> Unit,
     onDismiss: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null,
     onStartSelect: (() -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
+    val pingableServers = remember(servers) { servers.filterNot { it.isPlaceholder } }
+    val groupPinging = pingableServers.any { it.id in state.ping.pingingIds }
 
     ActionsSheet(
         icon = AppIcons.Cloud,
@@ -938,6 +965,42 @@ fun SubscriptionActionsSheet(
         details = null,
         buildActions = { sheet ->
             buildList {
+                if (pingableServers.isNotEmpty()) {
+                    add(
+                        SheetAction(
+                            icon = if (groupPinging) AppIcons.Close else AppIcons.Stopwatch,
+                            title = if (groupPinging) tr("Остановить пинг", "Stop ping") else tr("Проверить пинг", "Test ping"),
+                            enabled = groupPinging || !state.ping.pinging,
+                            group = 0,
+                        ) {
+                            sheet.close {
+                                if (groupPinging) state.ping.cancelPing() else state.ping.pingSource(source)
+                            }
+                        },
+                    )
+                }
+                if (source != null) {
+                    add(SheetAction(AppIcons.Refresh, tr("Обновить подписку", "Refresh subscription"), group = 0) {
+                        sheet.close {
+                            state.subscriptions.firstOrNull { it.url == source }?.let(state::refreshSubscription)
+                        }
+                    })
+                }
+                if (onOpenSettings != null) {
+                    add(
+                        SheetAction(
+                            icon = AppIcons.Tuning,
+                            title = tr("Параметры источника", "Source settings"),
+                            subtitle = if (source != null) {
+                                tr("Автообновление, HWID, User-Agent, автогруппа", "Auto-update, HWID, User-Agent, auto-group")
+                            } else null,
+                            group = 0,
+                        ) {
+                            sheet.closeThen { onOpenSettings() }
+                        },
+                    )
+                }
+
                 if (source == null && servers.isNotEmpty()) {
                     if (onStartSelect != null) {
                         add(
@@ -945,6 +1008,7 @@ fun SubscriptionActionsSheet(
                                 icon = AppIcons.Check,
                                 title = tr("Выбрать несколько", "Select multiple"),
                                 subtitle = tr("Отметить нужные серверы для удаления", "Pick servers to delete"),
+                                group = 1,
                             ) {
                                 sheet.close { onStartSelect() }
                             },
@@ -957,6 +1021,7 @@ fun SubscriptionActionsSheet(
                             subtitle = tr("Очистить все серверы, добавленные вручную", "Clear all manually added servers"),
                             destructive = true,
                             confirmText = tr("Удалить все серверы во «Вручную» (${servers.size})?", "Delete all ${servers.size} manual servers?"),
+                            group = 2,
                         ) {
                             sheet.close {
                                 state.removeServers(servers.map { it.id }.toSet())
@@ -966,22 +1031,15 @@ fun SubscriptionActionsSheet(
                 }
 
                 if (source != null) {
-                    add(SheetAction(AppIcons.Refresh, tr("Обновить подписку", "Refresh subscription")) {
-                        sheet.close {
-                            state.subscriptions.firstOrNull { it.url == source }?.let(state::refreshSubscription)
-                        }
-                    })
-                    add(SheetAction(AppIcons.Qr, tr("QR-код подписки", "Subscription QR code"), tr("Перенести на приставку или телефон", "Transfer to TV box or phone")) {
+                    add(SheetAction(AppIcons.Qr, tr("QR-код подписки", "Subscription QR code"), tr("Перенести на приставку или телефон", "Transfer to TV box or phone"), group = 1) {
                         sheet.navigate(SheetPage.QR)
                     })
-                    add(SheetAction(AppIcons.Copy, tr("Копировать ссылку", "Copy link")) {
+                    add(SheetAction(AppIcons.Copy, tr("Копировать ссылку", "Copy link"), group = 1) {
                         sheet.close {
                             clipboard.setText(AnnotatedString(source))
                             state.showBulletin(tr("Ссылка скопирована", "Link copied"), BulletinKind.SUCCESS)
                         }
                     })
-                }
-                if (source != null) {
                     add(
                         SheetAction(
                             icon = AppIcons.Trash,
@@ -989,6 +1047,7 @@ fun SubscriptionActionsSheet(
                             subtitle = tr("Вместе со всеми её серверами", "Along with all its servers"),
                             destructive = true,
                             confirmText = tr("Удалить подписку «$title» и ${servers.size} серверов?", "Delete subscription “$title” and ${servers.size} servers?"),
+                            group = 2,
                         ) {
                             sheet.close {
                                 state.subscriptions.firstOrNull { it.url == source }?.let(state::removeSubscription)
