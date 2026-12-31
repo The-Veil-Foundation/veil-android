@@ -51,12 +51,20 @@ internal object VpnNotifications {
             } else {
                 tr("Подключение VPN…", "Connecting VPN…")
             }
-            VpnPhase.PAUSED -> tr("VPN на паузе", "VPN paused")
+            VpnPhase.PAUSED -> if (status.waitingForVpn) {
+                tr("Ожидание другого VPN", "Waiting for other VPN")
+            } else {
+                tr("VPN на паузе", "VPN paused")
+            }
             VpnPhase.ERROR -> tr("Ошибка VPN", "VPN error")
             VpnPhase.DISCONNECTED -> tr("VPN отключён", "VPN disconnected")
         }
         val description = when (status.phase) {
-            VpnPhase.PAUSED -> tr("Трафик идёт напрямую", "Traffic is not using the VPN")
+            VpnPhase.PAUSED -> if (status.waitingForVpn) {
+                tr("Переподключится после отключения", "Will reconnect when it disconnects")
+            } else {
+                tr("Трафик идёт напрямую", "Traffic is not using the VPN")
+            }
             VpnPhase.ERROR -> status.message ?: tr("Не удалось подключиться", "Could not connect")
             else -> buildString {
                 append(status.serverName.ifBlank { tr("Защищённое соединение", "Secure connection") })

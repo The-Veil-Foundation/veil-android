@@ -450,6 +450,7 @@ fun App(container: AppContainer) {
                                                     status.isConnected && status.noNetwork -> tr("Нет сети", "No network")
                                                     status.isConnected && status.serverFailing -> tr("Сервер не отвечает", "Server unreachable")
                                                     status.isConnected -> tr("Защищено", "Protected")
+                                                    status.isPaused && status.waitingForVpn -> tr("Ожидание другого VPN", "Waiting for other VPN")
                                                     status.isPaused -> tr("Пауза", "Paused")
                                                     status.phase == VpnPhase.CONNECTING -> tr("Подключаем…", "Connecting…")
                                                     status.phase == VpnPhase.ERROR -> tr("Ошибка подключения", "Connection error")

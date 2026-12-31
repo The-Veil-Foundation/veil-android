@@ -298,4 +298,7 @@ internal fun translationsAR(): Map<String, String> = mapOf(
     "Virtual DNS to prevent leaks" to "DNS افتراضي لمنع التسرب",
     "Virtual addresses for faster lookups and accurate domain rules." to "عناوين افتراضية لتحليل أسرع وقواعد نطاقات أدق.",
     "Your own ordered rule list" to "قائمة قواعدك المرتبة",
+    "Waiting for other VPN" to "بانتظار انتهاء VPN آخر",
+    "Will reconnect when it disconnects" to "سيُعاد الاتصال تلقائياً عند انقطاعه",
+    "VPN permission required — open Veil to connect" to "مطلوب إذن VPN — افتح Veil للاتصال",
 )

@@ -37,6 +37,7 @@ data class VpnStatus(
     val proxyEndpoint: String? = null,
     val reconnecting: Boolean = false,
     val reconnectAttempt: Int = 0,
+    val waitingForVpn: Boolean = false,
 ) {
     val isConnected: Boolean get() = phase == VpnPhase.CONNECTED
     val isDegraded: Boolean get() = isConnected && (noNetwork || serverFailing)

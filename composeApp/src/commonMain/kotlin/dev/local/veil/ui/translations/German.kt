@@ -298,4 +298,7 @@ internal fun translationsDE(): Map<String, String> = mapOf(
     "Virtual DNS to prevent leaks" to "Virtuelles DNS gegen Leaks",
     "Virtual addresses for faster lookups and accurate domain rules." to "Virtuelle Adressen für schnellere Auflösung und genaue Domain-Regeln.",
     "Your own ordered rule list" to "Deine eigene sortierte Regelliste",
+    "Waiting for other VPN" to "Warte auf anderes VPN",
+    "Will reconnect when it disconnects" to "Verbindet nach dem Trennen automatisch erneut",
+    "VPN permission required — open Veil to connect" to "VPN-Berechtigung erforderlich — öffne Veil zum Verbinden",
 )

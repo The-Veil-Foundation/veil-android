@@ -3,6 +3,7 @@ package dev.local.veil.platform
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
 import dev.local.veil.core.SharingConfig
 import dev.local.veil.core.hostNamesJsonArray
 import dev.local.veil.ui.tr
@@ -58,6 +59,23 @@ internal object VeilCore {
         this@dnsJson?.dnsServers?.forEach { server -> server.hostAddress?.let { add(it) } }
     }
 
+    @Suppress("DEPRECATION")
+    private fun activeUnderlyingNetwork(connectivity: ConnectivityManager?): Network? {
+        if (connectivity == null) return null
+        val active = connectivity.activeNetwork
+        if (active != null) {
+            val caps = connectivity.getNetworkCapabilities(active)
+            if (caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
+                return active
+            }
+        }
+        return connectivity.allNetworks.firstOrNull { network ->
+            val caps = connectivity.getNetworkCapabilities(network) ?: return@firstOrNull false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        } ?: active
+    }
+
     private class NetworkMonitor(
         private val manager: ConnectivityManager,
         private var current: Network?,
@@ -66,7 +84,9 @@ internal object VeilCore {
         fun register() = manager.registerDefaultNetworkCallback(this)
         fun unregister() = manager.unregisterNetworkCallback(this)
 
-        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
+        private fun handleChange(network: Network, properties: LinkProperties?) {
+            val caps = manager.getNetworkCapabilities(network)
+            if (caps != null && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) return
             val next = properties.dnsJson()
             synchronized(VeilCore) {
                 if (this !== networkMonitor || handle == 0L || (network == current && next == dns)) return
@@ -74,6 +94,24 @@ internal object VeilCore {
                 dns = next
                 Native.networkChanged(handle, next.toString())
             }
+        }
+
+        override fun onAvailable(network: Network) {
+            handleChange(network, manager.getLinkProperties(network))
+        }
+
+        override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
+            handleChange(network, properties)
+        }
+    }
+
+    fun notifyNetworkChanged(service: VeilVpnService) {
+        val connectivity = service.getSystemService(ConnectivityManager::class.java)
+        val network = activeUnderlyingNetwork(connectivity)
+        val next = connectivity?.getLinkProperties(network).dnsJson()
+        synchronized(this) {
+            if (handle == 0L) return
+            Native.networkChanged(handle, next.toString())
         }
     }
 
@@ -171,7 +209,7 @@ internal object VeilCore {
         check(handle == 0L) { "veil-core already running" }
         val json = Json.parseToJsonElement(config).jsonObject
         val connectivity = service.getSystemService(ConnectivityManager::class.java)
-        val network = connectivity?.activeNetwork
+        val network = activeUnderlyingNetwork(connectivity)
         val systemDns = connectivity?.getLinkProperties(network).dnsJson()
         val optionsJson = buildOptionsJson(service, json, systemDns, launch)
         val profileId = AndroidTunnelConfig.profileId(json)
@@ -196,7 +234,7 @@ internal object VeilCore {
         check(handle != 0L) { "veil-core is not running" }
         val json = Json.parseToJsonElement(config).jsonObject
         val connectivity = service.getSystemService(ConnectivityManager::class.java)
-        val network = connectivity?.activeNetwork
+        val network = activeUnderlyingNetwork(connectivity)
         val systemDns = connectivity?.getLinkProperties(network).dnsJson()
         val optionsJson = buildOptionsJson(service, json, systemDns, launch)
         val profileId = AndroidTunnelConfig.profileId(json)
