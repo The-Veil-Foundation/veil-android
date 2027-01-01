@@ -61,8 +61,9 @@
             </intent-filter>
         </activity>
 
+        <!-- Keep legacy manifest component names so existing launcher shortcuts, custom icons, widgets, and QS tiles survive upgrades seamlessly. -->
         <activity-alias
-            android:name=".LauncherClassic"
+            android:name="dev.local.veil.LauncherClassic"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
@@ -76,7 +77,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".LauncherDark"
+            android:name="dev.local.veil.LauncherDark"
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_launcher_dark"
@@ -90,7 +91,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".LauncherLight"
+            android:name="dev.local.veil.LauncherLight"
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_launcher_light"
@@ -104,7 +105,7 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".LauncherMonochrome"
+            android:name="dev.local.veil.LauncherMonochrome"
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_launcher_mono"
@@ -135,7 +136,7 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service
-            android:name=".controls.VeilQuickSettingsTile"
+            android:name="dev.local.veil.controls.VeilQuickSettingsTile"
             android:exported="true"
             android:icon="@drawable/ic_stat_vpn"
             android:label="@string/vpn_controls_title"
@@ -147,7 +148,7 @@
         </service>
 
         <receiver
-            android:name=".controls.VeilVpnWidget"
+            android:name="dev.local.veil.controls.VeilVpnWidget"
             android:exported="false"
             android:label="@string/vpn_controls_title">
             <intent-filter>

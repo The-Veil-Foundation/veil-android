@@ -46,7 +46,7 @@ internal val VpnPhase.controlLabel: Int
         VpnPhase.DISCONNECTED -> R.string.vpn_controls_disconnected
     }
 
-class VeilVpnWidget : AppWidgetProvider() {
+open class VeilVpnWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) =
         enqueue(context, goAsync())
 
@@ -55,14 +55,18 @@ class VeilVpnWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-            NEXT, PREVIOUS -> enqueue(context, goAsync(), intent.action == NEXT)
+            NEXT, LEGACY_NEXT -> enqueue(context, goAsync(), next = true)
+            PREVIOUS, LEGACY_PREVIOUS -> enqueue(context, goAsync(), next = false)
             else -> super.onReceive(context, intent)
         }
     }
 
     companion object {
+        private const val PROVIDER_CLASS = "dev.local.veil.controls.VeilVpnWidget"
         private const val NEXT = "org.veil.widget.NEXT"
         private const val PREVIOUS = "org.veil.widget.PREVIOUS"
+        private const val LEGACY_NEXT = "dev.local.veil.widget.NEXT"
+        private const val LEGACY_PREVIOUS = "dev.local.veil.widget.PREVIOUS"
         private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         // Serialize taps and refreshes. Profile decoding and bitmap rendering stay off the UI thread.
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
@@ -74,7 +78,7 @@ class VeilVpnWidget : AppWidgetProvider() {
             scope.launch {
                 try {
                     val manager = AppWidgetManager.getInstance(app) ?: return@launch
-                    val ids = manager.getAppWidgetIds(ComponentName(app, VeilVpnWidget::class.java))
+                    val ids = manager.getAppWidgetIds(ComponentName(app, PROVIDER_CLASS))
                     if (ids.isEmpty()) return@launch
                     val store = AndroidServerStore(app)
                     val settings = AndroidSettingsStore(app).load().migrated()
@@ -142,7 +146,10 @@ class VeilVpnWidget : AppWidgetProvider() {
         }
 
         private fun step(context: Context, action: String) = PendingIntent.getBroadcast(
-            context, 0, Intent(context, VeilVpnWidget::class.java).setAction(action), FLAGS,
+            context,
+            0,
+            Intent(action).setComponent(ComponentName(context, PROVIDER_CLASS)),
+            FLAGS,
         )
 
         private fun views(

@@ -12,7 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-class VeilQuickSettingsTile : TileService() {
+open class VeilQuickSettingsTile : TileService() {
     private var listening: Job? = null
 
     override fun onStartListening() {

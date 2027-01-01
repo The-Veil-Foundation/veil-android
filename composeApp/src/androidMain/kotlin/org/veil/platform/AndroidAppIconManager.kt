@@ -7,10 +7,10 @@ import org.veil.core.AppIconStyle
 
 internal object AndroidAppIconManager {
     private fun aliasClass(style: AppIconStyle): String = when (style) {
-        AppIconStyle.CLASSIC -> "org.veil.LauncherClassic"
-        AppIconStyle.DARK -> "org.veil.LauncherDark"
-        AppIconStyle.LIGHT -> "org.veil.LauncherLight"
-        AppIconStyle.MONOCHROME -> "org.veil.LauncherMonochrome"
+        AppIconStyle.CLASSIC -> "dev.local.veil.LauncherClassic"
+        AppIconStyle.DARK -> "dev.local.veil.LauncherDark"
+        AppIconStyle.LIGHT -> "dev.local.veil.LauncherLight"
+        AppIconStyle.MONOCHROME -> "dev.local.veil.LauncherMonochrome"
     }
 
     fun apply(context: Context, style: AppIconStyle) {
