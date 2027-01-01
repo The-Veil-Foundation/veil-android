@@ -1,0 +1,3 @@
+- Quick ping chip on connection controls, configurable ping timeout & concurrency, live sorting, and IP & services availability checker
+- Floating MD3E dock with customizable tabs, universal server multi-select, and 23 redesigned vector country sceneries
+- Scoped Home refresh to the selected subscription, blocked 0.0.0.0 placeholder connections, and refactored internal package to org.veil with seamless upgrades
