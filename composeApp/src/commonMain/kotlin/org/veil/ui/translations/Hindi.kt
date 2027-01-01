@@ -254,6 +254,7 @@ internal fun translationsHI(): Map<String, String> = mapOf(
     "Public key" to "सार्वजनिक कुंजी",
     "Ready to start" to "शुरू करने के लिए तैयार",
     "Refresh all subscriptions" to "सभी सदस्यताएँ रीफ़्रेश करें",
+    "Refresh subscription" to "सदस्यता रीफ़्रेश करें",
     "Refresh subscriptions" to "सदस्यताएँ रीफ़्रेश करें",
     "Regenerate device ID" to "डिवाइस ID नया बनाएँ",
     "Request format" to "अनुरोध प्रारूप",

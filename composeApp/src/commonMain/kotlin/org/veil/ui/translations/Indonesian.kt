@@ -254,6 +254,7 @@ internal fun translationsID(): Map<String, String> = mapOf(
     "Public key" to "Kunci publik",
     "Ready to start" to "Siap dimulai",
     "Refresh all subscriptions" to "Perbarui semua langganan",
+    "Refresh subscription" to "Perbarui langganan ini",
     "Refresh subscriptions" to "Perbarui langganan",
     "Regenerate device ID" to "Buat ulang ID perangkat",
     "Request format" to "Format permintaan",

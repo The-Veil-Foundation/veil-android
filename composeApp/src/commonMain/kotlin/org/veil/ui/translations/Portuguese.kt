@@ -254,6 +254,7 @@ internal fun translationsPT(): Map<String, String> = mapOf(
     "Public key" to "Chave pública",
     "Ready to start" to "Pronto para iniciar",
     "Refresh all subscriptions" to "Atualizar todas as assinaturas",
+    "Refresh subscription" to "Atualizar assinatura",
     "Refresh subscriptions" to "Atualizar assinaturas",
     "Regenerate device ID" to "Regenerar ID do dispositivo",
     "Request format" to "Formato da solicitação",

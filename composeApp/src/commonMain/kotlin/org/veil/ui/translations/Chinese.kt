@@ -254,6 +254,7 @@ internal fun translationsZH(): Map<String, String> = mapOf(
     "Public key" to "公钥",
     "Ready to start" to "准备就绪",
     "Refresh all subscriptions" to "刷新全部订阅",
+    "Refresh subscription" to "刷新此订阅",
     "Refresh subscriptions" to "刷新订阅",
     "Regenerate device ID" to "重新生成设备 ID",
     "Request format" to "请求格式",

@@ -254,6 +254,7 @@ internal fun translationsJA(): Map<String, String> = mapOf(
     "Public key" to "公開鍵",
     "Ready to start" to "開始準備完了",
     "Refresh all subscriptions" to "すべてのサブスクリプションを更新",
+    "Refresh subscription" to "このサブスクリプションを更新",
     "Refresh subscriptions" to "サブスクリプションを更新",
     "Regenerate device ID" to "デバイス ID を再生成",
     "Request format" to "リクエスト形式",
