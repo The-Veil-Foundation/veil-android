@@ -167,7 +167,7 @@ For signed release APKs, provide `VEIL_KEYSTORE`, `VEIL_KEYSTORE_PASSWORD`, `VEI
 
 ```
 composeApp/src/
-  commonMain/kotlin/dev/local/veil/
+  commonMain/kotlin/org/veil/
     core/        ProxyConfig, LinkParser, TunnelProfile, AppSettings
     platform/    AppContainer, VpnController, LogProvider, UpdateService
     ui/          App, screens, components, theme, motion

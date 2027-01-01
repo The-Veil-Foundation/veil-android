@@ -167,7 +167,7 @@ Gradle автоматически скачивает зафиксированн�
 
 ```
 composeApp/src/
-  commonMain/kotlin/dev/local/veil/
+  commonMain/kotlin/org/veil/
     core/        ProxyConfig, LinkParser, TunnelProfile, AppSettings
     platform/    AppContainer, VpnController, LogProvider, UpdateService
     ui/          App, экраны, компоненты, тема, анимации
