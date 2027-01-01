@@ -50,6 +50,7 @@ import dev.local.veil.core.AppIconStyle
 import dev.local.veil.core.Appearance
 import dev.local.veil.core.ColorTheme
 import dev.local.veil.core.ConnectionStyle
+import dev.local.veil.core.DockStyle
 import dev.local.veil.core.ServerDnsMode
 import dev.local.veil.core.SplitMode
 import dev.local.veil.core.SpoofPreset
@@ -366,8 +367,31 @@ internal fun SettingsScreen(
                     SettingsGroup(
                         title = tr("Кастомизация", "Customization"),
                         icon = AppIcons.Tuning,
-                        rows = listOf<@Composable () -> Unit>(
-                            {
+                        rows = buildList<@Composable () -> Unit> {
+                            if (!state.isTv) {
+                                add {
+                                    SegmentChoice(
+                                        title = tr("Стиль докбара", "Dock style"),
+                                        subtitle = tr("Плавающий островок или классическая панель", "Floating island or classic bottom bar"),
+                                        options = listOf(
+                                            SegmentOption(
+                                                tr("Островок", "Floating"),
+                                                settings.dockStyle == DockStyle.FLOATING,
+                                            ) {
+                                                state.saveSettings(state.settings.copy(dockStyle = DockStyle.FLOATING))
+                                            },
+                                            SegmentOption(
+                                                tr("Панель", "Bar"),
+                                                settings.dockStyle == DockStyle.BAR,
+                                            ) {
+                                                state.saveSettings(state.settings.copy(dockStyle = DockStyle.BAR))
+                                            },
+                                        ),
+                                        icon = AppIcons.Layers,
+                                    )
+                                }
+                            }
+                            add {
                                 SegmentSwitch(
                                     title = tr("Подпись активной вкладки", "Label only the active tab"),
                                     subtitle = tr("В докбаре остальные вкладки показаны иконками", "Other dock tabs show only icons"),
@@ -375,25 +399,33 @@ internal fun SettingsScreen(
                                     onCheckedChange = { state.saveSettings(state.settings.copy(dockActiveLabelOnly = it)) },
                                     icon = AppIcons.Layers,
                                 )
-                            },
-                            {
+                            }
+                            add {
                                 SegmentSwitch(
                                     title = tr("Свайпы между вкладками", "Swipe between tabs"),
                                     checked = settings.swipeTabs,
                                     onCheckedChange = { state.saveSettings(state.settings.copy(swipeTabs = it)) },
                                     icon = AppIcons.ChevronRight,
                                 )
-                            },
-                            {
+                            }
+                            add {
                                 SegmentSwitch(
                                     title = tr("Анимация переходов", "Tab transition animation"),
                                     checked = settings.animateTabTransitions,
                                     onCheckedChange = { state.saveSettings(state.settings.copy(animateTabTransitions = it)) },
                                     icon = AppIcons.Layers,
                                 )
-                            },
-                        ) + listOfNotNull<@Composable () -> Unit>(
-                            {
+                            }
+                            add {
+                                SegmentSwitch(
+                                    title = tr("Статистика в докбаре", "Stats in the dock"),
+                                    subtitle = tr("График трафика, IP и проверка сервисов", "Traffic graph, IP info, and service checks"),
+                                    checked = settings.showStatsTab,
+                                    onCheckedChange = { state.saveSettings(state.settings.copy(showStatsTab = it)) },
+                                    icon = AppIcons.Stats,
+                                )
+                            }
+                            add {
                                 SegmentSwitch(
                                     title = tr("Источники в докбаре", "Sources in the dock"),
                                     subtitle = tr("Отдельная вкладка со списком подписок", "Dedicated tab for the subscriptions list"),
@@ -401,9 +433,18 @@ internal fun SettingsScreen(
                                     onCheckedChange = { state.saveSettings(state.settings.copy(showSourcesTab = it)) },
                                     icon = AppIcons.Layers,
                                 )
-                            },
+                            }
+                            add {
+                                SegmentSwitch(
+                                    title = tr("Маршрут в докбаре", "Routing in the dock"),
+                                    subtitle = tr("Правила маршрутизации, группы и DNS", "Routing rules, groups, and DNS"),
+                                    checked = settings.showRoutingTab,
+                                    onCheckedChange = { state.saveSettings(state.settings.copy(showRoutingTab = it)) },
+                                    icon = AppIcons.Routing,
+                                )
+                            }
                             state.sharing?.let {
-                                @Composable {
+                                add {
                                     SegmentSwitch(
                                         title = tr("Раздача в докбаре", "Sharing in the dock"),
                                         subtitle = tr("Быстрый доступ к Shizuku и прокси", "Quick access to Shizuku and proxy"),
@@ -412,8 +453,8 @@ internal fun SettingsScreen(
                                         icon = AppIcons.Share,
                                     )
                                 }
-                            },
-                        ),
+                            }
+                        },
                     )
                 }
                 SettingsPage.SUBSCRIPTIONS -> {

@@ -16,6 +16,20 @@ enum class PingMode(val label: String, val proxyMethod: ProxyPingMethod? = null)
 enum class ProxyPingMethod { HEAD, GET }
 
 const val DEFAULT_PING_URL = "https://www.gstatic.com/generate_204"
+const val DEFAULT_PING_CONCURRENCY = 12
+val PING_TIMEOUT_OPTIONS = listOf(0, 2, 3, 5)
+val PING_CONCURRENCY_OPTIONS = listOf(6, 12, 24)
+
+fun resolvePingTimeoutMs(mode: PingMode, warm: Boolean, timeoutSeconds: Int): Int {
+    if (timeoutSeconds > 0) return timeoutSeconds.coerceIn(1, 15) * 1000
+    return when (mode) {
+        PingMode.TCP -> 1500
+        PingMode.ICMP -> 2000
+        PingMode.PROXY_HEAD, PingMode.PROXY_GET -> if (warm) 7000 else 5000
+    }
+}
+
+fun normalizePingConcurrency(value: Int): Int = value.coerceIn(1, 32)
 
 data class ProxyPingRequest(
     val method: ProxyPingMethod,

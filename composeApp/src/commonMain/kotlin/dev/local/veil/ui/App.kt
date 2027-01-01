@@ -4,14 +4,22 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalOverscrollFactory
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +29,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -77,11 +86,17 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import dev.local.veil.core.DockStyle
 import dev.local.veil.platform.AppContainer
 import dev.local.veil.platform.PlatformBackHandler
 import dev.local.veil.platform.VpnPhase
@@ -146,9 +161,17 @@ fun App(container: AppContainer) {
         tab = next
     }
 
-    val tabs = remember(state.settings.showSourcesTab, state.settings.showSharingTab, state.sharing != null) {
+    val tabs = remember(
+        state.settings.showStatsTab,
+        state.settings.showSourcesTab,
+        state.settings.showRoutingTab,
+        state.settings.showSharingTab,
+        state.sharing != null,
+    ) {
         Tab.entries.filter { candidate ->
-            (candidate != Tab.SUBS || state.settings.showSourcesTab) &&
+            (candidate != Tab.STATS || state.settings.showStatsTab) &&
+                (candidate != Tab.SUBS || state.settings.showSourcesTab) &&
+                (candidate != Tab.ROUTING || state.settings.showRoutingTab) &&
                 (candidate != Tab.SHARING || (state.sharing != null && state.settings.showSharingTab))
         }
     }
@@ -187,12 +210,13 @@ fun App(container: AppContainer) {
 
     var serverQuery by remember { mutableStateOf("") }
     var openFiltersSignal by remember { mutableStateOf(0) }
-    var sourcesReturnTab by remember { mutableStateOf(Tab.SERVERS) }
-    var startManualSelectSignal by remember { mutableStateOf(0) }
+    var hiddenReturnTab by remember { mutableStateOf(Tab.SERVERS) }
+    var startSelectSignal by remember { mutableStateOf(0) }
     var serversFilterActive by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
     var showLogs by remember { mutableStateOf(false) }
     var showReceive by remember { mutableStateOf(false) }
+    var showIpServices by remember { mutableStateOf(false) }
 
     val language = when (state.settings.language) {
         dev.local.veil.core.AppLanguage.SYSTEM -> systemLanguage()
@@ -372,7 +396,7 @@ fun App(container: AppContainer) {
                 val compact = servers && compactStatus && !splitServers && state.servers.isNotEmpty()
                 val nestedSettings = bar == Tab.SETTINGS.ordinal && settingsPage != SettingsPage.HOME
                 val onboardingSettings = isFirstSetup && bar == Tab.SETTINGS.ordinal
-                val hiddenSources = bar == Tab.SUBS.ordinal && Tab.SUBS !in tabs
+                val hiddenTab = bar in Tab.entries.indices && Tab.entries[bar] !in tabs
                 val activeSourceKey = when (bar) {
                     103 -> homeSourceDetail ?: lastHomeSourceDetail
                     104 -> openedSource ?: lastOpenedSource
@@ -385,7 +409,7 @@ fun App(container: AppContainer) {
                         scrolledContainerColor = MaterialTheme.colorScheme.background,
                     ),
                     navigationIcon = {
-                        if (bar >= 100 || hiddenSources || nestedSettings || onboardingSettings) {
+                        if (bar >= 100 || hiddenTab || nestedSettings || onboardingSettings) {
                             IconButton(
                                 onClick = {
                                     when (bar) {
@@ -395,7 +419,7 @@ fun App(container: AppContainer) {
                                         102 -> showReceive = false
                                         103 -> homeSourceDetail = null
                                         104 -> openedSource = null
-                                        else -> tab = sourcesReturnTab
+                                        else -> tab = if (hiddenReturnTab in tabs) hiddenReturnTab else Tab.SERVERS
                                     }
                                 },
                                 shapes = IconButtonDefaults.shapes(),
@@ -541,22 +565,19 @@ fun App(container: AppContainer) {
                                     tonalElevation = 0.dp,
                                     shadowElevation = 10.dp,
                                 ) {
+                                    val hasSelectableServers = state.servers.any { !it.isPlaceholder }
                                     val primaryItems = buildList {
-                                        if (hasSources && Tab.SUBS !in tabs) {
-                                            add(
-                                                ExpressiveMenuEntry(
-                                                    label = tr("Источники", "Sources"),
-                                                    icon = AppIcons.Layers,
-                                                    badgeBg = scheme.surfaceContainer,
-                                                    badgeFg = scheme.onSurfaceVariant,
-                                                ) {
-                                                    showTopMenu = false
-                                                    openedSource = null
-                                                    sourcesReturnTab = Tab.SERVERS
-                                                    tab = Tab.SUBS
-                                                },
-                                            )
-                                        }
+                                        add(
+                                            ExpressiveMenuEntry(
+                                                label = tr("IP и сервисы", "IP & services"),
+                                                icon = AppIcons.Global,
+                                                badgeBg = scheme.surfaceContainer,
+                                                badgeFg = scheme.onSurfaceVariant,
+                                            ) {
+                                                showTopMenu = false
+                                                showIpServices = true
+                                            },
+                                        )
                                         if (state.subscriptions.isNotEmpty()) {
                                             add(
                                                 ExpressiveMenuEntry(
@@ -607,16 +628,61 @@ fun App(container: AppContainer) {
                                                 },
                                             )
                                         }
-                                        if (hasManualServers) {
+                                        if (hasSelectableServers) {
                                             add(
                                                 ExpressiveMenuEntry(
-                                                    label = tr("Выбрать вручную", "Select manual"),
+                                                    label = tr("Выбрать серверы", "Select servers"),
                                                     icon = AppIcons.Check,
                                                     badgeBg = scheme.surfaceContainer,
                                                     badgeFg = scheme.onSurfaceVariant,
                                                 ) {
                                                     showTopMenu = false
-                                                    startManualSelectSignal++
+                                                    startSelectSignal++
+                                                },
+                                            )
+                                        }
+                                    }
+                                    val hiddenTabItems = buildList {
+                                        if (Tab.STATS !in tabs) {
+                                            add(
+                                                ExpressiveMenuEntry(
+                                                    label = tr("Статистика", "Stats"),
+                                                    icon = AppIcons.Stats,
+                                                    badgeBg = scheme.surfaceContainer,
+                                                    badgeFg = scheme.onSurfaceVariant,
+                                                ) {
+                                                    showTopMenu = false
+                                                    hiddenReturnTab = Tab.SERVERS
+                                                    tab = Tab.STATS
+                                                },
+                                            )
+                                        }
+                                        if (hasSources && Tab.SUBS !in tabs) {
+                                            add(
+                                                ExpressiveMenuEntry(
+                                                    label = tr("Источники", "Sources"),
+                                                    icon = AppIcons.Layers,
+                                                    badgeBg = scheme.surfaceContainer,
+                                                    badgeFg = scheme.onSurfaceVariant,
+                                                ) {
+                                                    showTopMenu = false
+                                                    openedSource = null
+                                                    hiddenReturnTab = Tab.SERVERS
+                                                    tab = Tab.SUBS
+                                                },
+                                            )
+                                        }
+                                        if (Tab.ROUTING !in tabs) {
+                                            add(
+                                                ExpressiveMenuEntry(
+                                                    label = tr("Маршрут", "Routing"),
+                                                    icon = AppIcons.Routing,
+                                                    badgeBg = scheme.surfaceContainer,
+                                                    badgeFg = scheme.onSurfaceVariant,
+                                                ) {
+                                                    showTopMenu = false
+                                                    hiddenReturnTab = Tab.SERVERS
+                                                    tab = Tab.ROUTING
                                                 },
                                             )
                                         }
@@ -628,6 +694,9 @@ fun App(container: AppContainer) {
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         ExpressiveMenuGroup(primaryItems)
+                                        if (hiddenTabItems.isNotEmpty()) {
+                                            ExpressiveMenuGroup(hiddenTabItems)
+                                        }
                                         ExpressiveMenuGroup(
                                             listOf(
                                                 ExpressiveMenuEntry(
@@ -672,6 +741,7 @@ fun App(container: AppContainer) {
                         current = tab,
                         tabs = tabs,
                         activeLabelOnly = state.settings.dockActiveLabelOnly,
+                        dockStyle = state.settings.dockStyle,
                         onSelect = ::selectTab,
                     )
                 }
@@ -721,7 +791,7 @@ fun App(container: AppContainer) {
                     previous = when {
                         showLogs || showSplit || showReceive || homeSourceDetail != null || serverQuery.isNotEmpty() -> null
                         tab == Tab.SUBS && openedSource != null -> null
-                        tab == Tab.SUBS && Tab.SUBS !in tabs -> sourcesReturnTab
+                        tab !in tabs -> if (hiddenReturnTab in tabs) hiddenReturnTab else Tab.SERVERS
                         tab == Tab.SETTINGS && settingsPage != SettingsPage.HOME -> null
                         tab != Tab.SERVERS -> Tab.SERVERS
                         else -> null
@@ -748,7 +818,7 @@ fun App(container: AppContainer) {
                             query = serverQuery,
                             onQueryChange = { serverQuery = it },
                             openFiltersSignal = openFiltersSignal,
-                            startManualSelectSignal = startManualSelectSignal,
+                            startSelectSignal = startSelectSignal,
                             onFilterActiveChange = { serversFilterActive = it },
                         )
                         Tab.STATS -> StatsScreen(
@@ -780,7 +850,7 @@ fun App(container: AppContainer) {
                             onOpenSplit = { showSplit = true },
                             onOpenSubscriptions = {
                                 openedSource = null
-                                sourcesReturnTab = Tab.SETTINGS
+                                hiddenReturnTab = Tab.SETTINGS
                                 tab = Tab.SUBS
                             },
                             onOpenLogs = { showLogs = true },
@@ -873,6 +943,13 @@ fun App(container: AppContainer) {
                     }
                 }
             }
+        }
+        if (showIpServices) {
+            IpAndServicesSheet(
+                state = state,
+                status = status,
+                onDismiss = { showIpServices = false },
+            )
         }
         CoreToolsDialogs(state)
         }
@@ -1092,8 +1169,18 @@ private fun VeilNavigationBar(
     current: Tab,
     tabs: List<Tab>,
     activeLabelOnly: Boolean,
+    dockStyle: DockStyle,
     onSelect: (Tab) -> Unit,
 ) {
+    if (dockStyle == DockStyle.FLOATING) {
+        VeilFloatingDock(
+            current = current,
+            tabs = tabs,
+            activeLabelOnly = activeLabelOnly,
+            onSelect = onSelect,
+        )
+        return
+    }
     val shown = if (current in tabs) current else Tab.SETTINGS
     val reduced = LocalReduceMotion.current || LocalTvMode.current
     ShortNavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
@@ -1102,7 +1189,7 @@ private fun VeilNavigationBar(
             val showLabel = !activeLabelOnly || isSelected
             val iconScale by animateFloatAsState(
                 targetValue = if (isSelected) 1.08f else 1f,
-                animationSpec = if (reduced) androidx.compose.animation.core.snap()
+                animationSpec = if (reduced) snap()
                 else MaterialTheme.motionScheme.fastSpatialSpec(),
                 label = "tab-icon-scale",
             )
@@ -1122,7 +1209,7 @@ private fun VeilNavigationBar(
                             tabLabel(entry),
                             maxLines = 1,
                             style = MaterialTheme.typography.labelSmall,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
@@ -1132,6 +1219,186 @@ private fun VeilNavigationBar(
                     selectedTextColor = MaterialTheme.colorScheme.primary,
                 ),
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun VeilFloatingDock(
+    current: Tab,
+    tabs: List<Tab>,
+    activeLabelOnly: Boolean,
+    onSelect: (Tab) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shown = if (current in tabs) current else Tab.SETTINGS
+    val reduced = LocalReduceMotion.current || LocalTvMode.current
+    val selectedIndex = tabs.indexOf(shown).coerceAtLeast(0)
+    val density = LocalDensity.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+
+    val indicatorPos = remember { Animatable(selectedIndex.toFloat()) }
+    var lastTabCount by remember { mutableStateOf(tabs.size) }
+    LaunchedEffect(selectedIndex, tabs.size, reduced) {
+        val target = selectedIndex.toFloat()
+        if (reduced || lastTabCount != tabs.size) {
+            lastTabCount = tabs.size
+            indicatorPos.snapTo(target)
+        } else {
+            indicatorPos.animateTo(
+                targetValue = target,
+                animationSpec = spring(
+                    dampingRatio = 0.88f,
+                    stiffness = 460f,
+                ),
+            )
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = scheme.surfaceContainerHigh,
+            shadowElevation = 6.dp,
+            tonalElevation = 0.dp,
+            border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth(),
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(6.dp),
+            ) {
+                val count = tabs.size.coerceAtLeast(1)
+                val slotWidth = maxWidth / count
+                val slotWidthPx = with(density) { slotWidth.toPx() }
+                val pillHeight = 54.dp
+
+                // Single gliding indicator pill — pure graphicsLayer translationX, 0 relayouts per frame.
+                Box(
+                    modifier = Modifier
+                        .width(slotWidth)
+                        .height(pillHeight)
+                        .graphicsLayer {
+                            val dir = if (rtl) -1f else 1f
+                            translationX = indicatorPos.value * slotWidthPx * dir
+                        }
+                        .clip(CircleShape)
+                        .background(scheme.primaryContainer),
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(pillHeight),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tabs.forEach { entry ->
+                        val isSelected = shown == entry
+                        val label = tabLabel(entry)
+                        val interaction = remember { MutableInteractionSource() }
+                        val pressScale = pressScale(interaction, 0.92f)
+                        val progress by animateFloatAsState(
+                            targetValue = if (isSelected) 1f else 0f,
+                            animationSpec = if (reduced) snap() else tween(200, easing = FastOutSlowInEasing),
+                            label = "dock-item-progress",
+                        )
+                        val contentColor by animateColorAsState(
+                            targetValue = if (isSelected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                            animationSpec = if (reduced) snap() else tween(180, easing = FastOutSlowInEasing),
+                            label = "dock-item-fg",
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(CircleShape)
+                                .clickable(
+                                    interactionSource = interaction,
+                                    indication = null,
+                                    role = Role.Tab,
+                                    onClick = { onSelect(entry) },
+                                )
+                                .graphicsLayer {
+                                    scaleX = pressScale
+                                    scaleY = pressScale
+                                }
+                                .semantics {
+                                    selected = isSelected
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (activeLabelOnly) {
+                                TabIcon(
+                                    entry = entry,
+                                    description = if (isSelected) null else label,
+                                    size = 23.dp,
+                                    tint = contentColor,
+                                    modifier = Modifier.graphicsLayer {
+                                        translationY = -8.dp.toPx() * progress
+                                        val s = 1f - 0.08f * progress
+                                        scaleX = s
+                                        scaleY = s
+                                    },
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = contentColor,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(start = 3.dp, end = 3.dp, bottom = 5.dp)
+                                        .graphicsLayer {
+                                            alpha = progress
+                                            translationY = (1f - progress) * 4.dp.toPx()
+                                        },
+                                )
+                            } else {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 3.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                                ) {
+                                    TabIcon(
+                                        entry = entry,
+                                        description = null,
+                                        size = 21.dp,
+                                        tint = contentColor,
+                                        modifier = Modifier.graphicsLayer {
+                                            val s = 1f + 0.06f * progress
+                                            scaleX = s
+                                            scaleY = s
+                                        },
+                                    )
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = contentColor,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -1147,7 +1414,13 @@ private fun tabLabel(entry: Tab): String = when (entry) {
 }
 
 @Composable
-private fun TabIcon(entry: Tab, description: String? = null, modifier: Modifier = Modifier) {
+private fun TabIcon(
+    entry: Tab,
+    description: String? = null,
+    size: Dp = 24.dp,
+    tint: Color = androidx.compose.material3.LocalContentColor.current,
+    modifier: Modifier = Modifier,
+) {
     AppIcon(
         icon = when (entry) {
             Tab.SERVERS -> AppIcons.Shield
@@ -1158,7 +1431,8 @@ private fun TabIcon(entry: Tab, description: String? = null, modifier: Modifier 
             Tab.SETTINGS -> AppIcons.Settings
         },
         contentDescription = description,
-        modifier = modifier.size(24.dp),
+        tint = tint,
+        modifier = modifier.size(size),
     )
 }
 

@@ -685,7 +685,7 @@ fun ServerActionsSheet(
                         sheet.navigate(SheetPage.DETAILS)
                     },
                 )
-                if (server.source == null && onStartSelect != null) {
+                if (!server.isPlaceholder && onStartSelect != null) {
                     add(
                         SheetAction(
                             icon = AppIcons.Check,
@@ -963,18 +963,18 @@ fun SubscriptionActionsSheet(
                     )
                 }
 
+                if (servers.isNotEmpty() && onStartSelect != null) {
+                    add(
+                        SheetAction(
+                            icon = AppIcons.Check,
+                            title = tr("Выбрать несколько", "Select multiple"),
+                            group = 1,
+                        ) {
+                            sheet.close { onStartSelect() }
+                        },
+                    )
+                }
                 if (source == null && servers.isNotEmpty()) {
-                    if (onStartSelect != null) {
-                        add(
-                            SheetAction(
-                                icon = AppIcons.Check,
-                                title = tr("Выбрать несколько", "Select multiple"),
-                                group = 1,
-                            ) {
-                                sheet.close { onStartSelect() }
-                            },
-                        )
-                    }
                     add(
                         SheetAction(
                             icon = AppIcons.Trash,

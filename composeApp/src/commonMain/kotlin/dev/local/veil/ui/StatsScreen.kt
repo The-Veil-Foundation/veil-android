@@ -201,6 +201,12 @@ internal fun StatsScreen(
             }
         }
 
+        // IP Info & Service Availability
+        IpAndServicesCard(
+            state = state,
+            status = status,
+        )
+
         // Packet Loss & Core Health Card
         PacketLossCard(
             state = state,

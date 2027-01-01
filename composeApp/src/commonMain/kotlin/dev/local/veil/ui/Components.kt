@@ -169,6 +169,10 @@ fun StatusCard(
     checkingServer: ProxyConfig? = null,
     now: Long = 0L,
     active: Boolean = true,
+    quickPingMs: Int? = null,
+    quickPingMeasured: Boolean = false,
+    quickPinging: Boolean = false,
+    onQuickPing: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val working = checkingServer != null || status.isBusy
@@ -230,7 +234,9 @@ fun StatusCard(
                                 connected -> scheme.secondaryContainer
                                 else -> scheme.surfaceContainerHigh
                             },
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
                         ) {
                             Row(
                                 Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -243,7 +249,13 @@ fun StatusCard(
                                     working -> AppIcons.Clock
                                     else -> AppIcons.ShieldOff
                                 }, modifier = Modifier.size(16.dp))
-                                Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                         if (background == null && countryFlag.isNotEmpty()) {
@@ -256,6 +268,15 @@ fun StatusCard(
                             ) {
                                 Text(countryFlag, style = MaterialTheme.typography.titleSmall)
                             }
+                        }
+                        if (onQuickPing != null && current != null) {
+                            QuickPingChip(
+                                pingMs = quickPingMs,
+                                measured = quickPingMeasured,
+                                loading = quickPinging,
+                                onDarkBackdrop = true,
+                                onClick = onQuickPing,
+                            )
                         }
                     }
                     Text(

@@ -5,14 +5,17 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.local.veil.core.AppSettings
+import dev.local.veil.core.IpInfoResult
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.ServiceAccess
+import dev.local.veil.core.ServiceProbeItem
 import dev.local.veil.core.SpeedtestProgress
 import dev.local.veil.core.SpeedtestReport
 import dev.local.veil.core.TunnelOptions
 import dev.local.veil.platform.AppContainer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 internal class CoreToolsState(
@@ -44,6 +47,19 @@ internal class CoreToolsState(
     var servicesResult by mutableStateOf<Map<String, ServiceAccess>?>(null)
         private set
     private var servicesJob: Job? = null
+
+    // IP Info & combined Service Checker
+    var ipInfo by mutableStateOf<IpInfoResult?>(null)
+        private set
+    var ipInfoLoading by mutableStateOf(false)
+        private set
+    var ipInfoError by mutableStateOf<String?>(null)
+        private set
+    var serviceChecks by mutableStateOf<List<ServiceProbeItem>>(emptyList())
+        private set
+    var serviceChecksLoading by mutableStateOf(false)
+        private set
+    private var ipServicesJob: Job? = null
 
     // Country detection
     var countriesBusy by mutableStateOf(false)
@@ -130,6 +146,50 @@ internal class CoreToolsState(
         servicesServer = null
         servicesLoading = false
         servicesResult = null
+    }
+
+    fun refreshIpAndServices(server: ProxyConfig?) {
+        ipServicesJob?.cancel()
+        ipInfoLoading = true
+        ipInfoError = null
+        serviceChecksLoading = true
+        val options = tunnelOptions()
+        ipServicesJob = scope.launch {
+            val ipDeferred = async { container.networkCheck.fetchIpInfo() }
+            val aiDeferred = async {
+                if (server != null && container.vpn.coreAvailable) {
+                    runCatching { container.vpn.checkServices(server, options) }.getOrDefault(emptyMap())
+                } else {
+                    emptyMap()
+                }
+            }
+            val popularDeferred = async {
+                runCatching { container.networkCheck.checkPopularServices() }.getOrDefault(emptyList())
+            }
+
+            ipDeferred.await()
+                .onSuccess {
+                    ipInfo = it
+                    ipInfoError = null
+                }
+                .onFailure {
+                    ipInfoError = it.message ?: tr("Не удалось определить IP", "Could not detect IP")
+                }
+            ipInfoLoading = false
+
+            val aiItems = aiDeferred.await().entries.map { (key, access) ->
+                val displayName = when (key.lowercase()) {
+                    "chatgpt", "openai" -> "ChatGPT"
+                    "claude" -> "Claude"
+                    "gemini" -> "Gemini"
+                    else -> key.replaceFirstChar { it.uppercase() }
+                }
+                ServiceProbeItem(id = key.lowercase(), name = displayName, access = access)
+            }
+            val popular = popularDeferred.await()
+            serviceChecks = aiItems + popular
+            serviceChecksLoading = false
+        }
     }
 
     fun detectCountries(servers: List<ProxyConfig>) {

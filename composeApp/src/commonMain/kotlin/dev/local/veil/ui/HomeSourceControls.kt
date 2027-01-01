@@ -5,7 +5,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -372,34 +371,12 @@ internal fun SingleSourceBar(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (sub.description.isNotBlank()) {
-                    var canExpand by remember(sub.description) { mutableStateOf(false) }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .then(
-                                if (canExpand || showAllDesc) Modifier.clickable { showAllDesc = !showAllDesc } else Modifier,
-                            ),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = sub.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = if (showAllDesc) Int.MAX_VALUE else 2,
-                            overflow = TextOverflow.Ellipsis,
-                            onTextLayout = { result ->
-                                if (!showAllDesc) canExpand = result.hasVisualOverflow
-                            },
-                        )
-                        if (canExpand || showAllDesc) {
-                            Text(
-                                text = if (showAllDesc) tr("Свернуть", "Show less") else tr("Показать полностью", "Show more"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = scheme.primary,
-                            )
-                        }
-                    }
+                    ExpandableSubscriptionDescription(
+                        description = sub.description,
+                        collapsedMaxLines = 2,
+                        expanded = showAllDesc,
+                        onToggle = { showAllDesc = !showAllDesc },
+                    )
                 }
                 SubscriptionUsage(sub, cardNow)
                 actionsRow()

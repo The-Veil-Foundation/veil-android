@@ -1,20 +1,26 @@
 package dev.local.veil.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -52,6 +58,117 @@ internal fun connectionStyleLabel(style: ConnectionStyle): String = when (style)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
+internal fun QuickPingChip(
+    pingMs: Int?,
+    measured: Boolean,
+    loading: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onDarkBackdrop: Boolean = false,
+    elevated: Boolean = false,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+    val reduced = LocalReduceMotion.current || LocalTvMode.current
+    val interaction = remember { MutableInteractionSource() }
+    val scale = pressScale(interaction, 0.92f)
+
+    val (targetBg, targetFg) = when {
+        onDarkBackdrop -> when {
+            loading -> Color(0x8C0B1020) to Color.White
+            measured && pingMs == null -> scheme.errorContainer to scheme.onErrorContainer
+            measured && pingMs != null && pingMs >= 300 -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+            else -> Color(0x8C0B1020) to Color.White
+        }
+        loading -> scheme.surfaceContainerHighest to scheme.primary
+        measured && pingMs == null -> scheme.errorContainer to scheme.onErrorContainer
+        measured && pingMs != null && pingMs >= 300 -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+        measured && pingMs != null && pingMs < 120 -> scheme.secondaryContainer to scheme.onSecondaryContainer
+        else -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
+    }
+    val bg by animateColorAsState(targetBg, MaterialTheme.motionScheme.fastEffectsSpec(), label = "qping-bg")
+    val fg by animateColorAsState(targetFg, MaterialTheme.motionScheme.fastEffectsSpec(), label = "qping-fg")
+
+    Surface(
+        onClick = onClick,
+        enabled = !loading,
+        interactionSource = interaction,
+        shape = CircleShape,
+        color = bg,
+        contentColor = fg,
+        shadowElevation = if (elevated) 3.dp else 0.dp,
+        modifier = modifier
+            .defaultMinSize(minWidth = 34.dp, minHeight = 34.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+    ) {
+        AnimatedContent(
+            targetState = Triple(loading, measured, pingMs),
+            transitionSpec = {
+                if (reduced) {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                } else {
+                    (fadeIn(motion.fastEffectsSpec()) + scaleIn(motion.fastSpatialSpec(), initialScale = 0.88f)) togetherWith
+                        (fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.88f))
+                }
+            },
+            contentAlignment = Alignment.Center,
+            label = "qping-content",
+        ) { (isLoading, isMeasured, ms) ->
+            when {
+                isLoading -> Box(
+                    modifier = Modifier.size(34.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ExpressiveLoader(diameter = 15.dp, color = fg)
+                }
+                !isMeasured -> Box(
+                    modifier = Modifier.size(34.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AppIcon(
+                        AppIcons.Stopwatch,
+                        contentDescription = tr("Проверить пинг", "Test ping"),
+                        tint = fg,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                ms == null -> Box(
+                    modifier = Modifier.size(34.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "—",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = fg,
+                        maxLines = 1,
+                    )
+                }
+                else -> Box(
+                    modifier = Modifier
+                        .heightIn(min = 34.dp)
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = tr("$ms мс", "$ms ms"),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        color = fg,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
 internal fun CompactConnectionCard(
     status: VpnStatus,
     server: ProxyConfig?,
@@ -60,6 +177,10 @@ internal fun CompactConnectionCard(
     checkingServer: ProxyConfig? = null,
     now: Long = 0L,
     active: Boolean = true,
+    quickPingMs: Int? = null,
+    quickPingMeasured: Boolean = false,
+    quickPinging: Boolean = false,
+    onQuickPing: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val working = checkingServer != null || status.isBusy
@@ -143,6 +264,15 @@ internal fun CompactConnectionCard(
                 )
             }
 
+            if (onQuickPing != null && current != null) {
+                QuickPingChip(
+                    pingMs = quickPingMs,
+                    measured = quickPingMeasured,
+                    loading = quickPinging,
+                    onClick = onQuickPing,
+                )
+            }
+
             ExpressivePowerButton(
                 connected = connected,
                 working = working,
@@ -168,6 +298,10 @@ internal fun BottomConnectionBar(
     checkingServer: ProxyConfig? = null,
     now: Long = 0L,
     active: Boolean = true,
+    quickPingMs: Int? = null,
+    quickPingMeasured: Boolean = false,
+    quickPinging: Boolean = false,
+    onQuickPing: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val working = checkingServer != null || status.isBusy
@@ -235,6 +369,15 @@ internal fun BottomConnectionBar(
                 )
             }
 
+            if (onQuickPing != null && current != null) {
+                QuickPingChip(
+                    pingMs = quickPingMs,
+                    measured = quickPingMeasured,
+                    loading = quickPinging,
+                    onClick = onQuickPing,
+                )
+            }
+
             ExpressivePowerButton(
                 connected = connected,
                 working = working,
@@ -259,6 +402,10 @@ internal fun FloatingConnectionControl(
     checkingServer: ProxyConfig? = null,
     now: Long = 0L,
     active: Boolean = true,
+    quickPingMs: Int? = null,
+    quickPingMeasured: Boolean = false,
+    quickPinging: Boolean = false,
+    onQuickPing: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val working = checkingServer != null || status.isBusy
@@ -329,6 +476,24 @@ internal fun FloatingConnectionControl(
                         )
                     }
                 }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = onQuickPing != null && (connected || quickPinging),
+            enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                slideInHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 3 },
+            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                slideOutHorizontally(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 3 },
+        ) {
+            if (onQuickPing != null) {
+                QuickPingChip(
+                    pingMs = quickPingMs,
+                    measured = quickPingMeasured,
+                    loading = quickPinging,
+                    onClick = onQuickPing,
+                    elevated = true,
+                )
             }
         }
 
@@ -431,6 +596,7 @@ private fun ExpressivePowerButton(
     shadowElevation: Dp = 0.dp,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     val reduced = LocalReduceMotion.current || LocalTvMode.current
     val interaction = remember { MutableInteractionSource() }
     val scale = pressScale(interaction, 0.90f)

@@ -18,7 +18,7 @@ internal class TunnelProfile(private val resolve: (ProxyConfig) -> JsonObject) {
             val tagged = JsonObject(outbound + ("tag" to JsonPrimitive(tag)))
             return tuneOutbound(tagged, options.fragment)
         }
-        val balancer = options.balancerMembers.filter { it.isUsable }
+        val balancer = options.balancerMembers.filter { it.isUsable && !it.isPlaceholder }
         val useBalancer = balancer.size > 1
         val graph = OutboundGraph.build(
             rules = options.rules,

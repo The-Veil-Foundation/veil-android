@@ -1,6 +1,7 @@
 package dev.local.veil.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -82,7 +83,7 @@ internal fun GroupHeader(
     )
     val subscription = group.subscription
     val scheme = MaterialTheme.colorScheme
-    var showAll by remember { mutableStateOf(false) }
+    var showAll by remember(subscription?.url) { mutableStateOf(false) }
     val cardNow = remember(subscription?.lastFetched) { currentTimeMillis() }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -182,39 +183,85 @@ internal fun GroupHeader(
 
             if (subscription != null) {
                 if (subscription.description.isNotBlank()) {
-                    var canExpand by remember(subscription.description) { mutableStateOf(false) }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(end = 12.dp, top = 2.dp, bottom = 8.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .then(
-                                if (canExpand || showAll) Modifier.clickable { showAll = !showAll } else Modifier,
-                            ),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            subscription.description,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                            maxLines = if (showAll) Int.MAX_VALUE else 1,
-                            overflow = TextOverflow.Ellipsis,
-                            onTextLayout = { result ->
-                                if (!showAll) canExpand = result.hasVisualOverflow
-                            },
-                        )
-                        if (canExpand || showAll) {
-                            Text(
-                                text = if (showAll) tr("Свернуть", "Show less") else tr("Показать полностью", "Show more"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = scheme.primary,
-                            )
-                        }
-                    }
+                    ExpandableSubscriptionDescription(
+                        description = subscription.description,
+                        collapsedMaxLines = 1,
+                        expanded = showAll,
+                        onToggle = { showAll = !showAll },
+                        modifier = Modifier.padding(end = 12.dp, top = 2.dp, bottom = 8.dp),
+                    )
                 }
 
                 SubscriptionUsage(subscription, cardNow, Modifier.padding(end = 12.dp))
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun ExpandableSubscriptionDescription(
+    description: String,
+    collapsedMaxLines: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val reduced = LocalReduceMotion.current || LocalTvMode.current
+    var canExpand by remember(description) { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val bodyColor by animateColorAsState(
+        targetValue = if (pressed) scheme.onSurfaceVariant.copy(alpha = 0.72f) else scheme.onSurfaceVariant,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "desc-body-fg",
+    )
+    val toggleColor by animateColorAsState(
+        targetValue = if (pressed) scheme.primary.copy(alpha = 0.6f) else scheme.primary,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "desc-toggle-fg",
+    )
+    val clickable = canExpand || expanded
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (clickable && !reduced) {
+                    Modifier.animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec())
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (clickable) {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = if (LocalTvMode.current) LocalIndication.current else null,
+                        onClick = onToggle,
+                    )
+                } else {
+                    Modifier
+                },
+            ),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = bodyColor,
+            maxLines = if (expanded) Int.MAX_VALUE else collapsedMaxLines,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { result ->
+                if (!expanded) canExpand = result.hasVisualOverflow
+            },
+        )
+        if (clickable) {
+            Text(
+                text = if (expanded) tr("Свернуть", "Show less") else tr("Показать полностью", "Show more"),
+                style = MaterialTheme.typography.labelSmall,
+                color = toggleColor,
+            )
         }
     }
 }

@@ -43,10 +43,10 @@ internal class OutboundGraph private constructor(
             for (target in targets) {
                 val id = target.id ?: continue
                 when (target.kind) {
-                    TargetKind.SERVER -> byId[id]?.takeIf { it.isUsable }?.let { wantedServers[it.id] = it }
+                    TargetKind.SERVER -> byId[id]?.takeIf { it.isUsable && !it.isPlaceholder }?.let { wantedServers[it.id] = it }
                     TargetKind.GROUP -> {
                         val group = groups.firstOrNull { it.id == id } ?: continue
-                        val members = group.members(servers, annotations).filter { it.isUsable }
+                        val members = group.members(servers, annotations).filter { it.isUsable && !it.isPlaceholder }
                         if (members.isEmpty()) continue
                         members.forEach { wantedServers[it.id] = it }
                         builtGroups += group to members
