@@ -254,6 +254,7 @@ internal fun translationsAR(): Map<String, String> = mapOf(
     "Public key" to "المفتاح العام",
     "Ready to start" to "جاهز للبدء",
     "Refresh all subscriptions" to "تحديث جميع الاشتراكات",
+    "Refresh subscription" to "تحديث الاشتراك",
     "Refresh subscriptions" to "تحديث الاشتراكات",
     "Regenerate device ID" to "إعادة توليد معرّف الجهاز",
     "Request format" to "صيغة الطلب",

@@ -166,6 +166,26 @@ class HomeUxAndPingCacheTest {
     }
 
     @Test
+    fun resolveHomeRefreshTargetsScopesToSelectedSubscription() {
+        val subA = Subscription(url = "https://a.example/sub", name = "A")
+        val subB = Subscription(url = "https://b.example/sub", name = "B")
+        val subs = listOf(subA, subB)
+
+        // Specific subscription selected: refresh only that one
+        assertEquals(listOf(subB), resolveHomeRefreshTargets(subB.url, subs))
+        assertEquals(listOf(subA), resolveHomeRefreshTargets(subA.url, subs))
+
+        // All selected: refresh every subscription
+        assertEquals(subs, resolveHomeRefreshTargets(SOURCE_FILTER_ALL, subs))
+
+        // Manual tab selected: nothing to refresh
+        assertEquals(emptyList(), resolveHomeRefreshTargets(SOURCE_FILTER_MANUAL, subs))
+
+        // Unknown / deleted subscription URL: nothing to refresh
+        assertEquals(emptyList(), resolveHomeRefreshTargets("https://gone.example/sub", subs))
+    }
+
+    @Test
     fun subscriptionReorderingRespectsPinnedAndUnpinnedBuckets() {
         val p1 = Subscription(url = "https://p1.example", pinned = true)
         val p2 = Subscription(url = "https://p2.example", pinned = true)
@@ -219,6 +239,7 @@ class HomeUxAndPingCacheTest {
             "Measure on warm connection",
             "Time the second request, skipping handshake",
             "Source settings",
+            "Refresh subscription",
         )
         for (language in AppLanguage.entries.filter { it !in listOf(AppLanguage.SYSTEM, AppLanguage.RU, AppLanguage.EN) }) {
             for (key in keys) {

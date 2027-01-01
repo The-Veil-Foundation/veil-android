@@ -254,6 +254,7 @@ internal fun translationsTR(): Map<String, String> = mapOf(
     "Public key" to "Genel anahtar",
     "Ready to start" to "Başlamaya hazır",
     "Refresh all subscriptions" to "Tüm abonelikleri yenile",
+    "Refresh subscription" to "Aboneliği yenile",
     "Refresh subscriptions" to "Abonelikleri yenile",
     "Regenerate device ID" to "Cihaz kimliğini yenile",
     "Request format" to "İstek biçimi",

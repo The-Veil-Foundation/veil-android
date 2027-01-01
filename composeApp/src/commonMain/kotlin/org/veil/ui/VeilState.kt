@@ -904,6 +904,9 @@ class VeilState(
 
     fun isSubscriptionRefreshing(url: String): Boolean = url in subscriptionRefreshJobs
 
+    fun isAnySubscriptionRefreshing(targets: List<Subscription>): Boolean =
+        targets.any { isSubscriptionRefreshing(it.url) }
+
     fun refreshSubscription(subscription: Subscription) {
         val url = subscription.url
         if (url in subscriptionRefreshJobs || subscriptions.none { it.url == url }) return
@@ -947,8 +950,12 @@ class VeilState(
         job.start()
     }
 
+    fun refreshSubscriptions(targets: List<Subscription>) {
+        targets.forEach { refreshSubscription(it) }
+    }
+
     fun refreshAll() {
-        subscriptions.forEach { refreshSubscription(it) }
+        refreshSubscriptions(subscriptions)
     }
 
     fun removeSubscription(subscription: Subscription) {

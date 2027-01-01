@@ -60,6 +60,7 @@ import org.veil.core.ProxyConfig
 import org.veil.core.SOURCE_FILTER_ALL
 import org.veil.core.SOURCE_FILTER_MANUAL
 import org.veil.core.ServerSortOrder
+import org.veil.core.resolveHomeRefreshTargets
 import org.veil.core.resolveHomeSourceKey
 import org.veil.core.sortServersByPing
 import org.veil.platform.PlatformBackHandler
@@ -202,6 +203,9 @@ fun ServersScreen(
         scope.launch { listState.scrollToItem(0) }
     }
 
+    val refreshTargets = remember(resolvedSourceKey, orderedSubs) {
+        resolveHomeRefreshTargets(resolvedSourceKey, orderedSubs)
+    }
     val visibleServers = remember(allVisibleServers, resolvedSourceKey) {
         when (resolvedSourceKey) {
             SOURCE_FILTER_ALL -> allVisibleServers
@@ -650,9 +654,9 @@ fun ServersScreen(
                 }
 
                 RefreshableBox(
-                    enabled = !state.isTv && !selectingServers && state.subscriptions.isNotEmpty(),
-                    isRefreshing = state.busy,
-                    onRefresh = { state.refreshAll() },
+                    enabled = !state.isTv && !selectingServers && refreshTargets.isNotEmpty(),
+                    isRefreshing = state.isAnySubscriptionRefreshing(refreshTargets),
+                    onRefresh = { state.refreshSubscriptions(refreshTargets) },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 ) {
                     LazyColumn(

@@ -566,6 +566,17 @@ fun App(container: AppContainer) {
                                     shadowElevation = 10.dp,
                                 ) {
                                     val hasSelectableServers = state.servers.any { !it.isPlaceholder }
+                                    val activeHomeSourceKey = org.veil.core.resolveHomeSourceKey(
+                                        storedKey = state.settings.homeSourceKey,
+                                        subscriptionUrls = state.orderedSubscriptions.map { it.url },
+                                        hasManualServers = hasManualServers,
+                                        selectedServerSource = state.selected?.source,
+                                        hasSelectedServer = state.selected != null,
+                                    )
+                                    val homeRefreshTargets = org.veil.core.resolveHomeRefreshTargets(
+                                        activeSourceKey = activeHomeSourceKey,
+                                        subscriptions = state.orderedSubscriptions,
+                                    )
                                     val primaryItems = buildList {
                                         add(
                                             ExpressiveMenuEntry(
@@ -578,16 +589,20 @@ fun App(container: AppContainer) {
                                                 showIpServices = true
                                             },
                                         )
-                                        if (state.subscriptions.isNotEmpty()) {
+                                        if (homeRefreshTargets.isNotEmpty()) {
                                             add(
                                                 ExpressiveMenuEntry(
-                                                    label = tr("Обновить подписки", "Refresh subscriptions"),
+                                                    label = if (homeRefreshTargets.size == 1) {
+                                                        tr("Обновить подписку", "Refresh subscription")
+                                                    } else {
+                                                        tr("Обновить подписки", "Refresh subscriptions")
+                                                    },
                                                     icon = AppIcons.Refresh,
                                                     badgeBg = scheme.surfaceContainer,
                                                     badgeFg = scheme.onSurfaceVariant,
                                                 ) {
                                                     showTopMenu = false
-                                                    state.refreshAll()
+                                                    state.refreshSubscriptions(homeRefreshTargets)
                                                 },
                                             )
                                         }
@@ -612,17 +627,10 @@ fun App(container: AppContainer) {
                                                     badgeFg = scheme.onSurfaceVariant,
                                                 ) {
                                                     showTopMenu = false
-                                                    val activeKey = org.veil.core.resolveHomeSourceKey(
-                                                        storedKey = state.settings.homeSourceKey,
-                                                        subscriptionUrls = state.orderedSubscriptions.map { it.url },
-                                                        hasManualServers = hasManualServers,
-                                                        selectedServerSource = state.selected?.source,
-                                                        hasSelectedServer = state.selected != null,
-                                                    )
-                                                    val targets = when (activeKey) {
+                                                    val targets = when (activeHomeSourceKey) {
                                                         org.veil.core.SOURCE_FILTER_ALL -> state.visibleServers
                                                         org.veil.core.SOURCE_FILTER_MANUAL -> state.visibleServers.filter { it.source == null }
-                                                        else -> state.visibleServers.filter { it.source == activeKey }
+                                                        else -> state.visibleServers.filter { it.source == activeHomeSourceKey }
                                                     }
                                                     state.ping.pingTargets(targets.ifEmpty { state.servers })
                                                 },

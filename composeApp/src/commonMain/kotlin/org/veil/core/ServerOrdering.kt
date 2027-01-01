@@ -47,6 +47,15 @@ fun resolveHomeSourceKey(
         ?: if (hasManualServers) SOURCE_FILTER_MANUAL else SOURCE_FILTER_ALL
 }
 
+fun resolveHomeRefreshTargets(
+    activeSourceKey: String,
+    subscriptions: List<Subscription>,
+): List<Subscription> = when (activeSourceKey) {
+    SOURCE_FILTER_ALL -> subscriptions
+    SOURCE_FILTER_MANUAL -> emptyList()
+    else -> subscriptions.filter { it.url == activeSourceKey }
+}
+
 fun reorderSubscriptions(
     current: List<Subscription>,
     orderedUrls: List<String>,
