@@ -9,7 +9,9 @@ import dev.local.veil.core.PingMode
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.ProxyPingRequest
 import dev.local.veil.core.TunnelOptions
+import dev.local.veil.core.normalizePingConcurrency
 import dev.local.veil.core.normalizePingUrl
+import dev.local.veil.core.resolvePingTimeoutMs
 import dev.local.veil.platform.AppContainer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -49,6 +51,10 @@ internal class PingState(
 
     var pingingIds by mutableStateOf<Set<String>>(emptySet())
         private set
+
+    var quickPingingId by mutableStateOf<String?>(null)
+        private set
+    private var quickPingJob: Job? = null
 
     private fun persistAsync(mode: PingMode, pingUrl: String, warm: Boolean, results: Map<String, Int?>) {
         val seq = ++persistSeq
@@ -104,6 +110,20 @@ internal class PingState(
         if (warm != settings.pingWarm) updatePingSettings(settings.copy(pingWarm = warm))
     }
 
+    fun setPingTimeoutSeconds(seconds: Int) {
+        val normalized = if (seconds <= 0) 0 else seconds.coerceIn(1, 15)
+        if (normalized != settings.pingTimeoutSeconds) {
+            saveSettings(settings.copy(pingTimeoutSeconds = normalized))
+        }
+    }
+
+    fun setPingConcurrency(concurrency: Int) {
+        val normalized = normalizePingConcurrency(concurrency)
+        if (normalized != settings.pingConcurrency) {
+            saveSettings(settings.copy(pingConcurrency = normalized))
+        }
+    }
+
     private fun updatePingSettings(next: AppSettings) {
         cancelPing(persistPartial = false)
         pings = emptyMap()
@@ -127,6 +147,51 @@ internal class PingState(
 
     fun pingOne(server: ProxyConfig) = pingTargets(listOf(server))
 
+    fun quickPing(server: ProxyConfig) {
+        if (server.isPlaceholder) return
+        val mode = settings.pingMode
+        val pingUrl = settings.pingUrl
+        val warm = settings.pingWarm
+        val request = ProxyPingRequest.from(mode, pingUrl, warm)
+        if (request != null && !container.vpn.coreAvailable) {
+            showBulletin(
+                tr("Для пинга через прокси нужно ядро. Выберите TCP или ICMP", "Proxy ping requires a bundled core. Choose TCP or ICMP"),
+                BulletinKind.ERROR,
+            )
+            return
+        }
+        val timeoutMs = resolvePingTimeoutMs(mode, warm, settings.pingTimeoutSeconds)
+        val options = tunnelOptions()
+        quickPingJob?.cancel()
+        quickPingingId = server.id
+        quickPingJob = scope.launch {
+            try {
+                val ms: Int? = if (container.vpn.coreAvailable) {
+                    if (request != null) {
+                        container.vpn.realPing(server, options, request, timeoutMs)
+                    } else {
+                        var result: Int? = null
+                        container.vpn.pingBatch(listOf(server), mode, options, null, timeoutMs, concurrency = 1) { _, value ->
+                            result = value
+                        }
+                        result
+                    }
+                } else {
+                    if (mode == PingMode.TCP) container.pinger.ping(server, timeoutMs)
+                    else container.pinger.icmp(server, timeoutMs)
+                }
+                if (settings.pingMode == mode &&
+                    settings.pingUrl.trim() == pingUrl.trim() &&
+                    (!mode.usesProxy || settings.pingWarm == warm)
+                ) {
+                    record(server.id, ms)
+                }
+            } finally {
+                if (quickPingingId == server.id) quickPingingId = null
+            }
+        }
+    }
+
     internal fun pingTargets(targets: List<ProxyConfig>) {
         if (pinging || targets.isEmpty()) return
         val realTargets = targets.filterNot { it.isPlaceholder }
@@ -149,12 +214,9 @@ internal class PingState(
 
         pingJob = scope.launch(start = CoroutineStart.LAZY) {
             try {
+                val timeoutMs = resolvePingTimeoutMs(mode, warm, settings.pingTimeoutSeconds)
+                val concurrency = normalizePingConcurrency(settings.pingConcurrency)
                 if (container.vpn.coreAvailable) {
-                    val timeoutMs = when (mode) {
-                        PingMode.TCP -> 1500
-                        PingMode.ICMP -> 2000
-                        PingMode.PROXY_HEAD, PingMode.PROXY_GET -> if (warm) 7000 else 5000
-                    }
                     var done = 0
                     val updates = Channel<Pair<String, Int?>>(Channel.UNLIMITED)
                     kotlinx.coroutines.coroutineScope {
@@ -182,7 +244,7 @@ internal class PingState(
                             }
                         }
                         try {
-                            container.vpn.pingBatch(realTargets, mode, options, request, timeoutMs) { id, value ->
+                            container.vpn.pingBatch(realTargets, mode, options, request, timeoutMs, concurrency) { id, value ->
                                 updates.trySend(id to value)
                             }
                         } finally {
@@ -190,12 +252,12 @@ internal class PingState(
                         }
                     }
                 } else {
-                    val semaphore = Semaphore(8)
+                    val semaphore = Semaphore(concurrency)
                     val results = realTargets.map { server ->
                         async(Dispatchers.IO) {
                             semaphore.withPermit {
-                                if (mode == PingMode.TCP) container.pinger.ping(server, timeoutMs = 1500)
-                                else container.pinger.icmp(server, timeoutMs = 2000)
+                                if (mode == PingMode.TCP) container.pinger.ping(server, timeoutMs = timeoutMs)
+                                else container.pinger.icmp(server, timeoutMs = timeoutMs)
                             }
                         }
                     }.awaitAll()

@@ -3,14 +3,17 @@ package dev.local.veil.platform
 import dev.local.veil.core.AppIconStyle
 import dev.local.veil.core.AppSettings
 import dev.local.veil.core.CoreLiveStats
+import dev.local.veil.core.DEFAULT_PING_CONCURRENCY
 import dev.local.veil.core.GeoAssetSource
 import dev.local.veil.core.ImportedCoreRules
+import dev.local.veil.core.IpInfoResult
 import dev.local.veil.core.PingCache
 import dev.local.veil.core.PingMode
 import dev.local.veil.core.ProxyConfig
 import dev.local.veil.core.ProxyPingRequest
 import dev.local.veil.core.RoutingRule
 import dev.local.veil.core.ServiceAccess
+import dev.local.veil.core.ServiceProbeItem
 import dev.local.veil.core.SpeedtestProgress
 import dev.local.veil.core.SpeedtestReport
 import dev.local.veil.core.Subscription
@@ -68,6 +71,7 @@ interface VpnController {
         options: TunnelOptions,
         request: ProxyPingRequest? = null,
         timeoutMs: Int = 5000,
+        concurrency: Int = DEFAULT_PING_CONCURRENCY,
         report: (id: String, ms: Int?) -> Unit,
     ) {
         val req = request ?: ProxyPingRequest.DEFAULT
@@ -231,6 +235,18 @@ interface StatsStore {
 
 object NoStatsStore : StatsStore
 
+interface NetworkCheckService {
+    suspend fun fetchIpInfo(): Result<IpInfoResult>
+    suspend fun checkPopularServices(): List<ServiceProbeItem>
+}
+
+object NoopNetworkCheckService : NetworkCheckService {
+    override suspend fun fetchIpInfo(): Result<IpInfoResult> =
+        Result.failure(UnsupportedOperationException("Unavailable"))
+
+    override suspend fun checkPopularServices(): List<ServiceProbeItem> = emptyList()
+}
+
 interface AppContainer {
     val vpn: VpnController
     val logs: LogProvider
@@ -243,6 +259,7 @@ interface AppContainer {
     val network: NetworkMonitor get() = AlwaysUnmeteredNetworkMonitor
     val packages: PackageLister
     val pinger: Pinger
+    val networkCheck: NetworkCheckService get() = NoopNetworkCheckService
 
     val sharing: InternetSharing? get() = null
 

@@ -106,7 +106,12 @@ class VeilState(
             val loadedSettings = container.settings.load()
             val s = container.store.load()
             val subs = container.store.loadSubscriptions()
-            val sel = container.store.loadSelectedId() ?: s.firstOrNull()?.id
+            val storedSel = container.store.loadSelectedId()
+            val validStored = storedSel?.takeIf { id ->
+                loadedSettings.groups.any { it.id == id } ||
+                    s.firstOrNull { it.id == id }?.isPlaceholder == false
+            }
+            val sel = validStored ?: s.firstOrNull { !it.isPlaceholder }?.id
             val pingCache = container.store.loadPingCache()
             community.load(loadedSettings.communityLists)
             withContext(Dispatchers.Main) {
@@ -184,8 +189,9 @@ class VeilState(
 
     val selected: ProxyConfig?
         get() {
-            activeGroup?.representative(servers, settings.annotations)?.let { return it }
-            return servers.firstOrNull { it.id == selectedId } ?: servers.firstOrNull()
+            activeGroup?.representative(servers, settings.annotations)?.takeIf { !it.isPlaceholder }?.let { return it }
+            return servers.firstOrNull { it.id == selectedId && !it.isPlaceholder }
+                ?: servers.firstOrNull { !it.isPlaceholder }
         }
 
     val visibleServers: List<ProxyConfig>
@@ -234,13 +240,16 @@ class VeilState(
     }
 
     fun select(id: String, status: VpnStatus? = null) {
+        val clickedServer = servers.firstOrNull { it.id == id }
+        if (clickedServer?.isPlaceholder == true) return
         val previous = selectedId
         if (id == previous || status?.isBusy == true || switchJob?.isActive == true) return
         val switching = status?.let { it.isConnected || it.isPaused } == true
         val target = if (switching) {
             val server = settings.groups.firstOrNull { it.id == id }?.representative(servers, settings.annotations)
-                ?: servers.firstOrNull { it.id == id }
+                ?: clickedServer
                 ?: return
+            if (server.isPlaceholder) return
             if (!server.isUsable) {
                 showBulletin(tr("Протокол ${server.proto.displayName} недоступен", "Protocol ${server.proto.displayName} is unavailable"), BulletinKind.ERROR)
                 return
@@ -398,6 +407,7 @@ class VeilState(
     }
 
     fun selectGroupMember(groupId: String, serverId: String) {
+        if (servers.firstOrNull { it.id == serverId }?.isPlaceholder == true) return
         val group = settings.groups.firstOrNull { it.id == groupId } ?: return
         if (group.kind != GroupKind.SELECTOR) return
         upsertGroup(group.copy(selectedId = serverId))
@@ -424,6 +434,16 @@ class VeilState(
     fun toggleFavorite(serverId: String) {
         val annotation = annotationFor(serverId)
         saveAnnotation(serverId, annotation.copy(pinned = !annotation.pinned))
+    }
+
+    fun setFavoriteBulk(serverIds: Set<String>, favorite: Boolean) {
+        if (serverIds.isEmpty()) return
+        val updated = settings.annotations.toMutableMap()
+        for (id in serverIds) {
+            val next = (updated[id] ?: NodeAnnotation()).copy(pinned = favorite)
+            if (next == NodeAnnotation()) updated.remove(id) else updated[id] = next
+        }
+        saveSettings(settings.copy(annotations = updated))
     }
 
     fun saveAnnotation(serverId: String, annotation: NodeAnnotation) {
@@ -779,6 +799,15 @@ class VeilState(
 
     fun linkFor(server: ProxyConfig): String? = ShareLink.encode(server)
 
+    fun exportLinks(serverIds: Set<String>): Pair<String, Int> {
+        val exported = servers
+            .asSequence()
+            .filter { it.id in serverIds && !it.isPlaceholder }
+            .mapNotNull { server -> ShareLink.encode(server) ?: server.rawConfigJson?.trim()?.takeIf { it.isNotEmpty() } }
+            .toList()
+        return exported.joinToString("\n") to exported.size
+    }
+
     fun share(text: String) = container.transfer.shareText(text)
 
     fun refreshDueSubscriptions(network: NetworkKind = container.network.network.value) {
@@ -946,8 +975,8 @@ class VeilState(
         ping.prune(servers.mapTo(HashSet()) { it.id })
         saveServersAsync(servers)
         container.store.saveSubscriptions(subscriptions)
-        if (servers.none { it.id == selectedId } && activeGroup?.representative(servers, settings.annotations) == null) {
-            selectedId = servers.firstOrNull { !it.isPlaceholder }?.id ?: servers.firstOrNull()?.id
+        if (servers.none { it.id == selectedId && !it.isPlaceholder } && activeGroup?.representative(servers, settings.annotations) == null) {
+            selectedId = servers.firstOrNull { !it.isPlaceholder }?.id
             container.store.saveSelectedId(selectedId)
         }
         if (disconnect) {
@@ -1029,8 +1058,8 @@ class VeilState(
             }
         }
 
-        if (next.none { it.id == selectedId } && activeGroup?.representative(next, settings.annotations) == null) {
-            selectedId = (next.firstOrNull { !it.isPlaceholder } ?: next.firstOrNull())?.id
+        if (next.none { it.id == selectedId && !it.isPlaceholder } && activeGroup?.representative(next, settings.annotations) == null) {
+            selectedId = next.firstOrNull { !it.isPlaceholder }?.id
             container.store.saveSelectedId(selectedId)
         }
 
@@ -1064,8 +1093,12 @@ class VeilState(
         dev.local.veil.core.AppLog.event("Connection requested")
         if (connectJob?.isActive == true) return
         val server = selected
-        if (server == null) {
-            showBulletin(tr("Сначала добавьте сервер", "Add a server first"), BulletinKind.ERROR)
+        if (server == null || server.isPlaceholder) {
+            showBulletin(
+                if (servers.isEmpty()) tr("Сначала добавьте сервер", "Add a server first")
+                else tr("Нет доступных серверов для подключения", "No connectable servers available"),
+                BulletinKind.ERROR,
+            )
             return
         }
         if (!server.isUsable) {
@@ -1094,7 +1127,7 @@ class VeilState(
 
     fun checkConnection() {
         val server = selected
-        if (server == null) {
+        if (server == null || server.isPlaceholder) {
             showBulletin(tr("Сначала выберите сервер", "Select a server first"), BulletinKind.ERROR)
             return
         }
@@ -1162,7 +1195,7 @@ class VeilState(
         ping.prune(next.mapTo(HashSet()) { it.id })
         saveServersAsync(next)
         if (selectedId != null && selectedId in ids) {
-            selectedId = (next.firstOrNull { !it.isPlaceholder } ?: next.firstOrNull())?.id
+            selectedId = next.firstOrNull { !it.isPlaceholder }?.id
             container.store.saveSelectedId(selectedId)
         }
     }

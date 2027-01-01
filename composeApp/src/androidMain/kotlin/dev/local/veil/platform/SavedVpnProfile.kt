@@ -27,12 +27,15 @@ internal suspend fun loadSavedVpnProfile(context: Context, favoriteId: String? =
     val servers = store.load()
     val selectedId = favoriteId ?: store.loadSelectedId()
     val group = settings.groups.firstOrNull { it.id == selectedId }
-    val server = group?.representative(servers, settings.annotations) ?: servers.firstOrNull { it.id == selectedId }
-        ?: servers.firstOrNull() ?: error(context.getString(R.string.vpn_controls_add_server))
+    val server = group?.representative(servers, settings.annotations)?.takeIf { !it.isPlaceholder }
+        ?: servers.firstOrNull { it.id == selectedId && !it.isPlaceholder }
+        ?: servers.firstOrNull { !it.isPlaceholder }
+        ?: error(context.getString(R.string.vpn_controls_add_server))
     if (favoriteId != null) {
         val annotation = settings.annotations[favoriteId]
         check(server.id == favoriteId && annotation?.pinned == true && !annotation.hidden && !server.isPlaceholder)
     }
+    check(!server.isPlaceholder) { context.getString(R.string.vpn_controls_add_server) }
     check(server.isUsable) { context.getString(R.string.vpn_controls_unsupported) }
     check(settings.splitMode != SplitMode.INCLUDE || settings.splitPackages.isNotEmpty()) {
         context.getString(R.string.vpn_controls_select_apps)

@@ -134,6 +134,12 @@ enum class ConnectionStyle {
     FLOATING,
 }
 
+@Serializable
+enum class DockStyle {
+    BAR,
+    FLOATING,
+}
+
 const val SOURCE_FILTER_ALL = "__all__"
 const val SOURCE_FILTER_MANUAL = "__manual__"
 
@@ -144,6 +150,8 @@ data class AppSettings(
     val pingMode: PingMode = PingMode.PROXY_GET,
     val pingUrl: String = "",
     val pingWarm: Boolean = false,
+    val pingTimeoutSeconds: Int = 0,
+    val pingConcurrency: Int = DEFAULT_PING_CONCURRENCY,
     val mtu: Int = 1500,
     val ipv6: Boolean = true,
     val dns: List<String> = listOf("1.1.1.1", "1.0.0.1"),
@@ -156,8 +164,11 @@ data class AppSettings(
     val splitPackages: Set<String> = emptySet(),
     val liveNotification: Boolean = false,
 
+    val showStatsTab: Boolean = true,
     val showSourcesTab: Boolean = true,
+    val showRoutingTab: Boolean = true,
     val showSharingTab: Boolean = false,
+    val dockStyle: DockStyle = DockStyle.FLOATING,
 
     val autoRefreshHours: Int = 6,
     val autoRefreshWifiOnly: Boolean = false,
@@ -324,7 +335,7 @@ data class AppSettings(
         geoAvailable: Boolean = false,
     ): TunnelOptions {
         val members = group?.members(servers, annotations).orEmpty()
-        val chainServer = chainServerId?.let { id -> servers.firstOrNull { it.id == id && it.isUsable } }
+        val chainServer = chainServerId?.let { id -> servers.firstOrNull { it.id == id && it.isUsable && !it.isPlaceholder } }
         val effectiveFakeDns = fakeDns || (dnsSettings.enabled && dnsSettings.fakeIpEnabled)
         val effectiveIpv6 = ipv6 && !(dnsSettings.enabled && dnsSettings.strategy == "ipv4_only")
         return TunnelOptions(

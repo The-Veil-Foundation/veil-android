@@ -158,7 +158,7 @@ data class ProxyConfig(
         proto !in setOf(ProxyProtocol.HYSTERIA2, ProxyProtocol.TUIC, ProxyProtocol.ANYTLS)
 
     val isPlaceholder: Boolean
-        get() = address.trim().lowercase() in PLACEHOLDER_HOSTS || port <= 0
+        get() = address.trim().trimEnd('.').lowercase() in PLACEHOLDER_HOSTS || port <= 0
 }
 
 fun newId(): String {
@@ -168,4 +168,13 @@ fun newId(): String {
     }
 }
 
-private val PLACEHOLDER_HOSTS = setOf("", "0.0.0.0", "::", "[::]", "127.0.0.1", "localhost")
+private val PLACEHOLDER_HOSTS = setOf(
+    "",
+    "0.0.0.0",
+    "::",
+    "[::]",
+    "0:0:0:0:0:0:0:0",
+    "[0:0:0:0:0:0:0:0]",
+    "127.0.0.1",
+    "localhost",
+)

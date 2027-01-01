@@ -49,4 +49,18 @@ class PingSettingsTest {
         assertEquals("https://[2001:db8::1]/ping", normalizePingUrl(" https://[2001:db8::1]/ping "))
         assertEquals(ProxyPingRequest.DEFAULT, ProxyPingRequest.from(PingMode.PROXY_GET, "invalid"))
     }
+
+    @Test
+    fun pingTimeoutAndConcurrencyNormalizeCleanly() {
+        assertEquals(5000, resolvePingTimeoutMs(PingMode.PROXY_GET, warm = false, timeoutSeconds = 0))
+        assertEquals(7000, resolvePingTimeoutMs(PingMode.PROXY_HEAD, warm = true, timeoutSeconds = 0))
+        assertEquals(1500, resolvePingTimeoutMs(PingMode.TCP, warm = false, timeoutSeconds = 0))
+        assertEquals(2000, resolvePingTimeoutMs(PingMode.ICMP, warm = false, timeoutSeconds = 0))
+        assertEquals(2000, resolvePingTimeoutMs(PingMode.PROXY_GET, warm = false, timeoutSeconds = 2))
+        assertEquals(2000, resolvePingTimeoutMs(PingMode.PROXY_GET, warm = true, timeoutSeconds = 2))
+        assertEquals(15000, resolvePingTimeoutMs(PingMode.PROXY_GET, warm = true, timeoutSeconds = 99))
+        assertEquals(1, normalizePingConcurrency(0))
+        assertEquals(12, normalizePingConcurrency(12))
+        assertEquals(32, normalizePingConcurrency(99))
+    }
 }

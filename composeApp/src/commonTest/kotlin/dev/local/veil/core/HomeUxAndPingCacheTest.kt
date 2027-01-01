@@ -184,6 +184,28 @@ class HomeUxAndPingCacheTest {
     }
 
     @Test
+    fun placeholderZeroAddressServersAreExcludedFromGroups() {
+        val info = server("info", address = "0.0.0.0", port = 443)
+        val infoTrailingDot = server("info2", address = "0.0.0.0.", port = 443)
+        val real = server("real", address = "de.example.com", port = 443)
+        assertTrue(info.isPlaceholder)
+        assertTrue(infoTrailingDot.isPlaceholder)
+        assertTrue(!real.isPlaceholder)
+
+        val manualGroup = ServerGroup(id = "g1", name = "Manual", memberIds = listOf(info.id, real.id))
+        val autoGroup = ServerGroup(id = "g2", name = "Auto", kind = GroupKind.URLTEST, query = GroupQuery())
+        val all = listOf(info, infoTrailingDot, real)
+
+        assertEquals(listOf("real"), manualGroup.members(all).map { it.id })
+        assertEquals(listOf("real"), autoGroup.members(all).map { it.id })
+        assertEquals("de.example.com", autoGroup.representative(all)?.address)
+
+        val onlyPlaceholdersGroup = ServerGroup(id = "g3", name = "OnlyInfo", memberIds = listOf(info.id))
+        assertEquals(emptyList(), onlyPlaceholdersGroup.members(all))
+        assertEquals(null, onlyPlaceholdersGroup.representative(all))
+    }
+
+    @Test
     fun newHomeUxStringsAreTranslatedAcrossAllAdditionalLanguages() {
         val keys = listOf(
             "Connection button",

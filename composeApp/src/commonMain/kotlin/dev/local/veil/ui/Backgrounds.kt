@@ -28,7 +28,7 @@ internal fun serverBackground(settings: AppSettings, label: String): ImageBitmap
     if (settings.backgroundMode != BackgroundMode.COUNTRY) return null
     val scene = remember(label) { Scenery.detect(label) } ?: return null
     val night = MaterialTheme.colorScheme.surface.luminance() < .4f
-    return remember(scene, night) { renderScenery(scene, night, 900, 600) }
+    return remember(scene, night) { renderScenery(scene, night, 960, 480) }
 }
 
 internal fun Modifier.cover(image: ImageBitmap) = drawWithCache {

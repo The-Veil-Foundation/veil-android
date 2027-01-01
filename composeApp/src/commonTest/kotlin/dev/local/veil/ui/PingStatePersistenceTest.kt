@@ -1,6 +1,7 @@
 package dev.local.veil.ui
 
 import dev.local.veil.core.AppSettings
+import dev.local.veil.core.DEFAULT_PING_CONCURRENCY
 import dev.local.veil.core.GeoAssetSource
 import dev.local.veil.core.PingCache
 import dev.local.veil.core.PingMode
@@ -58,8 +59,9 @@ class PingStatePersistenceTest {
     private class FakeContainer(
         override val store: MemoryServerStore,
         private val pingImpl: suspend (ProxyConfig) -> Int? = { null },
+        private val realPingImpl: (suspend (ProxyConfig, ProxyPingRequest, Int) -> Int?)? = null,
         private val coreReady: Boolean = false,
-        private val onBatch: ((PingMode, ProxyPingRequest?, Int) -> Map<String, Int?>)? = null,
+        private val onBatch: ((PingMode, ProxyPingRequest?, Int, Int) -> Map<String, Int?>)? = null,
     ) : AppContainer {
         override val vpn: VpnController = object : VpnController {
             override val status: StateFlow<VpnStatus> = MutableStateFlow(VpnStatus())
@@ -67,15 +69,22 @@ class PingStatePersistenceTest {
             override val coreVersion: String? = null
             override val coreAvailable: Boolean = coreReady
             override suspend fun probe(server: ProxyConfig, options: TunnelOptions): Boolean = false
+            override suspend fun realPing(
+                server: ProxyConfig,
+                options: TunnelOptions,
+                request: ProxyPingRequest,
+                timeoutMs: Int,
+            ): Int? = realPingImpl?.invoke(server, request, timeoutMs)
             override suspend fun pingBatch(
                 servers: List<ProxyConfig>,
                 mode: PingMode,
                 options: TunnelOptions,
                 request: ProxyPingRequest?,
                 timeoutMs: Int,
+                concurrency: Int,
                 report: (id: String, ms: Int?) -> Unit,
             ) {
-                val results = onBatch?.invoke(mode, request, timeoutMs).orEmpty()
+                val results = onBatch?.invoke(mode, request, timeoutMs, concurrency).orEmpty()
                 servers.forEach { report(it.id, results[it.id]) }
             }
             override suspend fun connect(server: ProxyConfig, options: TunnelOptions): Result<Unit> = Result.success(Unit)
@@ -217,13 +226,15 @@ class PingStatePersistenceTest {
         try {
             var seenRequest: ProxyPingRequest? = null
             var seenTimeout = 0
+            var seenConcurrency = 0
             val s1 = server("s1")
             val container = FakeContainer(
                 store = store,
                 coreReady = true,
-                onBatch = { _, request, timeoutMs ->
+                onBatch = { _, request, timeoutMs, concurrency ->
                     seenRequest = request
                     seenTimeout = timeoutMs
+                    seenConcurrency = concurrency
                     mapOf("s1" to 64)
                 },
             )
@@ -242,7 +253,60 @@ class PingStatePersistenceTest {
 
             assertEquals(true, seenRequest?.warm)
             assertEquals(7000, seenTimeout)
+            assertEquals(DEFAULT_PING_CONCURRENCY, seenConcurrency)
             assertEquals(true, store.savedCache?.warm)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun customPingTimeoutConcurrencyAndQuickPingWork() = runBlocking {
+        val store = MemoryServerStore()
+        var currentSettings = AppSettings(
+            pingMode = PingMode.PROXY_HEAD,
+            pingWarm = false,
+            pingTimeoutSeconds = 2,
+            pingConcurrency = 24,
+        )
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var seenBatchTimeout = 0
+            var seenBatchConcurrency = 0
+            var seenQuickTimeout = 0
+            val s1 = server("s1")
+            val container = FakeContainer(
+                store = store,
+                coreReady = true,
+                realPingImpl = { _, _, timeoutMs ->
+                    seenQuickTimeout = timeoutMs
+                    42
+                },
+                onBatch = { _, _, timeoutMs, concurrency ->
+                    seenBatchTimeout = timeoutMs
+                    seenBatchConcurrency = concurrency
+                    mapOf("s1" to 88)
+                },
+            )
+            val ping = PingState(
+                container = container,
+                scope = scope,
+                showBulletin = { _, _ -> },
+                currentSettings = { currentSettings },
+                saveSettings = { currentSettings = it },
+                servers = { listOf(s1) },
+                tunnelOptions = { TunnelOptions() },
+            )
+
+            ping.pingTargets(listOf(s1))
+            awaitCondition { !ping.pinging && ping.pings["s1"] == 88 }
+            assertEquals(2000, seenBatchTimeout)
+            assertEquals(24, seenBatchConcurrency)
+
+            ping.quickPing(s1)
+            awaitCondition { ping.quickPingingId == null && ping.pings["s1"] == 42 }
+            assertEquals(2000, seenQuickTimeout)
+            awaitCondition { store.savedCache?.results == mapOf("s1" to 42) }
         } finally {
             scope.cancel()
         }

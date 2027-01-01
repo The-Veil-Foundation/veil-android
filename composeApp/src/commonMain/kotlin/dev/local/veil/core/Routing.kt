@@ -326,8 +326,8 @@ data class ServerGroup(
         annotations: Map<String, NodeAnnotation> = emptyMap(),
     ): List<ProxyConfig> {
         val byId = servers.associateBy { it.id }
-        if (query == null) return memberIds.mapNotNull { byId[it] }
-        return servers.filter { server -> matches(server, annotations[server.id]) }
+        if (query == null) return memberIds.mapNotNull { byId[it] }.filterNot { it.isPlaceholder }
+        return servers.filter { server -> !server.isPlaceholder && matches(server, annotations[server.id]) }
     }
 
     private fun matches(server: ProxyConfig, annotation: NodeAnnotation?): Boolean {

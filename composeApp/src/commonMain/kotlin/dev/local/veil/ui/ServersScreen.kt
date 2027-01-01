@@ -50,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.local.veil.core.ConnectionStyle
@@ -60,6 +62,7 @@ import dev.local.veil.core.SOURCE_FILTER_MANUAL
 import dev.local.veil.core.ServerSortOrder
 import dev.local.veil.core.resolveHomeSourceKey
 import dev.local.veil.core.sortServersByPing
+import dev.local.veil.platform.PlatformBackHandler
 import dev.local.veil.platform.VpnStatus
 import kotlinx.coroutines.launch
 
@@ -82,7 +85,7 @@ fun ServersScreen(
     query: String = "",
     onQueryChange: (String) -> Unit = {},
     openFiltersSignal: Int = 0,
-    startManualSelectSignal: Int = 0,
+    startSelectSignal: Int = 0,
     onFilterActiveChange: (Boolean) -> Unit = {},
 ) {
 
@@ -112,6 +115,7 @@ fun ServersScreen(
     }
 
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
     val byPing = state.settings.serverSortOrder == ServerSortOrder.PING
     val effectiveStyle = if (state.isTv) ConnectionStyle.CARD else state.settings.connectionStyle
     val hasTopCard = effectiveStyle == ConnectionStyle.CARD || effectiveStyle == ConnectionStyle.COMPACT
@@ -121,7 +125,7 @@ fun ServersScreen(
     val aliveOnly = state.homeAliveOnly
     val selectedTags = state.homeSelectedTags
     val selectedCountries = state.homeSelectedCountries
-    val sortPings = if (byPing && !state.ping.pinging) state.ping.pings else null
+    val sortPings = if (byPing) state.ping.pings else null
     val reduceMotion = LocalReduceMotion.current
     val collapsed = state.settings.collapsedGroups
     val grouping = state.settings.listGrouping
@@ -132,8 +136,8 @@ fun ServersScreen(
     var sheetGroup by remember { mutableStateOf<ServerListGroup?>(null) }
     var showFiltersSheet by remember { mutableStateOf(false) }
     var showChainSheet by remember { mutableStateOf(false) }
-    var selectingManual by remember { mutableStateOf(false) }
-    var selectedForDelete by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectingServers by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmDeleteSelected by remember { mutableStateOf(false) }
 
     val orderedSubs = state.orderedSubscriptions
@@ -194,10 +198,6 @@ fun ServersScreen(
 
     fun selectSource(key: String) {
         if (key == resolvedSourceKey && state.settings.homeSourceKey == key) return
-        if (key != SOURCE_FILTER_MANUAL && key != SOURCE_FILTER_ALL && selectingManual) {
-            selectingManual = false
-            selectedForDelete = emptySet()
-        }
         state.saveSettings(state.settings.copy(homeSourceKey = key))
         scope.launch { listState.scrollToItem(0) }
     }
@@ -363,47 +363,48 @@ fun ServersScreen(
         if (searchOpen) listState.requestScrollToItem(0)
     }
 
-    val manualGroupServers = groups.firstOrNull { it.isManual }?.servers.orEmpty()
-    val manualGroupIds = remember(manualGroupServers) { manualGroupServers.map { it.id }.toSet() }
-    val allManualIds = remember(state.servers) { state.servers.filter { it.source == null }.map { it.id }.toSet() }
+    val visibleSelectableIds = remember(groups) {
+        groups.flatMap { it.servers }.filterNot { it.isPlaceholder }.map { it.id }.toSet()
+    }
+    val allSelectableIds = remember(state.servers) {
+        state.servers.filterNot { it.isPlaceholder }.map { it.id }.toSet()
+    }
+    val allManualIds = remember(state.servers) {
+        state.servers.filter { it.source == null && !it.isPlaceholder }.map { it.id }.toSet()
+    }
+    val selectedManualIds = remember(selectedIds, allManualIds) { selectedIds.intersect(allManualIds) }
+    val allSelectedFavorite = remember(selectedIds, state.settings.annotations) {
+        selectedIds.isNotEmpty() && selectedIds.all { state.annotationFor(it).pinned }
+    }
+    PlatformBackHandler(enabled = selectingServers) {
+        selectingServers = false
+        selectedIds = emptySet()
+    }
     val filtersActive = aliveOnly || countries.isNotEmpty() || tags.isNotEmpty()
     LaunchedEffect(filtersActive) { onFilterActiveChange(filtersActive) }
     var handledFiltersSignal by remember { mutableStateOf(openFiltersSignal) }
-    var handledManualSelectSignal by remember { mutableStateOf(startManualSelectSignal) }
+    var handledSelectSignal by remember { mutableStateOf(startSelectSignal) }
     LaunchedEffect(openFiltersSignal) {
         if (openFiltersSignal > handledFiltersSignal) {
             handledFiltersSignal = openFiltersSignal
             showFiltersSheet = true
         }
     }
-    LaunchedEffect(startManualSelectSignal) {
-        if (startManualSelectSignal > handledManualSelectSignal) {
-            handledManualSelectSignal = startManualSelectSignal
-            if (allManualIds.isNotEmpty()) {
-                val needGrouping = state.settings.listGrouping != ListGrouping.SUBSCRIPTION
-                val needSource = resolvedSourceKey != SOURCE_FILTER_ALL && resolvedSourceKey != SOURCE_FILTER_MANUAL
-                val needExpand = "manual" in state.settings.collapsedGroups
-                if (needGrouping || needSource || needExpand) {
-                    state.saveSettings(
-                        state.settings.copy(
-                            listGrouping = ListGrouping.SUBSCRIPTION,
-                            homeSourceKey = if (needSource) SOURCE_FILTER_MANUAL else state.settings.homeSourceKey,
-                            collapsedGroups = state.settings.collapsedGroups - "manual",
-                        ),
-                    )
-                }
-                searchCollapsed = searchCollapsed - "manual"
-                selectedForDelete = emptySet()
-                selectingManual = true
+    LaunchedEffect(startSelectSignal) {
+        if (startSelectSignal > handledSelectSignal) {
+            handledSelectSignal = startSelectSignal
+            if (allSelectableIds.isNotEmpty()) {
+                selectedIds = emptySet()
+                selectingServers = true
             }
         }
     }
-    LaunchedEffect(allManualIds) {
-        if (allManualIds.isEmpty()) {
-            selectingManual = false
-            selectedForDelete = emptySet()
-        } else if (selectedForDelete.isNotEmpty()) {
-            selectedForDelete = selectedForDelete.intersect(allManualIds)
+    LaunchedEffect(allSelectableIds) {
+        if (allSelectableIds.isEmpty()) {
+            selectingServers = false
+            selectedIds = emptySet()
+        } else if (selectedIds.isNotEmpty()) {
+            selectedIds = selectedIds.intersect(allSelectableIds)
         }
     }
 
@@ -418,6 +419,15 @@ fun ServersScreen(
             ?: dev.local.veil.core.NodeFacets.country(selectedLabel, selectedServer?.proto)
         code?.let(dev.local.veil.core.NodeFacets::flag).orEmpty()
     }
+    val activePingTarget = state.checkingServer ?: state.selected
+    val activePingId = activePingTarget?.id
+    val activeQuickPingMs = activePingId?.let { state.ping.pings[it] }
+    val activeQuickPingMeasured = activePingId != null && activePingId in state.ping.pings
+    val activeQuickPinging = activePingId != null &&
+        (state.ping.quickPingingId == activePingId || activePingId in state.ping.pingingIds)
+    val triggerQuickPing: (() -> Unit)? = activePingTarget
+        ?.takeIf { !it.isPlaceholder }
+        ?.let { target -> { state.ping.quickPing(target) } }
     val background = serverBackground(state.settings, selectedLabel)
     val thumbnails = remember { mutableMapOf<Scenery, ImageBitmap>() }
     val showScenery = state.settings.backgroundMode == dev.local.veil.core.BackgroundMode.COUNTRY
@@ -431,6 +441,10 @@ fun ServersScreen(
                 checkingServer = state.checkingServer,
                 now = now,
                 active = active,
+                quickPingMs = activeQuickPingMs,
+                quickPingMeasured = activeQuickPingMeasured,
+                quickPinging = activeQuickPinging,
+                onQuickPing = triggerQuickPing,
                 modifier = headerModifier,
             )
             else -> StatusCard(
@@ -442,6 +456,10 @@ fun ServersScreen(
                 checkingServer = state.checkingServer,
                 now = now,
                 active = active,
+                quickPingMs = activeQuickPingMs,
+                quickPingMeasured = activeQuickPingMeasured,
+                quickPinging = activeQuickPinging,
+                onQuickPing = triggerQuickPing,
                 modifier = headerModifier,
             )
         }
@@ -470,75 +488,169 @@ fun ServersScreen(
                 }
 
                 AnimatedVisibility(
-                    visible = selectingManual,
+                    visible = selectingServers,
                     enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
                     exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
                 ) {
-                    val allSelected = manualGroupIds.isNotEmpty() && manualGroupIds.all { it in selectedForDelete }
+                    val allVisibleSelected = visibleSelectableIds.isNotEmpty() && visibleSelectableIds.all { it in selectedIds }
+                    val scheme = MaterialTheme.colorScheme
                     Surface(
                         shape = RoundedCornerShape(28.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = scheme.secondaryContainer,
+                        contentColor = scheme.onSecondaryContainer,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 6.dp),
                     ) {
-                        Row(
+                        Column(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(start = 6.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                .padding(start = 6.dp, end = 10.dp, top = 6.dp, bottom = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            androidx.compose.material3.IconButton(
-                                onClick = {
-                                    selectingManual = false
-                                    selectedForDelete = emptySet()
-                                },
-                                modifier = Modifier.size(40.dp),
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                AppIcon(AppIcons.Close, contentDescription = tr("Отмена", "Cancel"), modifier = Modifier.size(20.dp))
+                                androidx.compose.material3.IconButton(
+                                    onClick = {
+                                        selectingServers = false
+                                        selectedIds = emptySet()
+                                    },
+                                    modifier = Modifier.size(40.dp),
+                                ) {
+                                    AppIcon(AppIcons.Close, contentDescription = tr("Отмена", "Cancel"), modifier = Modifier.size(20.dp))
+                                }
+                                Text(
+                                    tr("Выбрано: ${selectedIds.size}", "Selected: ${selectedIds.size}"),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = {
+                                        selectedIds = if (allVisibleSelected) {
+                                            selectedIds - visibleSelectableIds
+                                        } else {
+                                            selectedIds + visibleSelectableIds
+                                        }
+                                    },
+                                    enabled = visibleSelectableIds.isNotEmpty(),
+                                ) {
+                                    Text(if (allVisibleSelected) tr("Снять", "Clear") else tr("Все", "All"))
+                                }
                             }
-                            Text(
-                                tr("Выбрано: ${selectedForDelete.size}", "Selected: ${selectedForDelete.size}"),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick = {
-                                    selectedForDelete = if (allSelected) {
-                                        selectedForDelete - manualGroupIds
-                                    } else {
-                                        selectedForDelete + manualGroupIds
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val hasSelection = selectedIds.isNotEmpty()
+                                FilledTonalButton(
+                                    onClick = {
+                                        val (payload, count) = state.exportLinks(selectedIds)
+                                        if (count == 0) {
+                                            state.showBulletin(tr("Нет ссылок для экспорта", "No shareable links"), BulletinKind.ERROR)
+                                        } else {
+                                            state.share(payload)
+                                            selectingServers = false
+                                            selectedIds = emptySet()
+                                        }
+                                    },
+                                    enabled = hasSelection,
+                                    shapes = ButtonDefaults.shapes(),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = scheme.surfaceContainerHigh,
+                                        contentColor = scheme.onSurface,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                    modifier = Modifier.weight(1f).height(40.dp),
+                                ) {
+                                    AppIcon(AppIcons.Share, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.size(6.dp))
+                                    Text(tr("Поделиться", "Share"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                }
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        val (payload, count) = state.exportLinks(selectedIds)
+                                        if (count == 0) {
+                                            state.showBulletin(tr("Нет ссылок для копирования", "No copyable links"), BulletinKind.ERROR)
+                                        } else {
+                                            clipboard.setText(AnnotatedString(payload))
+                                            state.showBulletin(
+                                                tr("Скопировано ссылок: $count", "Copied links: $count"),
+                                                BulletinKind.SUCCESS,
+                                            )
+                                            selectingServers = false
+                                            selectedIds = emptySet()
+                                        }
+                                    },
+                                    enabled = hasSelection,
+                                    shapes = IconButtonDefaults.shapes(shape = CircleShape, pressedShape = RoundedCornerShape(12.dp)),
+                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                        containerColor = scheme.surfaceContainerHigh,
+                                        contentColor = scheme.onSurface,
+                                    ),
+                                    modifier = Modifier.size(40.dp),
+                                ) {
+                                    AppIcon(AppIcons.Copy, contentDescription = tr("Копировать", "Copy"), modifier = Modifier.size(18.dp))
+                                }
+                                FilledTonalIconButton(
+                                    onClick = {
+                                        val nextFavorite = !allSelectedFavorite
+                                        val count = selectedIds.size
+                                        state.setFavoriteBulk(selectedIds, nextFavorite)
+                                        state.showBulletin(
+                                            if (nextFavorite) {
+                                                tr("В избранном: +$count", "Added to favorites: $count")
+                                            } else {
+                                                tr("Убрано из избранного: $count", "Removed from favorites: $count")
+                                            },
+                                            BulletinKind.SUCCESS,
+                                        )
+                                    },
+                                    enabled = hasSelection,
+                                    shapes = IconButtonDefaults.shapes(shape = CircleShape, pressedShape = RoundedCornerShape(12.dp)),
+                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                        containerColor = if (allSelectedFavorite) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                                        contentColor = if (allSelectedFavorite) scheme.onPrimaryContainer else scheme.onSurface,
+                                    ),
+                                    modifier = Modifier.size(40.dp),
+                                ) {
+                                    AppIcon(
+                                        if (allSelectedFavorite) AppIcons.Favorite else AppIcons.NotFavorite,
+                                        contentDescription = if (allSelectedFavorite) {
+                                            tr("Убрать из избранного", "Remove from favorites")
+                                        } else {
+                                            tr("В избранное", "Add to favorites")
+                                        },
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                if (selectedManualIds.isNotEmpty()) {
+                                    FilledTonalIconButton(
+                                        onClick = { confirmDeleteSelected = true },
+                                        shapes = IconButtonDefaults.shapes(shape = CircleShape, pressedShape = RoundedCornerShape(12.dp)),
+                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = scheme.surfaceContainerHigh,
+                                            contentColor = scheme.onSurface,
+                                        ),
+                                        modifier = Modifier.size(40.dp),
+                                    ) {
+                                        AppIcon(AppIcons.Trash, contentDescription = tr("Удалить", "Delete"), modifier = Modifier.size(18.dp))
                                     }
-                                },
-                                enabled = manualGroupIds.isNotEmpty(),
-                            ) {
-                                Text(if (allSelected) tr("Снять", "Clear") else tr("Все", "All"))
-                            }
-                            FilledTonalButton(
-                                onClick = { confirmDeleteSelected = true },
-                                enabled = selectedForDelete.isNotEmpty(),
-                                shapes = ButtonDefaults.shapes(),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                ),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                                modifier = Modifier.height(40.dp),
-                            ) {
-                                AppIcon(AppIcons.Trash, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.size(6.dp))
-                                Text(tr("Удалить", "Delete"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
                     }
                 }
 
                 RefreshableBox(
-                    enabled = !state.isTv && !selectingManual && state.subscriptions.isNotEmpty(),
+                    enabled = !state.isTv && !selectingServers && state.subscriptions.isNotEmpty(),
                     isRefreshing = state.busy,
                     onRefresh = { state.refreshAll() },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -550,7 +662,7 @@ fun ServersScreen(
                             start = 16.dp,
                             end = 16.dp,
                             top = 4.dp,
-                            bottom = if (withBottomOverlay && !selectingManual) 104.dp else 24.dp,
+                            bottom = if (withBottomOverlay && !selectingServers) 104.dp else 24.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
@@ -730,8 +842,8 @@ fun ServersScreen(
                                 }
 
                                 if (expanded) {
-                                    val isManualSelection = selectingManual && group.isManual
                                     itemsIndexed(group.servers, key = { _, it -> it.id }) { i, server ->
+                                        val rowSelectable = selectingServers && !server.isPlaceholder
                                         val title = state.displayName(server)
                                         val scene = if (showScenery) remember(server.name, title) {
                                             Scenery.detect("$title ${server.name}")
@@ -746,20 +858,24 @@ fun ServersScreen(
                                             first = singleSourceView && i == 0,
                                             last = i == group.servers.lastIndex,
                                             server = server,
-                                            selected = server.id == selectedServerId,
+                                            selected = !server.isPlaceholder && server.id == selectedServerId,
                                             ping = state.ping.pings[server.id],
                                             measured = server.id in state.ping.pings,
-                                            pinging = server.id in state.ping.pingingIds,
+                                            pinging = server.id in state.ping.pingingIds || state.ping.quickPingingId == server.id,
                                             title = title,
-                                            selectionMode = isManualSelection,
-                                            checked = server.id in selectedForDelete,
+                                            selectionMode = rowSelectable,
+                                            checked = server.id in selectedIds,
                                             onClick = {
-                                                if (isManualSelection) {
-                                                    selectedForDelete = if (server.id in selectedForDelete) {
-                                                        selectedForDelete - server.id
-                                                    } else {
-                                                        selectedForDelete + server.id
+                                                if (selectingServers) {
+                                                    if (!server.isPlaceholder) {
+                                                        selectedIds = if (server.id in selectedIds) {
+                                                            selectedIds - server.id
+                                                        } else {
+                                                            selectedIds + server.id
+                                                        }
                                                     }
+                                                } else if (server.isPlaceholder) {
+                                                    sheetServer = server
                                                 } else {
                                                     state.select(server.id, status)
                                                 }
@@ -775,7 +891,7 @@ fun ServersScreen(
             }
 
             AnimatedVisibility(
-                visible = withBottomOverlay && !selectingManual && effectiveStyle == ConnectionStyle.BOTTOM_BAR,
+                visible = withBottomOverlay && !selectingServers && effectiveStyle == ConnectionStyle.BOTTOM_BAR,
                 enter = slideInVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 2 } + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
                 exit = slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 2 } + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
                 modifier = Modifier
@@ -790,10 +906,14 @@ fun ServersScreen(
                     checkingServer = state.checkingServer,
                     now = now,
                     active = active,
+                    quickPingMs = activeQuickPingMs,
+                    quickPingMeasured = activeQuickPingMeasured,
+                    quickPinging = activeQuickPinging,
+                    onQuickPing = triggerQuickPing,
                 )
             }
             AnimatedVisibility(
-                visible = withBottomOverlay && !selectingManual && effectiveStyle == ConnectionStyle.FLOATING,
+                visible = withBottomOverlay && !selectingServers && effectiveStyle == ConnectionStyle.FLOATING,
                 enter = slideInVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 2 } + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
                 exit = slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { it / 2 } + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
                 modifier = Modifier
@@ -806,6 +926,10 @@ fun ServersScreen(
                     checkingServer = state.checkingServer,
                     now = now,
                     active = active,
+                    quickPingMs = activeQuickPingMs,
+                    quickPingMeasured = activeQuickPingMeasured,
+                    quickPinging = activeQuickPinging,
+                    onQuickPing = triggerQuickPing,
                 )
             }
         }
@@ -870,10 +994,6 @@ fun ServersScreen(
                 }
             },
             onGrouping = { next ->
-                if (next != ListGrouping.SUBSCRIPTION) {
-                    selectingManual = false
-                    selectedForDelete = emptySet()
-                }
                 state.saveSettings(state.settings.copy(listGrouping = next))
             },
             onConnectionStyle = { next ->
@@ -900,21 +1020,10 @@ fun ServersScreen(
             state = state,
             server = server,
             onDismiss = { sheetServer = null },
-            onStartSelect = if (server.source == null) {
+            onStartSelect = if (!server.isPlaceholder) {
                 {
-                    val needGrouping = state.settings.listGrouping != ListGrouping.SUBSCRIPTION
-                    val needExpand = "manual" in state.settings.collapsedGroups
-                    if (needGrouping || needExpand) {
-                        state.saveSettings(
-                            state.settings.copy(
-                                listGrouping = ListGrouping.SUBSCRIPTION,
-                                collapsedGroups = state.settings.collapsedGroups - "manual",
-                            ),
-                        )
-                    }
-                    searchCollapsed = searchCollapsed - "manual"
-                    selectedForDelete = setOf(server.id)
-                    selectingManual = true
+                    selectedIds = setOf(server.id)
+                    selectingServers = true
                 }
             } else null,
         )
@@ -927,28 +1036,43 @@ fun ServersScreen(
             servers = state.servers.filter { it.source == group.source },
             onDismiss = { sheetGroup = null },
             onOpenSettings = { onOpenSourceSettings(group.source ?: MANUAL_SOURCE_KEY) },
-            onStartSelect = if (group.isManual) {
+            onStartSelect = if (group.servers.any { !it.isPlaceholder }) {
                 {
                     state.setCollapsedGroups(collapsed - group.key)
                     searchCollapsed = searchCollapsed - group.key
-                    selectedForDelete = emptySet()
-                    selectingManual = true
+                    selectedIds = emptySet()
+                    selectingServers = true
                 }
             } else null,
         )
     }
-    if (confirmDeleteSelected && selectedForDelete.isNotEmpty()) {
-        val count = selectedForDelete.size
+    if (confirmDeleteSelected && selectedManualIds.isNotEmpty()) {
+        val count = selectedManualIds.size
+        val hasSubscriptionSelected = selectedManualIds.size < selectedIds.size
         AlertDialog(
             onDismissRequest = { confirmDeleteSelected = false },
             title = { Text(tr("Удалить выбранные?", "Delete selected?"), fontWeight = FontWeight.SemiBold) },
-            text = { Text(tr("Серверов к удалению: $count. Это нельзя отменить.", "Servers to delete: $count. This cannot be undone.")) },
+            text = {
+                Text(
+                    if (hasSubscriptionSelected) {
+                        tr(
+                            "Будут удалены только серверы, добавленные вручную ($count). Серверы из подписок останутся.",
+                            "Only manually added servers ($count) will be deleted. Subscription servers will stay.",
+                        )
+                    } else {
+                        tr(
+                            "Серверов к удалению: $count. Это нельзя отменить.",
+                            "Servers to delete: $count. This cannot be undone.",
+                        )
+                    },
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    val toDelete = selectedForDelete
+                    val toDelete = selectedManualIds
                     confirmDeleteSelected = false
-                    selectingManual = false
-                    selectedForDelete = emptySet()
+                    selectedIds = selectedIds - toDelete
+                    if (selectedIds.isEmpty()) selectingServers = false
                     state.removeServers(toDelete)
                 }) {
                     Text(tr("Удалить", "Delete"), color = MaterialTheme.colorScheme.error)

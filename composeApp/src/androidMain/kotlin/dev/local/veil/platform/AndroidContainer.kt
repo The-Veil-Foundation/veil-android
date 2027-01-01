@@ -278,6 +278,7 @@ class AndroidVpnController(
         options: TunnelOptions,
         request: ProxyPingRequest?,
         timeoutMs: Int,
+        concurrency: Int,
         report: (id: String, ms: Int?) -> Unit,
     ) = withContext(Dispatchers.IO) {
         if (servers.isEmpty() || !Native.available) {
@@ -324,7 +325,7 @@ class AndroidVpnController(
                     profiles.toString(),
                     names.toString(),
                     modeCode,
-                    minOf(12, chunkIds.size),
+                    minOf(dev.local.veil.core.normalizePingConcurrency(concurrency), chunkIds.size),
                     timeoutMs,
                     sink,
                     url,
@@ -733,4 +734,5 @@ class AndroidContainer(activity: ComponentActivity) : AppContainer {
     override val network: NetworkMonitor = AndroidNetworkMonitor(activity)
     override val packages: PackageLister = AndroidPackageLister(activity.applicationContext)
     override val pinger: Pinger = AndroidPinger()
+    override val networkCheck: NetworkCheckService = AndroidNetworkCheckService()
 }
