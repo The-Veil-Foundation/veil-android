@@ -31,11 +31,11 @@ val generateAppVersion by tasks.registering {
     inputs.property("selfUpdateEnabled", selfUpdateEnabled)
     outputs.dir(out)
     doLast {
-        val file = out.get().file("dev/local/veil/AppVersion.kt").asFile
+        val file = out.get().file("org/veil/AppVersion.kt").asFile
         file.parentFile.mkdirs()
         file.writeText(
             """
-            |package dev.local.veil
+            |package org.veil
             |
             |/** Сгенерировано из файла VERSION — не редактировать руками. */
             |object AppVersion {
@@ -102,7 +102,7 @@ kotlin {
 }
 
 android {
-    namespace = "dev.local.veil"
+    namespace = "org.veil"
     buildFeatures { aidl = true }
     sourceSets["main"].aidl.srcDir("src/androidMain/aidl")
     sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("generated/veilJniLibs"))
@@ -212,7 +212,7 @@ android {
 
 compose.desktop {
     application {
-        mainClass = "dev.local.veil.MainKt"
+        mainClass = "org.veil.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Dmg, TargetFormat.Msi)
             packageName = "Veil"
