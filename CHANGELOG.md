@@ -5,6 +5,25 @@ All notable changes to Veil for Android are recorded here. Versions follow
 
 ## [Unreleased]
 
+## [0.5.9] — 2027-01-01
+
+### Added
+
+- **Quick ping & configurable ping engine**: added a compact `QuickPingChip` across all 4 connection styles (`Card`, `Compact`, `Bottom`, `Floating`) for one-tap active server latency checks without wiping other results, configurable per-server ping timeout (`Auto / 2s / 3s / 5s`) and concurrency (`6 / 12 / 24`) in **Settings → Tunnel network → Ping**, and live real-time sorting on Home as results arrive.
+- **IP & service availability checker**: added `IpAndServicesCard` on **Stats** and `IpAndServicesSheet` from Home's `⋮` menu displaying exit IP (tap to copy), location, ISP/ASN, timezone, latency, route status (`Via VPN` / `Direct`), and availability checks for AI (`ChatGPT`, `Claude`, `Gemini`) and popular services (`Google`, `YouTube`, `Telegram`, `Instagram`, `Netflix`).
+- **Floating MD3E dock & tab customization**: added `DockStyle.FLOATING` alongside classic `DockStyle.BAR` and toggles in **Settings → Appearance → Customization** for **Stats**, **Sources**, **Routing**, and **Sharing** (hidden tabs move cleanly into Home's `⋮` menu).
+- **Universal multi-select**: enabled selecting servers across all subscriptions and manual sources with bulk **Share**, **Copy links**, **Favorite/Unfavorite**, and manual-only **Delete**.
+- **23 redesigned vector country sceneries**: upgraded all 14 existing landscapes and added 9 new scenes (`Singapore`, `Sydney`, `Taj`, `Canada`, `Ukraine`, `Tropics`, `Rio`, `Pyramids`, `Savanna`), covering all 68 `NodeFacets` countries.
+
+### Changed
+
+- **Package & namespace migration to `org.veil`**: renamed the internal package and Android namespace from `dev.local.veil` to `org.veil` while preserving `applicationId = "org.veil.app"`, launcher icon aliases, home-screen widget, and Quick Settings tile component names for seamless in-place upgrades.
+
+### Fixed
+
+- **Scoped Home subscription refresh**: pull-to-refresh and Home's `⋮` menu now refresh only the currently selected subscription tab (**All** refreshes all subscriptions; **Manual** hides refresh and disables pull-to-refresh).
+- **Block `0.0.0.0` / placeholder connections**: guarded selection, auto-selection, `connect()`, `checkConnection()`, groups/balancers, chains, Quick Settings tile, and widget against `0.0.0.0` and placeholder info entries (tapping them opens the info sheet instead).
+
 ## [0.5.8] — 2026-12-31
 
 ### Added
